@@ -1,4 +1,5 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { cycleRoles, cycles, tenantMemberships, user } from "@/db/schema";
 
@@ -38,6 +39,37 @@ export async function grantTenantAdmin(tx: Tx, role: AdminRole): Promise<void> {
       target: [tenantMemberships.tenantId, tenantMemberships.userId],
       set: { role: "tenant_admin" },
     });
+}
+
+/**
+ * The admin invites in this school that nobody has accepted yet and that were sent by the
+ * admin in this roster entry: the account that accepted it, or the one with its address.
+ */
+export function pendingInvitesSentBy(entryId: string, tenantId: string): SQL {
+  const entry = alias(cycleRoles, "entry");
+  const senders = db
+    .select({ id: user.id })
+    .from(user)
+    .innerJoin(entry, or(eq(entry.userId, user.id), eq(entry.invitedEmail, user.email)))
+    .where(and(eq(entry.id, entryId), eq(entry.role, "admin")));
+  return and(
+    eq(cycleRoles.tenantId, tenantId),
+    eq(cycleRoles.role, "admin"),
+    isNull(cycleRoles.userId),
+    inArray(cycleRoles.invitedBy, senders),
+    ne(cycleRoles.id, entryId)
+  )!;
+}
+
+/**
+ * Cancels those invites, so an admin who is being removed leaves no way back in. Call it
+ * before the entry itself changes, with the invites already locked.
+ */
+export async function cancelInvitesSentBy(tx: Tx, entryId: string, tenantId: string) {
+  return tx
+    .delete(cycleRoles)
+    .where(pendingInvitesSentBy(entryId, tenantId))
+    .returning({ email: cycleRoles.invitedEmail, displayName: cycleRoles.displayName });
 }
 
 /**

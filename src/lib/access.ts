@@ -76,12 +76,13 @@ async function lockCaller(
  */
 export async function whileSignedIn<T>(
   caller: Caller,
-  write: (tx: Tx) => Promise<T>,
+  write: (tx: Tx, current: AppUser) => Promise<T>,
   changes: "own account" | "other rows" = "other rows"
 ): Promise<T | NextResponse> {
   return db.transaction(async (tx) => {
     const strength = changes === "own account" ? "no key update" : "share";
-    return (await lockCaller(tx, caller, strength)) ? write(tx) : signInAgain();
+    const current = await lockCaller(tx, caller, strength);
+    return current ? write(tx, current) : signInAgain();
   });
 }
 
@@ -107,7 +108,8 @@ export async function whileAllowed<T>(
  * so these run one at a time: two admins removing each other cannot deadlock, and neither
  * can act after the other has removed them.
  *
- * `target` is the roster entry being changed. It is locked together with the caller's own.
+ * `target` is every roster entry being changed: the one asked for, and any invites that
+ * go with it. They are locked together with the caller's own.
  */
 export async function whileSchoolAdmin<T>(
   caller: Caller,

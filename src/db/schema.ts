@@ -299,6 +299,11 @@ export const cycleRoles = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     isStandIn: boolean("is_stand_in").notNull().default(false),
     inviteToken: text("invite_token").unique(),
+    /**
+     * Who sent the invite. Empty on invites from before this was recorded, and after the
+     * sender's account is deleted. An unaccepted admin invite without it cannot be used.
+     */
+    invitedBy: text("invited_by").references(() => user.id, { onDelete: "set null" }),
     invitedAt: timestamp("invited_at", { withTimezone: true }).notNull().defaultNow(),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
   },

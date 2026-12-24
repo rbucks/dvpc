@@ -162,8 +162,6 @@ describe("finding 3: admins", () => {
     const past = await makeCycle(tenant.id, { isActive: false, year: 2026 });
     const { user, row } = await joinWays["accepted the invite"](`stale${n}@school.edu`);
     await remove(row.id);
-    const stale = await makeRole(past, `alias${n}@school.edu`, "admin");
-    await accept(user, stale.inviteToken!);
     const auto = await makeRole(past, user.email, "admin");
     expect((await roles(user, cycle.id)).isAdmin).toBe(false);
     expect((await roles(user, past.id)).isAdmin).toBe(true);

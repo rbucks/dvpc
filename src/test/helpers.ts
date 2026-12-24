@@ -317,6 +317,14 @@ export async function makeRole(
   role: "admin" | "judge" | "screener",
   overrides: Partial<typeof s.cycleRoles.$inferInsert> = {}
 ) {
+  // An admin invite needs a sender to work. Pass `invitedBy: null` for one without.
+  let invitedBy: string | null = null;
+  if (role === "admin" && !overrides.userId && overrides.invitedBy === undefined) {
+    invitedBy = "user_sender";
+    await db.insert(s.user)
+      .values({ id: invitedBy, name: "Sender", email: "sender@platform.example" })
+      .onConflictDoNothing();
+  }
   const [row] = await db
     .insert(s.cycleRoles)
     .values({
@@ -326,6 +334,7 @@ export async function makeRole(
       invitedEmail: email,
       role,
       inviteToken: newId("inv"),
+      invitedBy,
       ...overrides,
     })
     .returning();

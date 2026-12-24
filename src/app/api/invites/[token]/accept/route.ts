@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { cycleRoles, tenants } from "@/db/schema";
 import { whileSignedIn } from "@/lib/access";
-import { getCaller } from "@/lib/session";
+import { getCaller, normalEmail } from "@/lib/session";
 import { grantTenantAdmin } from "@/lib/tenant-admins";
 
 export const runtime = "nodejs";
@@ -29,7 +29,7 @@ export async function POST(
   }
 
   const { token } = await context.params;
-  const result = await whileSignedIn(caller, async (tx) => {
+  const result = await whileSignedIn(caller, async (tx, current) => {
     const [invite] = await tx
       .select()
       .from(cycleRoles)
@@ -58,6 +58,22 @@ export async function POST(
     }
     // Opening an accepted invite again changes nothing, so it cannot restore access.
     if (invite.userId) return { invite };
+    if (invite.role === "admin") {
+      if (!invite.invitedBy) {
+        return {
+          error: "This invite is out of date. Ask your organizer to invite you again.",
+          status: 410,
+        };
+      }
+      // Admin access goes only to the person invited, not to whoever has the link.
+      if (!current.emailVerified || normalEmail(current.email) !== normalEmail(invite.invitedEmail)) {
+        return {
+          error:
+            "This admin invite was sent to a different email address. Sign in with that address, or ask your organizer to invite this one.",
+          status: 403,
+        };
+      }
+    }
 
     const [accepted] = await tx
       .update(cycleRoles)

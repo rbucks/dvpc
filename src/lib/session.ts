@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { eq, and, or, asc, desc, isNull } from "drizzle-orm";
+import { eq, and, or, asc, desc, isNotNull, isNull, ne } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import {
@@ -77,15 +77,28 @@ export async function getCaller(): Promise<Caller | null> {
   return { user: row, sessionId };
 }
 
+/** Addresses are stored and compared in this form everywhere. */
+export const normalEmail = (email: string) => email.toLowerCase().trim();
+
+/**
+ * An admin invite nobody has accepted counts only if we know who sent it. Without that,
+ * removing the sender could not cancel it.
+ */
+const usableInvite = or(
+  ne(cycleRoles.role, "admin"),
+  isNotNull(cycleRoles.userId),
+  isNotNull(cycleRoles.invitedBy)
+);
+
 /** Attaches pending invites for a verified user's own address to their account. */
 export async function bindPendingInvitesForUser(
   user: Pick<AppUser, "id" | "email" | "emailVerified">
 ): Promise<void> {
   if (!user.emailVerified) return;
   const userId = user.id;
-  const normalized = user.email.toLowerCase().trim();
   const claimable = and(
-    eq(cycleRoles.invitedEmail, normalized),
+    eq(cycleRoles.invitedEmail, normalEmail(user.email)),
+    usableInvite,
     isNull(cycleRoles.userId),
     eq(cycleRoles.isActive, true)
   );
@@ -196,7 +209,7 @@ export function ownActiveRoles(
     ...(cycleId ? [eq(cycleRoles.cycleId, cycleId)] : []),
     or(
       eq(cycleRoles.userId, user.id),
-      eq(cycleRoles.invitedEmail, user.email.toLowerCase().trim())
+      and(eq(cycleRoles.invitedEmail, normalEmail(user.email)), usableInvite)
     )
   );
 }

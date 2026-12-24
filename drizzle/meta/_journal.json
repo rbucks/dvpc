@@ -29,6 +29,13 @@
       "when": 1798141480961,
       "tag": "0003_deck_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798155288417,
+      "tag": "0004_invite_senders",
+      "breakpoints": true
     }
   ]
 }

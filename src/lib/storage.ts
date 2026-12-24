@@ -15,6 +15,7 @@ import fs from "fs/promises";
 import path from "path";
 import { MAX_PDF_BYTES } from "@/lib/domain/deck-size";
 import { validateUploadKeySegments } from "@/lib/domain/uploads";
+import { isLocal } from "@/lib/local";
 
 /*
  * Pitch decks are private. On a deployment they are kept in a private Vercel Blob store,
@@ -42,18 +43,6 @@ export class StorageError extends Error {
   }
 }
 
-/**
- * Local files are allowed only where we are sure this is a developer's machine or a test.
- * Production, preview deployments and anything unrecognised must use the private store.
- */
-function localFilesAllowed(): boolean {
-  const { NODE_ENV, VERCEL_ENV } = process.env;
-  return (
-    (NODE_ENV === "development" || NODE_ENV === "test") &&
-    (!VERCEL_ENV || VERCEL_ENV === "development")
-  );
-}
-
 /** How to sign in to the store, or null to use local files. Throws if a deployment has no store. */
 function storeCredentials(): { token?: string } | null {
   // The package retries a failing store 10 times by default, which takes minutes.
@@ -62,7 +51,7 @@ function storeCredentials(): { token?: string } | null {
   if (process.env.BLOB_STORE_ID) return {};
   const token = process.env.BLOB_READ_WRITE_TOKEN;
   if (token) return { token };
-  if (localFilesAllowed()) return null;
+  if (isLocal()) return null;
   throw new StorageError(`No private Blob store is connected. ${SET_UP_STORE}`);
 }
 
@@ -164,7 +153,7 @@ export async function createUploadLink(pathname: string, validUntil: Date): Prom
 /** True on a developer's machine without a store, where the app itself receives decks. */
 export function usesLocalFiles(): boolean {
   return (
-    localFilesAllowed() && !process.env.BLOB_STORE_ID && !process.env.BLOB_READ_WRITE_TOKEN
+    isLocal() && !process.env.BLOB_STORE_ID && !process.env.BLOB_READ_WRITE_TOKEN
   );
 }
 

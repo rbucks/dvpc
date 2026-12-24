@@ -16,6 +16,7 @@ import {
 } from "@/lib/domain/phone";
 import { isTwilioConfigured, sendSms } from "@/lib/comms";
 import { newId } from "@/lib/id";
+import { isLocal } from "@/lib/local";
 
 export const runtime = "nodejs";
 
@@ -129,8 +130,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const exposeDevCode =
-    process.env.NODE_ENV !== "production" && !isTwilioConfigured();
+  const exposeDevCode = isLocal() && !isTwilioConfigured();
 
   return NextResponse.json({
     ok: true,

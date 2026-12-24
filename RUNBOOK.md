@@ -29,7 +29,10 @@ Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`
 
 - **Inspect Applications & Extensions:** In **`/4cd/admin` → Applications**, click any row (or **Inspect**) to review full written answers, team members, initial/final PDF decks, YouTube links, screener scores & coaching feedback, confirmation/withdrawal status, and to grant or clear a **Deadline Override** (`deadlineOverrideUntil`).
 - **Panel Roster:** Invite screeners, judges, stand-ins, and co-admins in **`/4cd/admin` → Screening & Roster**. Use **Copy Invite Link** for pending invites, **Deactivate / Reactivate** to pause panelist access, or **Remove** (confirmed) to delete a roster entry.
-- **Removing or deactivating** someone ends that role straight away, including school-wide admin access, and their old invite link stops working. Anything they were still sending at that moment is refused. To bring the same person back, use **Reactivate**. If the wrong person accepted an invite, **Deactivate** or **Remove** their entry and invite the address again: the entry then belongs only to the invited address, and the new link works for whoever you send it to. After a new invite, someone who had accepted with a different address must open the new link. Do not use **Reactivate** for this, because it brings back the account that accepted. Reviews they already submitted are kept. Anyone can be removed, including yourself and the last admin; a platform super-admin can then restore access.
+- **Removing or deactivating** someone ends that role straight away, including school-wide admin access, and their old invite link stops working. Anything they were still sending at that moment is refused. To bring the same person back, use **Reactivate**. If the wrong person accepted an invite, **Deactivate** or **Remove** their entry and invite the address again: the entry then belongs only to the invited address. A new judge or screener link works for whoever you send it to. After a new invite, someone who had accepted with a different address must open the new link. Do not use **Reactivate** for this, because it brings back the account that accepted. Reviews they already submitted are kept. Anyone can be removed, including yourself and the last admin; a platform super-admin can then restore access.
+- An **admin invite works only for the address you invited**, once that person has verified it. If they sign up with a different address, the link refuses them and nothing changes: invite the address they use, then **Remove** the first invite. Judge and screener links still work for whoever opens them, so send them with care.
+- The roster shows who sent each invite. **Copy Invite Link** on an admin invite appears only for the admin who sent it. To send someone else's invite again, invite the address yourself: the earlier link stops working and the invite becomes yours.
+- **Removing or deactivating an admin also cancels the admin invites they sent** that nobody has accepted yet, in every cycle of the school. The message afterwards lists them; send again the ones you still want. Admins they invited who have already accepted keep their access, and so does anyone who already had a verified account when they were invited, because they become an admin at once. Look for the removed admin's name after "Invited by" on the roster, and remove those people too if needed.
 - An **admin invite for the active cycle** also covers the whole school, so that person keeps access when you activate the next cycle. An invite for a past cycle covers only that cycle. An admin carried over this way is not listed on the new cycle's roster; to remove them, invite them as an admin of the current cycle and then **Remove** that entry.
 - **Invitees must verify their email address** before any screener, judge or admin access works. Someone who signs up with a password should open the verification link in the same browser. Opened anywhere else, it clears that password (it may have been set by a stranger), and they can set a new one with **Forgot password** or sign in with a magic link.
 - Invites send an invite link by email. **Settings & Logs** shows that the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
@@ -84,6 +87,29 @@ DATABASE_URL="<neon-pooled-url>" pnpm db:migrate
 **`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
 
 **`0003_deck_uploads`** adds one empty table that holds permission to upload a deck until the upload is finished. Run it **before** deploying the code that uses it: without it, no deck can be uploaded. The older code ignores it. Existing entries and decks are not changed.
+
+**`0004_invite_senders`** adds one empty column that records who sent each invite. Run it **before** deploying the code that uses it; the older code ignores it. No existing row is changed. Admins who have accepted keep their access, and existing judge and screener invites still work. An admin invite that was still pending has no recorded sender, so it **stops working**, both by its link and by signing up at that address. The roster marks it; invite the address again.
+
+**Check who has admin access** after this migration, before launch, and whenever an organizer leaves:
+
+```sql
+-- Everyone who is an admin of a school. Remove anyone you do not recognise.
+SELECT t.slug, u.email FROM tenant_memberships m
+JOIN tenants t ON t.id = m.tenant_id JOIN "user" u ON u.id = m.user_id
+WHERE m.role = 'tenant_admin'
+UNION
+SELECT t.slug, coalesce(u.email, r.invited_email) FROM cycle_roles r
+JOIN tenants t ON t.id = r.tenant_id LEFT JOIN "user" u ON u.id = r.user_id
+WHERE r.role = 'admin' AND r.is_active AND r.user_id IS NOT NULL ORDER BY 1, 2;
+-- Platform super-admins.
+SELECT email FROM "user" WHERE is_super_admin;
+-- Admin invites nobody has accepted, and who sent them. An empty sender does not work.
+SELECT t.slug, r.invited_email, s.email AS sent_by FROM cycle_roles r
+JOIN tenants t ON t.id = r.tenant_id LEFT JOIN "user" s ON s.id = r.invited_by
+WHERE r.role = 'admin' AND r.user_id IS NULL ORDER BY 1, 2;
+```
+
+Super-admin is taken away in the database, not on the roster, so that does not cancel the invites the person sent. Remove those by hand from the last list.
 
 *(Keep `DATABASE_URL` in Vercel Project Settings pointing at your Neon pooled URL and verify `pnpm test && pnpm typecheck && pnpm lint && pnpm build` pass before deploying.)*
 

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { cycleRoles, cycles, tenants } from "@/db/schema";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, normalEmail } from "@/lib/session";
 import { AcceptInviteButton } from "@/components/AcceptInviteButton";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 
@@ -24,6 +24,8 @@ export default async function InvitePage({
       tenantSlug: tenants.slug,
       cycleYear: cycles.year,
       isActive: cycleRoles.isActive,
+      userId: cycleRoles.userId,
+      invitedBy: cycleRoles.invitedBy,
     })
     .from(cycleRoles)
     .innerJoin(tenants, eq(cycleRoles.tenantId, tenants.id))
@@ -32,11 +34,22 @@ export default async function InvitePage({
     .limit(1);
 
   const user = await getCurrentUser();
+  const isAdminInvite = invite?.role === "admin";
+  // Signing in at the invited address can attach the invite before this page loads it.
+  const works =
+    invite?.isActive && (!isAdminInvite || Boolean(invite.userId || invite.invitedBy));
+  // An admin invite works only for the address it was sent to. Someone else who has the
+  // link is told so, without being shown the address.
+  const isInvitee = Boolean(
+    invite && user && normalEmail(user.email) === normalEmail(invite.invitedEmail)
+  );
+  const isForSomeoneElse =
+    isAdminInvite && Boolean(user) && !isInvitee && invite.userId !== user?.id;
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--paper)", padding: "64px 20px" }}>
       <div className="portal-card" style={{ maxWidth: 520, margin: "0 auto" }}>
-        {!invite?.isActive ? (
+        {!invite || !works ? (
           <>
             <div className="mono-tag">Invalid invite</div>
             <h1 className="font-display" style={{ fontSize: 38, color: "var(--navy)", margin: "8px 0 12px" }}>
@@ -57,11 +70,21 @@ export default async function InvitePage({
               You&apos;re invited as a {invite.role}
             </h1>
             <p style={{ color: "var(--ink-2)", marginBottom: 22 }}>
-              <strong>{invite.displayName || invite.invitedEmail}</strong> has been
-              invited to serve as a <strong>{invite.role}</strong> for the{" "}
+              <strong>
+                {isAdminInvite && !isInvitee
+                  ? "The person this was sent to"
+                  : invite.displayName || invite.invitedEmail}
+              </strong>{" "}
+              has been invited to serve as a <strong>{invite.role}</strong> for the{" "}
               <strong>{invite.cycleYear}</strong> {invite.tenantName}.
             </p>
-            {user && !user.emailVerified ? (
+            {isForSomeoneElse ? (
+              <p role="alert" style={{ color: "#991b1b" }}>
+                You are signed in as {user?.email}, but this invite was sent to a
+                different address. Sign in with that address, or ask your organizer to
+                invite this one.
+              </p>
+            ) : user && !user.emailVerified ? (
               <EmailVerificationBanner
                 email={user.email}
                 emailVerified={false}

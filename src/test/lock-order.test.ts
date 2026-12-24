@@ -173,6 +173,10 @@ it("ordinary work by many people at once has no deadlock and no error", async ()
     const helper = await signUp(`helper${round}-${slug}@school.edu`);
     const prove = await ownerPaths[Object.keys(ownerPaths)[round % 3]](helper.email);
     const member = (await call(roster.POST, boss, p, { body: { email: helper.email, role: "admin" } })).json.member;
+    // Admin invites work only for the address they were sent to.
+    const invitee = await signUp(`invitee${round}-${slug}@school.edu`);
+    const invited = (await call(roster.POST, boss, p, { body: { email: invitee.email, role: "admin" } })).json.member;
+    await db.update(s.user).set({ emailVerified: true }).where(eq(s.user.id, invitee.id));
     const scores = Object.fromEntries(cycle.finalRubric.map((c) => [c.key, 5]));
     const act = (body: unknown) => call(finalists, boss, p, { body });
     const jobs: Record<string, () => Promise<{ status: number }>> = {
@@ -188,7 +192,7 @@ it("ordinary work by many people at once has no deadlock and no error", async ()
       invite: () => call(roster.POST, boss, p, { body: { email: helper.email, role: "admin" } }),
       deactivate: () =>
         call(roster.PATCH, boss, p, { method: "PATCH", body: { id: member.id, isActive: false } }),
-      accept: () => call(accept, superAdmin, { token: member.inviteToken }, { method: "POST" }),
+      accept: () => call(accept, invitee, { token: invited.inviteToken }, { method: "POST" }),
       owner: () => prove(),
       signIn: () => signIn(boss.email),
       profile: () => call(profile as never, lead, {}, { method: "PATCH", body: { city: `City ${round}` } }),

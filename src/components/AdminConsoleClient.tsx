@@ -86,6 +86,8 @@ interface RosterMember {
   isStandIn: boolean;
   acceptedAt: string | null;
   inviteToken: string | null;
+  invitedByName?: string | null;
+  needsNewInvite: boolean;
 }
 
 interface LeaderboardRow {
@@ -158,6 +160,12 @@ const EMAIL_STATE_LABELS: Record<DecisionEmailState, string> = {
   failed: "Email failed",
   unknown: "Email not confirmed",
 };
+
+/** Says which admin invites were cancelled because the admin who sent them was removed. */
+function cancelledInvites(d: { cancelled: { email: string }[] }): string {
+  if (!d.cancelled.length) return "";
+  return ` Admin invites they had sent, now cancelled: ${d.cancelled.map((c) => c.email).join(", ")}.`;
+}
 
 function localDatetimeToIso(raw: string): string | null {
   if (!raw.trim()) return null;
@@ -379,13 +387,11 @@ export function AdminConsoleClient({
       setError(d.error || "Could not update panelist.");
       return;
     }
-    setRoster((prev) =>
-      prev.map((m) => (m.id === member.id ? d.member : m))
-    );
+    await loadData("screening");
     setNotice(
       d.member.isActive
         ? `Reactivated ${member.displayName || member.invitedEmail}.`
-        : `Deactivated ${member.displayName || member.invitedEmail}.`
+        : `Deactivated ${member.displayName || member.invitedEmail}.${cancelledInvites(d)}`
     );
   }
 
@@ -404,8 +410,10 @@ export function AdminConsoleClient({
       setError(d.error || "Could not remove panelist.");
       return;
     }
-    setRoster((prev) => prev.filter((m) => m.id !== member.id));
-    setNotice(`Removed ${member.displayName || member.invitedEmail} from roster.`);
+    await loadData("screening");
+    setNotice(
+      `Removed ${member.displayName || member.invitedEmail} from roster.${cancelledInvites(d)}`
+    );
   }
 
   async function copyInviteLink(member: RosterMember) {
@@ -1249,6 +1257,13 @@ export function AdminConsoleClient({
                       )}
                       <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
                         {m.invitedEmail} · {m.acceptedAt ? "Accepted" : "Pending invite"}
+                        {m.invitedByName && ` · Invited by ${m.invitedByName}`}
+                        {m.needsNewInvite && (
+                          <div style={{ color: "#b45309" }}>
+                            This older admin invite no longer works. Invite this address
+                            again.
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -1837,6 +1852,9 @@ export function AdminConsoleClient({
                     {confirmAction.member.displayName || confirmAction.member.invitedEmail}
                   </strong>{" "}
                   ({confirmAction.member.role}) from this cycle&apos;s roster?
+                  {confirmAction.member.role === "admin" && (
+                    <> Any admin invites they sent that are still pending are cancelled.</>
+                  )}
                 </>
               ) : confirmAction.kind === "restore" ? (
                 <>

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { cycleRoles, user as userTable } from "@/db/schema";
 import {
@@ -15,9 +15,29 @@ import { newId, newToken } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
 import { sendEmail } from "@/lib/comms";
 import { html, oneLine, typed } from "@/lib/domain/email-html";
-import { grantTenantAdmin, revokeTenantAdmin } from "@/lib/tenant-admins";
+import {
+  cancelInvitesSentBy,
+  grantTenantAdmin,
+  pendingInvitesSentBy,
+  revokeTenantAdmin,
+} from "@/lib/tenant-admins";
 
 export const runtime = "nodejs";
+
+/**
+ * A roster entry as the organizer `viewerId` may see it. The link in an admin invite is
+ * shown only to the person who sent it.
+ */
+function forViewer(row: typeof cycleRoles.$inferSelect, viewerId: string) {
+  const isAdminInvite = row.role === "admin" && !row.userId;
+  return {
+    ...row,
+    inviteToken:
+      row.role === "admin" && row.invitedBy !== viewerId ? null : row.inviteToken,
+    /** Sent before the app recorded senders, so it no longer works. */
+    needsNewInvite: isAdminInvite && !row.invitedBy,
+  };
+}
 
 export async function GET(
   _req: NextRequest,
@@ -36,12 +56,17 @@ export async function GET(
   const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const roster = await db
-    .select()
+  const rows = await db
+    .select({ entry: cycleRoles, senderName: userTable.name, senderEmail: userTable.email })
     .from(cycleRoles)
+    .leftJoin(userTable, eq(userTable.id, cycleRoles.invitedBy))
     .where(
       and(eq(cycleRoles.tenantId, tenant.id), eq(cycleRoles.cycleId, cycle.id))
     );
+  const roster = rows.map(({ entry, senderName, senderEmail }) => ({
+    ...forViewer(entry, user.id),
+    invitedByName: senderEmail && `${senderName} (${senderEmail})`,
+  }));
 
   return NextResponse.json({ roster, cycleId: cycle.id });
 }
@@ -109,6 +134,7 @@ export async function POST(
         isActive: true,
         isStandIn: parsed.isStandIn,
         inviteToken,
+        invitedBy: caller.user.id,
         acceptedAt: existingUser ? new Date() : null,
       })
       .onConflictDoUpdate({
@@ -120,6 +146,8 @@ export async function POST(
             THEN ${cycleRoles.userId} ELSE excluded.user_id END`,
           acceptedAt: sql`CASE WHEN ${cycleRoles.isActive} AND ${cycleRoles.userId} IS NOT NULL
             THEN ${cycleRoles.acceptedAt} ELSE excluded.accepted_at END`,
+          invitedBy: sql`CASE WHEN ${cycleRoles.isActive} AND ${cycleRoles.userId} IS NOT NULL
+            THEN ${cycleRoles.invitedBy} ELSE excluded.invited_by END`,
           isActive: true,
           isStandIn: parsed.isStandIn,
           displayName: oneLine(parsed.displayName ?? "") || existingUser?.name || email,
@@ -153,7 +181,7 @@ export async function POST(
     html: html`<p>Hello ${name},</p><p>You have been invited as a <strong>${roleLabel}</strong> for the ${cycle.year} ${school}.</p><p><a href="${inviteUrl}">Accept Invite →</a></p>`,
   });
 
-  return NextResponse.json({ member: created, inviteUrl }, { status: 201 });
+  return NextResponse.json({ member: forViewer(created, caller.user.id), inviteUrl }, { status: 201 });
 }
 
 const patchRosterSchema = z.object({
@@ -191,22 +219,26 @@ export async function PATCH(
 
   const target = and(eq(cycleRoles.id, parsed.id), eq(cycleRoles.tenantId, tenant.id));
   const scope = { tenantId: tenant.id, cycleId: cycle?.id };
-  const updated = await whileSchoolAdmin(caller, scope, { target }, async (tx) => {
+  const removes = parsed.isActive === false;
+  const locked = removes ? or(target, pendingInvitesSentBy(parsed.id, tenant.id)) : target;
+  const result = await whileSchoolAdmin(caller, scope, { target: locked }, async (tx) => {
+    const cancelled = removes ? await cancelInvitesSentBy(tx, parsed.id, tenant.id) : [];
     const [row] = await tx
       .update(cycleRoles)
       .set(updates)
       .where(target)
       .returning();
-    if (row && parsed.isActive === false) await revokeTenantAdmin(tx, row);
+    if (row && removes) await revokeTenantAdmin(tx, row);
     if (row && parsed.isActive === true) await grantTenantAdmin(tx, row);
-    return row;
+    return { row, cancelled };
   });
-  if (updated instanceof NextResponse) return updated;
+  if (result instanceof NextResponse) return result;
+  const { row: updated, cancelled } = result;
   if (!updated) {
     return NextResponse.json({ error: "Roster entry not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ member: updated });
+  return NextResponse.json({ member: forViewer(updated, caller.user.id), cancelled });
 }
 
 export async function DELETE(
@@ -229,10 +261,13 @@ export async function DELETE(
 
   const target = and(eq(cycleRoles.id, id), eq(cycleRoles.tenantId, tenant.id));
   const scope = { tenantId: tenant.id, cycleId: cycle?.id };
-  const refused = await whileSchoolAdmin(caller, scope, { target }, async (tx) => {
+  const locked = or(target, pendingInvitesSentBy(id, tenant.id));
+  const cancelled = await whileSchoolAdmin(caller, scope, { target: locked }, async (tx) => {
+    const invites = await cancelInvitesSentBy(tx, id, tenant.id);
     const [removed] = await tx.delete(cycleRoles).where(target).returning();
     if (removed) await revokeTenantAdmin(tx, removed);
-    return null;
+    return invites;
   });
-  return refused ?? NextResponse.json({ ok: true });
+  if (cancelled instanceof NextResponse) return cancelled;
+  return NextResponse.json({ ok: true, cancelled });
 }

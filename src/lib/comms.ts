@@ -2,6 +2,7 @@ import { Resend } from "resend";
 import { db } from "@/db";
 import { communicationLogs } from "@/db/schema";
 import { newId } from "@/lib/id";
+import { isLocal } from "@/lib/local";
 import type { Html } from "@/lib/domain/email-html";
 import { redactLinks } from "@/lib/domain/message-log";
 
@@ -106,10 +107,15 @@ export async function sendEmail(params: SendEmailParams): Promise<{
     }
   }
 
-  // Local / unconfigured fallback: log clearly to stdout + communication_logs
-  console.log(
-    `\n[DEV EMAIL] To: ${params.to}\nSubject: ${params.subject}\n${params.text}\n`
-  );
+  // No email service. On a developer's machine the links are copied from the console. A
+  // deployment's log is read by others, so it never gets the message.
+  if (isLocal()) {
+    console.log(
+      `\n[DEV EMAIL] To: ${params.to}\nSubject: ${params.subject}\n${params.text}\n`
+    );
+  } else {
+    console.error("[email] Not sent: RESEND_API_KEY is not set.");
+  }
   await writeLog({
     tenantId: params.tenantId ?? null,
     channel: "email",
@@ -211,8 +217,12 @@ export async function sendSms(params: SendSmsParams): Promise<{
     }
   }
 
-  // Local / unconfigured fallback
-  console.log(`\n[DEV SMS] To: ${params.to}\n${params.body}\n`);
+  // No text service, as above: the code is shown only on a developer's machine.
+  if (isLocal()) {
+    console.log(`\n[DEV SMS] To: ${params.to}\n${params.body}\n`);
+  } else {
+    console.error("[sms] Not sent: the TWILIO_ settings are missing.");
+  }
   await writeLog({
     tenantId: params.tenantId ?? null,
     channel: "sms",

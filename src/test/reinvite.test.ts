@@ -43,7 +43,8 @@ async function has(user: User, role: Role) {
 const none = { role: false, membership: false };
 const full = (role: Role) => ({ role: true, membership: role === "admin" });
 
-describe.each<Role>(["admin", "judge", "screener"])("inviting an address again: %s", (role) => {
+// An admin invite cannot be accepted from another address; admin-invites.test.ts covers it.
+describe.each<Role>(["judge", "screener"])("inviting an address again: %s", (role) => {
   it("does not restore another account that had accepted, and the new link works for the invitee", async () => {
     const address = `a${n}@school.edu`;
     const wrong = await verifiedUser(`b${n}@mail.com`);
@@ -62,6 +63,27 @@ describe.each<Role>(["admin", "judge", "screener"])("inviting an address again: 
     expect(await has(wrong, role)).toEqual(none);
   });
 
+  it("lets someone who used another address back in through the new link", async () => {
+    const person = await verifiedUser(`personal${n}@mail.com`);
+    const first = await invite(`work${n}@school.edu`, role);
+    await take(person, first.inviteToken);
+    await setActive(first.id, false);
+    const again = await invite(`work${n}@school.edu`, role);
+    expect(await take(person, first.inviteToken)).toBe(404);
+    expect(await take(person, again.inviteToken)).toBe(200);
+    expect(await has(person, role)).toEqual(full(role));
+  });
+
+  it("changes nothing for someone who is still active", async () => {
+    const person = await verifiedUser(`personal${n}@mail.com`);
+    const first = await invite(`work${n}@school.edu`, role);
+    await take(person, first.inviteToken);
+    expect((await invite(`work${n}@school.edu`, role)).userId).toBe(person.id);
+    expect(await has(person, role)).toEqual(full(role));
+  });
+});
+
+describe.each<Role>(["admin", "judge", "screener"])("inviting an address again: %s", (role) => {
   it("goes straight to the invitee if they already have a verified account", async () => {
     const invitee = await verifiedUser(`a${n}@school.edu`);
     const wrong = await verifiedUser(`b${n}@mail.com`);
@@ -91,24 +113,5 @@ describe.each<Role>(["admin", "judge", "screener"])("inviting an address again: 
     expect(await has(invitee, role)).toEqual(none);
     await invite(invitee.email, role);
     expect(await has(invitee, role)).toEqual(full(role));
-  });
-
-  it("lets someone who used another address back in through the new link", async () => {
-    const person = await verifiedUser(`personal${n}@mail.com`);
-    const first = await invite(`work${n}@school.edu`, role);
-    await take(person, first.inviteToken);
-    await setActive(first.id, false);
-    const again = await invite(`work${n}@school.edu`, role);
-    expect(await take(person, first.inviteToken)).toBe(404);
-    expect(await take(person, again.inviteToken)).toBe(200);
-    expect(await has(person, role)).toEqual(full(role));
-  });
-
-  it("changes nothing for someone who is still active", async () => {
-    const person = await verifiedUser(`personal${n}@mail.com`);
-    const first = await invite(`work${n}@school.edu`, role);
-    await take(person, first.inviteToken);
-    expect((await invite(`work${n}@school.edu`, role)).userId).toBe(person.id);
-    expect(await has(person, role)).toEqual(full(role));
   });
 });
