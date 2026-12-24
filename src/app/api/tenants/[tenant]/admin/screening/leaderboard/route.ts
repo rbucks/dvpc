@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   applications,
   applicationMembers,
+  cycleRoles,
   screeningAssignments,
   screeningScores,
   user as userTable,
@@ -14,7 +15,10 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
-import { computeScreeningLeaderboard } from "@/lib/domain/screening";
+import {
+  computeScreeningLeaderboard,
+  countsTowardReviews,
+} from "@/lib/domain/screening";
 
 export const runtime = "nodejs";
 
@@ -83,6 +87,18 @@ export async function GET(
       )
     );
 
+  const activeScreeners = await db
+    .select({ userId: cycleRoles.userId })
+    .from(cycleRoles)
+    .where(
+      and(
+        eq(cycleRoles.cycleId, cycle.id),
+        eq(cycleRoles.role, "screener"),
+        eq(cycleRoles.isActive, true)
+      )
+    );
+  const activeIds = new Set(activeScreeners.flatMap((r) => r.userId ?? []));
+
   const inputApps = await Promise.all(
     appRows.map(async (a) => {
       const mems = await db
@@ -115,8 +131,12 @@ export async function GET(
         teamEmails: mems.map((m) => m.email),
         teamNames: mems.map((m) => m.fullName),
         submittedScores,
-        assignedCount: appAssignments.filter((ar) => ar.status === "assigned")
-          .length,
+        assignedCount: appAssignments.filter((ar) =>
+          countsTowardReviews(
+            { ...ar, completed: ar.isDraft === false },
+            activeIds
+          )
+        ).length,
         recusedCount: appAssignments.filter((ar) => ar.status === "recused")
           .length,
       };

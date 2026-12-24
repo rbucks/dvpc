@@ -8,6 +8,23 @@ export interface ExistingAssignment {
   applicationId: string;
   screenerUserId: string;
   status: "assigned" | "recused";
+  /** True once the review itself is submitted (not a draft). */
+  completed?: boolean;
+}
+
+/**
+ * Whether an assignment still counts as one of an entry's reviews: it is finished,
+ * or its screener is still on the panel and can finish it.
+ */
+export function countsTowardReviews(
+  assignment: Pick<ExistingAssignment, "screenerUserId" | "status" | "completed">,
+  activeScreenerIds: ReadonlySet<string>
+): boolean {
+  return (
+    assignment.status === "assigned" &&
+    (Boolean(assignment.completed) ||
+      activeScreenerIds.has(assignment.screenerUserId))
+  );
 }
 
 export interface ScreenerCandidate {
@@ -22,7 +39,8 @@ export interface ProposedAssignment {
 
 /**
  * Computes balanced N-screeners-per-application assignments.
- * Respects existing active assignments, skips recused screener pairs,
+ * Respects existing active assignments, replaces unfinished ones whose screener has
+ * left the panel, skips recused screener pairs,
  * and avoids assigning a screener whose email matches the applicant or any team member.
  */
 export function computeBalancedAssignments(
@@ -33,6 +51,7 @@ export function computeBalancedAssignments(
 ): ProposedAssignment[] {
   if (screeners.length === 0 || applications.length === 0) return [];
 
+  const activeIds = new Set(screeners.map((s) => s.userId));
   const workload = new Map<string, number>();
   for (const s of screeners) {
     workload.set(s.userId, 0);
@@ -47,7 +66,7 @@ export function computeBalancedAssignments(
         recusedByApp.set(ex.applicationId, new Set());
       }
       recusedByApp.get(ex.applicationId)!.add(ex.screenerUserId);
-    } else {
+    } else if (countsTowardReviews(ex, activeIds)) {
       if (!activeByApp.has(ex.applicationId)) {
         activeByApp.set(ex.applicationId, new Set());
       }

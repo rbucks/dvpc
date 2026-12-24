@@ -34,6 +34,7 @@ Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`
 - **Invitees must verify their email address** before any screener, judge or admin access works. Someone who signs up with a password should open the verification link in the same browser. Opened anywhere else, it clears that password (it may have been set by a stranger), and they can set a new one with **Forgot password** or sign in with a magic link.
 - Invites send an invite link by email. **Settings & Logs** shows that the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
 - Screeners who have a conflict of interest can click **Recuse** on any assignment; re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
+- After removing or deactivating a screener, re-run **Auto-Assign 2 Screeners** too. It hands their unfinished reviews to other screeners and keeps the reviews they completed.
 
 ---
 

@@ -6,6 +6,7 @@ import {
   applicationMembers,
   cycleRoles,
   screeningAssignments,
+  screeningScores,
   user as userTable,
 } from "@/db/schema";
 import {
@@ -104,19 +105,29 @@ export async function POST(
     })
   );
 
-  const existing = await db
+  const existingRows = await db
     .select({
       applicationId: screeningAssignments.applicationId,
       screenerUserId: screeningAssignments.screenerUserId,
       status: screeningAssignments.status,
+      isDraft: screeningScores.isDraft,
     })
     .from(screeningAssignments)
+    .leftJoin(
+      screeningScores,
+      eq(screeningScores.assignmentId, screeningAssignments.id)
+    )
     .where(
       and(
         eq(screeningAssignments.tenantId, tenant.id),
         eq(screeningAssignments.cycleId, cycle.id)
       )
     );
+
+  const existing = existingRows.map(({ isDraft, ...row }) => ({
+    ...row,
+    completed: isDraft === false,
+  }));
 
   const proposed = computeBalancedAssignments(
     appWithTeams,
