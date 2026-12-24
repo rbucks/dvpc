@@ -84,9 +84,11 @@ beforeEach(async () => {
     const method = init.method ?? "GET";
     const route = routes.find(([m, p]) => m === method && url === `/api/tenants/${slug}/admin/${p}`);
     if (!route) throw new Error(`no route for ${method} ${url}`);
-    return call(route[2] as never, admin, { tenant: slug }, {
+    const response = call(route[2] as never, admin, { tenant: slug }, {
       method, body: init.body && JSON.parse(init.body),
     }).then((r) => ({ ok: r.status < 400, json: async () => r.json }));
+    pending.push(response);
+    return response;
   });
   testState.outbox.length = 0;
 });
@@ -96,13 +98,14 @@ function render(): El {
   hooks.at = 0;
   return AdminConsoleClient(props) as El;
 }
-/** Renders and runs effects until nothing is left to do. */
+/** Renders and runs effects until every click and request has finished. */
 async function settle() {
   render();
   while (hooks.effects.length || pending.length) {
     hooks.effects.splice(0).forEach((run) => run());
     await Promise.all(pending.splice(0));
-    await new Promise((r) => setTimeout(r, 120));
+    // Lets the component handle the responses, which may start more requests.
+    await new Promise((r) => setTimeout(r));
     render();
   }
 }
