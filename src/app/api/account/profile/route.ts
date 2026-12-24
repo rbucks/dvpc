@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
 import { user as userTable } from "@/db/schema";
-import { getCurrentUser } from "@/lib/session";
+import { whileSignedIn } from "@/lib/access";
+import { readJson } from "@/lib/request-body";
+import { getCaller } from "@/lib/session";
 
 export const runtime = "nodejs";
 
@@ -19,14 +20,15 @@ const profileSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) {
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   let parsed: z.infer<typeof profileSchema>;
   try {
-    parsed = profileSchema.parse(await req.json());
+    parsed = profileSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid profile data." }, { status: 400 });
   }
@@ -48,11 +50,17 @@ export async function PATCH(req: NextRequest) {
     updates.phoneVerifiedAt = null;
   }
 
-  const [updated] = await db
-    .update(userTable)
-    .set(updates)
-    .where(eq(userTable.id, user.id))
-    .returning();
-
-  return NextResponse.json({ user: updated });
+  const result = await whileSignedIn(
+    caller,
+    async (tx) => {
+      const [updated] = await tx
+        .update(userTable)
+        .set(updates)
+        .where(eq(userTable.id, caller.user.id))
+        .returning();
+      return { user: updated };
+    },
+    "own account"
+  );
+  return result instanceof NextResponse ? result : NextResponse.json(result);
 }

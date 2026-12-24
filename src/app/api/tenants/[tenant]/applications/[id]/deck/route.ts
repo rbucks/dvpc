@@ -4,17 +4,23 @@ import { db } from "@/db";
 import { applications, cycles } from "@/db/schema";
 import { lockApplication } from "@/lib/application-lock";
 import {
+  getCaller,
   getCurrentUser,
   getTenantBySlug,
   isDeadlineOpenForCycle,
   isFinalistActionLocked,
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
-import { validatePdfDeck } from "@/lib/domain/pdf";
+import { MAX_PDF_BYTES, validatePdfDeck } from "@/lib/domain/pdf";
+import { whileSignedIn } from "@/lib/access";
+import { readForm } from "@/lib/request-body";
 import { hideDraftAwards } from "@/lib/domain/results";
 import { StorageError, uploadPdfFile } from "@/lib/storage";
 
 export const runtime = "nodejs";
+
+/** Room for the other form fields and the boundaries around the file. */
+const FORM_OVERHEAD_BYTES = 64 * 1024;
 
 /** Why this deck cannot be uploaded now, or null if it can. */
 function refuseUpload(
@@ -53,8 +59,15 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string; id: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  // Do not take a file this large from someone who is not signed in. This is only a first
+  // check: the one that counts comes after the upload has arrived.
+  if (!(await getCurrentUser())) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const formData = await readForm(req, MAX_PDF_BYTES + FORM_OVERHEAD_BYTES);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { user } = caller;
 
   const { tenant: slug, id } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -88,7 +101,12 @@ export async function POST(
     .limit(1);
   if (!cycle) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
 
-  const formData = await req.formData();
+  if (!formData) {
+    return NextResponse.json(
+      { error: "The upload is incomplete or larger than 20 MB. Please try again." },
+      { status: 400 }
+    );
+  }
   const kind = formData.get("kind") === "final" ? "final" : "initial";
   const file = formData.get("file");
 
@@ -145,7 +163,7 @@ export async function POST(
         };
 
   // The upload takes time, so check again before attaching the file.
-  const result = await db.transaction(async (tx) => {
+  const result = await whileSignedIn(caller, async (tx) => {
     const locked = await lockApplication(tx, tenant.id, app.id);
     if (!locked) {
       return NextResponse.json({ error: "Application not found" }, { status: 404 });

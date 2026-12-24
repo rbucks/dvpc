@@ -4,10 +4,12 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { screeningAssignments, screeningScores } from "@/db/schema";
 import {
-  getCurrentUser,
+  getCaller,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { whileAllowed } from "@/lib/access";
+import { readJson } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 
@@ -19,8 +21,10 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string; assignmentId: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { user } = caller;
 
   const { tenant: slug, assignmentId } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -28,7 +32,7 @@ export async function POST(
 
   let parsed: z.infer<typeof recuseSchema>;
   try {
-    parsed = recuseSchema.parse(await req.json());
+    parsed = recuseSchema.parse(body);
   } catch {
     return NextResponse.json(
       { error: "Please provide a brief conflict-of-interest reason." },
@@ -60,25 +64,30 @@ export async function POST(
     );
   }
 
-  const [updated] = await db
-    .update(screeningAssignments)
-    .set({ status: "recused", recusalReason: parsed.reason.trim() })
-    .where(
-      and(
-        eq(screeningAssignments.id, assignmentId),
-        eq(screeningAssignments.tenantId, tenant.id),
-        eq(screeningAssignments.screenerUserId, user.id)
-      )
-    )
-    .returning();
-
-  if (!updated) {
-    return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
-  }
-
-  await db
-    .delete(screeningScores)
-    .where(eq(screeningScores.assignmentId, assignmentId));
-
-  return NextResponse.json({ ok: true, assignment: updated });
+  const result = await whileAllowed(
+    caller,
+    { tenantId: tenant.id, cycleId: assignment.cycleId },
+    (current) => current.isScreener,
+    async (tx) => {
+      const [updated] = await tx
+        .update(screeningAssignments)
+        .set({ status: "recused", recusalReason: parsed.reason.trim() })
+        .where(
+          and(
+            eq(screeningAssignments.id, assignmentId),
+            eq(screeningAssignments.tenantId, tenant.id),
+            eq(screeningAssignments.screenerUserId, user.id)
+          )
+        )
+        .returning();
+      if (!updated) {
+        return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
+      }
+      await tx
+        .delete(screeningScores)
+        .where(eq(screeningScores.assignmentId, assignmentId));
+      return { ok: true, assignment: updated };
+    }
+  );
+  return result instanceof NextResponse ? result : NextResponse.json(result);
 }

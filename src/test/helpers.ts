@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import type { ReactElement } from "react";
@@ -17,13 +18,31 @@ export const PASSWORD = "correct-horse-battery";
 interface TestState {
   requestHeaders: Headers;
   outbox: { to: string; subject: string; text: string; html: string }[];
+  /** The delivery key given with each email in the outbox. */
+  emailKeys: (string | undefined)[];
+  /** "error" is a clear rejection; with "throw" the reply is lost. */
   emailMode: "ok" | "error" | "throw";
+  /** Emails wait for this before they are answered. */
+  emailGate: Promise<void> | null;
   /** Hosts a test tried to reach for real. Anything left here fails the test. */
   blockedHosts: string[];
 }
 export const testState = (
   globalThis as unknown as { __testState: TestState }
 ).__testState;
+
+// Several people's requests can be under way at once, and a route may ask who is calling
+// long after it started. So each request made with `call` or `hold` has its own headers.
+const ownRequest = new AsyncLocalStorage<{ headers: Headers }>();
+let sharedHeaders = testState.requestHeaders;
+Object.defineProperty(testState, "requestHeaders", {
+  get: () => ownRequest.getStore()?.headers ?? sharedHeaders,
+  set: (headers: Headers) => {
+    const store = ownRequest.getStore();
+    if (store) store.headers = headers;
+    else sharedHeaders = headers;
+  },
+});
 
 let ipCounter = 0;
 /** Each auth call uses a new client IP so the rate limiter stays out of the way. */
@@ -93,6 +112,28 @@ export async function verifiedUser(email: string) {
   return u;
 }
 
+type Proof = (cookie?: string) => Promise<Response>;
+/**
+ * The ways someone proves they own an address. Each prepares the link, then returns the
+ * step that uses it. All of them end every session that was open before.
+ */
+export const ownerPaths: Record<string, (email: string) => Promise<Proof>> = {
+  "verification link": async (email) => {
+    const link = lastLink(email);
+    return (cookie) => authRequest(link, { cookie });
+  },
+  "magic link": async (email) => {
+    await authRequest("/sign-in/magic-link", { body: { email, callbackURL: "/" } });
+    const link = lastLink(email);
+    return () => authRequest(link);
+  },
+  "password reset": async (email) => {
+    await authRequest("/request-password-reset", { body: { email, redirectTo: "/reset-password" } });
+    const token = new URL(lastLink(email)).pathname.split("/").pop();
+    return () => authRequest("/reset-password", { body: { token, newPassword: "the-owner-chose-this" } });
+  },
+};
+
 export function lastLink(to: string): string {
   const mail = [...testState.outbox].reverse().find((m) => m.to === to);
   const url = mail?.text.match(/https?:\/\/\S+/)?.[0];
@@ -107,12 +148,84 @@ export function actAs(user: { cookie: string } | null) {
 
 type Handler<P> = (req: NextRequest, ctx: { params: Promise<P> }) => Promise<Response>;
 
+export interface CallOptions {
+  method?: string;
+  body?: unknown;
+  search?: string;
+  cookie?: string;
+  form?: FormData;
+}
+
 /** Calls a route handler as the given user and returns status plus parsed JSON. */
-export async function call<P>(
+export function call<P>(
   handler: Handler<P>,
   user: { cookie: string } | null,
   params: P,
-  opts: { method?: string; body?: unknown; search?: string; cookie?: string; form?: FormData } = {}
+  opts: CallOptions = {}
+) {
+  return ownRequest.run({ headers: new Headers() }, () => send(handler, user, params, opts));
+}
+
+/**
+ * Starts a request whose body stops arriving partway, as with a slow or hostile sender.
+ * Returns once the route is waiting for the rest; `finish` sends it.
+ */
+export async function hold<P>(
+  handler: Handler<P>,
+  user: { cookie: string },
+  params: P,
+  opts: CallOptions
+) {
+  const whole = new Response(opts.form ?? JSON.stringify(opts.body));
+  const type = opts.form ? whole.headers.get("content-type")! : "application/json";
+  const bytes = new Uint8Array(await whole.arrayBuffer());
+  let release!: () => void;
+  const released = new Promise<void>((r) => (release = r));
+  let waiting!: () => void;
+  const isWaiting = new Promise<void>((r) => (waiting = r));
+  let started = false;
+  const body = new ReadableStream(
+    {
+      async pull(stream) {
+        if (!started) {
+          started = true;
+          stream.enqueue(bytes.slice(0, 5));
+          return;
+        }
+        waiting();
+        await released;
+        stream.enqueue(bytes.slice(5));
+        stream.close();
+      },
+    },
+    { highWaterMark: 0 }
+  );
+  const response = ownRequest.run({ headers: new Headers() }, () => {
+    actAs(user);
+    const req = new NextRequest(`${BASE}/api/test${opts.search ?? ""}`, {
+      method: opts.method ?? "POST",
+      headers: { "content-type": type },
+      body,
+      duplex: "half",
+    } as ConstructorParameters<typeof NextRequest>[1]);
+    return handler(req, { params: Promise.resolve(params) });
+  });
+  const early = await Promise.race([isWaiting, response]);
+  if (early) throw new Error(`answered ${early.status} without waiting for the body`);
+  return {
+    finish: async () => {
+      release();
+      const res = await response;
+      return { status: res.status, json: await res.json() };
+    },
+  };
+}
+
+async function send<P>(
+  handler: Handler<P>,
+  user: { cookie: string } | null,
+  params: P,
+  opts: CallOptions
 ) {
   actAs(user);
   if (opts.cookie) testState.requestHeaders.set("cookie", opts.cookie);
@@ -229,6 +342,8 @@ export async function makeApp(
       tenantId: cycle.tenantId,
       cycleId: cycle.id,
       leadUserId,
+      // A real entry has a submission time from its first submission on.
+      submittedAt: (overrides.status ?? "draft") === "draft" ? null : new Date(),
       businessName: "Delta Grounds",
       summary: "Coffee cart",
       ideaDescription: "A cart that sells coffee.",

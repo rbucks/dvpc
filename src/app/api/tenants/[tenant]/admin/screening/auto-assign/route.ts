@@ -11,10 +11,12 @@ import {
 } from "@/db/schema";
 import {
   getActiveCycleForTenant,
-  getCurrentUser,
+  getCaller,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { whileAllowed } from "@/lib/access";
+import { readJson } from "@/lib/request-body";
 import { computeBalancedAssignments } from "@/lib/domain/screening";
 import { newId } from "@/lib/id";
 
@@ -24,8 +26,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -34,18 +37,12 @@ export async function POST(
   const cycle = await getActiveCycleForTenant(tenant.id);
   if (!cycle) return NextResponse.json({ error: "No active cycle." }, { status: 400 });
 
-  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  const roles = await getTenantUserRoles(caller.user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  let targetPerApplication = 2;
-  try {
-    const body = await req.json();
-    if (typeof body?.targetPerApplication === "number") {
-      targetPerApplication = Math.min(5, Math.max(1, body.targetPerApplication));
-    }
-  } catch {
-    // default 2
-  }
+  const target = (body as { targetPerApplication?: unknown } | null)?.targetPerApplication;
+  const targetPerApplication =
+    typeof target === "number" ? Math.min(5, Math.max(1, target)) : 2;
 
   const submittedApps = await db
     .select({
@@ -136,8 +133,11 @@ export async function POST(
     targetPerApplication
   );
 
-  if (proposed.length > 0) {
-    await db.transaction(async (tx) => {
+  const createdCount = await whileAllowed(
+    caller,
+    { tenantId: tenant.id, cycleId: cycle.id },
+    (current) => current.isAdmin,
+    async (tx) => {
       for (const p of proposed) {
         await tx
           .insert(screeningAssignments)
@@ -161,12 +161,14 @@ export async function POST(
             eq(applications.status, "submitted")
           )
         );
-    });
-  }
+      return proposed.length;
+    }
+  );
+  if (createdCount instanceof NextResponse) return createdCount;
 
   return NextResponse.json({
     ok: true,
-    createdCount: proposed.length,
+    createdCount,
     screenerCount: activeScreeners.length,
     applicationCount: submittedApps.length,
   });

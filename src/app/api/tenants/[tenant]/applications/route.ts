@@ -5,12 +5,15 @@ import { db } from "@/db";
 import { applications, applicationMembers, cycles } from "@/db/schema";
 import {
   getActiveCycleForTenant,
+  getCaller,
   getCurrentUser,
   getTenantBySlug,
   isDeadlineOpenForCycle,
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
+import { whileSignedIn } from "@/lib/access";
 import { newId } from "@/lib/id";
+import { readJson } from "@/lib/request-body";
 import { hideDraftAwards } from "@/lib/domain/results";
 import {
   validateApplicationSubmission,
@@ -117,10 +120,12 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) {
+  const rawBody = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) {
     return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
+  const { user } = caller;
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -155,7 +160,6 @@ export async function POST(
     );
   }
 
-  const rawBody = await req.json().catch(() => null);
   const parseResult = createAppSchema.safeParse(rawBody);
   if (!parseResult.success) {
     const formatted = zodIssuesToFieldErrors(parseResult.error.issues);
@@ -209,7 +213,7 @@ export async function POST(
     }
   }
 
-  const created = await db.transaction(async (tx) => {
+  const created = await whileSignedIn(caller, async (tx) => {
     // Hold the cycle so it cannot close between this check and the insert.
     const [cycle] = await tx
       .select()
@@ -277,6 +281,7 @@ export async function POST(
 
     return created;
   });
+  if (created instanceof NextResponse) return created;
   if (!created) {
     return NextResponse.json(
       { error: "Applications are currently closed for this cycle." },
@@ -284,5 +289,5 @@ export async function POST(
     );
   }
 
-  return NextResponse.json({ application: created }, { status: 201 });
+  return NextResponse.json({ application: hideDraftAwards(created, false) }, { status: 201 });
 }

@@ -4,10 +4,13 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, cycles, judgeScores } from "@/db/schema";
 import {
-  getCurrentUser,
+  getCaller,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { whileAllowed } from "@/lib/access";
+import { lockApplication } from "@/lib/application-lock";
+import { readJson } from "@/lib/request-body";
 import { validateAndSumRubricScores } from "@/lib/domain/rubric";
 import { newId } from "@/lib/id";
 
@@ -23,8 +26,10 @@ export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ tenant: string; applicationId: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { user } = caller;
 
   const { tenant: slug, applicationId } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -66,7 +71,7 @@ export async function PUT(
 
   let parsed: z.infer<typeof judgeScoreSchema>;
   try {
-    parsed = judgeScoreSchema.parse(await req.json());
+    parsed = judgeScoreSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid score payload." }, { status: 400 });
   }
@@ -80,51 +85,62 @@ export async function PUT(
     return NextResponse.json({ error: validation.error }, { status: 400 });
   }
 
-  const now = new Date();
-  const [existing] = await db
-    .select()
-    .from(judgeScores)
-    .where(
-      and(
-        eq(judgeScores.cycleId, cycle.id),
-        eq(judgeScores.applicationId, app.id),
-        eq(judgeScores.judgeUserId, user.id)
-      )
-    )
-    .limit(1);
+  const result = await whileAllowed(
+    caller,
+    { tenantId: tenant.id, cycleId: app.cycleId },
+    (current) => current.isJudge || current.isAdmin,
+    async (tx) => {
+      const locked = await lockApplication(tx, tenant.id, app.id);
+      if (locked?.app.status !== "finalist") {
+        return NextResponse.json({ error: "Finalist not found" }, { status: 404 });
+      }
+      const now = new Date();
+      const [existing] = await tx
+        .select()
+        .from(judgeScores)
+        .where(
+          and(
+            eq(judgeScores.cycleId, cycle.id),
+            eq(judgeScores.applicationId, app.id),
+            eq(judgeScores.judgeUserId, user.id)
+          )
+        )
+        .limit(1);
 
-  let saved;
-  if (existing) {
-    [saved] = await db
-      .update(judgeScores)
-      .set({
-        scores: validation.normalized,
-        totalScore: validation.totalScore,
-        notes: parsed.notes ?? existing.notes,
-        isDraft: !parsed.submit,
-        submittedAt: parsed.submit ? now : existing.submittedAt,
-        updatedAt: now,
-      })
-      .where(eq(judgeScores.id, existing.id))
-      .returning();
-  } else {
-    [saved] = await db
-      .insert(judgeScores)
-      .values({
-        id: newId("js"),
-        tenantId: tenant.id,
-        cycleId: cycle.id,
-        applicationId: app.id,
-        judgeUserId: user.id,
-        scores: validation.normalized,
-        totalScore: validation.totalScore,
-        notes: parsed.notes ?? null,
-        isDraft: !parsed.submit,
-        submittedAt: parsed.submit ? now : null,
-        updatedAt: now,
-      })
-      .returning();
-  }
-
-  return NextResponse.json({ score: saved });
+      let saved;
+      if (existing) {
+        [saved] = await tx
+          .update(judgeScores)
+          .set({
+            scores: validation.normalized,
+            totalScore: validation.totalScore,
+            notes: parsed.notes ?? existing.notes,
+            isDraft: !parsed.submit,
+            submittedAt: parsed.submit ? now : existing.submittedAt,
+            updatedAt: now,
+          })
+          .where(eq(judgeScores.id, existing.id))
+          .returning();
+      } else {
+        [saved] = await tx
+          .insert(judgeScores)
+          .values({
+            id: newId("js"),
+            tenantId: tenant.id,
+            cycleId: cycle.id,
+            applicationId: app.id,
+            judgeUserId: user.id,
+            scores: validation.normalized,
+            totalScore: validation.totalScore,
+            notes: parsed.notes ?? null,
+            isDraft: !parsed.submit,
+            submittedAt: parsed.submit ? now : null,
+            updatedAt: now,
+          })
+          .returning();
+      }
+      return { score: saved };
+    }
+  );
+  return result instanceof NextResponse ? result : NextResponse.json(result);
 }

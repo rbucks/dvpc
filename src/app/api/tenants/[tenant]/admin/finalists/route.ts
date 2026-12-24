@@ -5,11 +5,14 @@ import { db } from "@/db";
 import { applications, user as userTable } from "@/db/schema";
 import {
   getActiveCycleForTenant,
-  getCurrentUser,
+  getCaller,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { whileAllowed } from "@/lib/access";
 import { lockApplications } from "@/lib/application-lock";
+import { readJson } from "@/lib/request-body";
+import type { Tx } from "@/lib/tenant-admins";
 import { sendEmail } from "@/lib/comms";
 
 export const runtime = "nodejs";
@@ -72,8 +75,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -82,12 +86,12 @@ export async function POST(
   const cycle = await getActiveCycleForTenant(tenant.id);
   if (!cycle) return NextResponse.json({ error: "No active cycle." }, { status: 400 });
 
-  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  const roles = await getTenantUserRoles(caller.user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   let parsed: z.infer<typeof actionSchema>;
   try {
-    parsed = actionSchema.parse(await req.json());
+    parsed = actionSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid finalist action." }, { status: 400 });
   }
@@ -95,9 +99,17 @@ export async function POST(
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
   const dashboardUrl = `${baseUrl}/${tenant.slug}/dashboard`;
 
+  const asOrganizer = <T>(write: (tx: Tx) => Promise<T>) =>
+    whileAllowed(
+      caller,
+      { tenantId: tenant.id, cycleId: cycle.id },
+      (current) => current.isAdmin,
+      write
+    );
+
   if (parsed.action === "set_status") {
     const { applicationId, status, alternateOrder, pitchOrder } = parsed;
-    const result = await db.transaction(async (tx) => {
+    const result = await asOrganizer(async (tx) => {
       const [app] = await lockApplications(
         tx,
         cycle.id,
@@ -177,7 +189,7 @@ export async function POST(
 
   if (parsed.action === "promote_alternate") {
     const { withdrawnApplicationId, alternateApplicationId } = parsed;
-    const result = await db.transaction(async (tx) => {
+    const result = await asOrganizer(async (tx) => {
       const ids = [withdrawnApplicationId, alternateApplicationId].filter(
         (id) => id !== undefined
       );
@@ -249,7 +261,7 @@ export async function POST(
   }
 
   // set_pitch_order
-  await db.transaction(async (tx) => {
+  const refused = await asOrganizer(async (tx) => {
     await lockApplications(tx, cycle.id, inArray(applications.id, parsed.order));
     for (let i = 0; i < parsed.order.length; i++) {
       await tx
@@ -262,7 +274,8 @@ export async function POST(
           )
         );
     }
+    return null;
   });
 
-  return NextResponse.json({ ok: true });
+  return refused ?? NextResponse.json({ ok: true });
 }

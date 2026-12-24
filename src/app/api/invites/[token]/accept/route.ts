@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { cycleRoles, tenants } from "@/db/schema";
-import { getCurrentUser } from "@/lib/session";
+import { whileSignedIn } from "@/lib/access";
+import { getCaller } from "@/lib/session";
 import { grantTenantAdmin } from "@/lib/tenant-admins";
 
 export const runtime = "nodejs";
@@ -11,10 +12,11 @@ export async function POST(
   _req: NextRequest,
   context: { params: Promise<{ token: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) {
+  const caller = await getCaller();
+  if (!caller) {
     return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
+  const { user } = caller;
 
   if (!user.emailVerified) {
     return NextResponse.json(
@@ -27,7 +29,7 @@ export async function POST(
   }
 
   const { token } = await context.params;
-  const result = await db.transaction(async (tx) => {
+  const result = await whileSignedIn(caller, async (tx) => {
     const [invite] = await tx
       .select()
       .from(cycleRoles)
@@ -66,6 +68,7 @@ export async function POST(
     return { invite: accepted };
   });
 
+  if (result instanceof NextResponse) return result;
   if (!result.invite) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

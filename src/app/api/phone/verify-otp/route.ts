@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { phoneVerifications, user as userTable } from "@/db/schema";
-import { whileSignedIn } from "@/lib/phone-lock";
-import { getCurrentUser, getServerSession } from "@/lib/session";
+import { whileSignedIn } from "@/lib/access";
+import { readJson } from "@/lib/request-body";
+import { getCaller } from "@/lib/session";
+import type { Tx } from "@/lib/tenant-admins";
 import {
   normalizePhoneToE164,
   verifyOtpHash,
@@ -18,16 +20,16 @@ const bodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const user = await getCurrentUser();
-  const current = await getServerSession();
-  if (!user || current?.user.id !== user.id) {
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) {
     return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
+  const { user } = caller;
 
   let parsed: z.infer<typeof bodySchema>;
   try {
-    const json = await req.json();
-    parsed = bodySchema.parse(json);
+    parsed = bodySchema.parse(body);
   } catch {
     return NextResponse.json(
       { error: "Enter the 6-digit code sent to your phone." },
@@ -43,7 +45,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const response = await whileSignedIn(current.session, async (tx) => {
+  const verify = async (tx: Tx) => {
     const [record] = await tx
       .select()
       .from(phoneVerifications)
@@ -118,10 +120,6 @@ export async function POST(req: NextRequest) {
       phoneNumberVerified: true,
       phoneVerifiedAt: now.toISOString(),
     });
-  });
-
-  return (
-    response ??
-    NextResponse.json({ error: "Please sign in first." }, { status: 401 })
-  );
+  };
+  return whileSignedIn(caller, verify, "own account");
 }

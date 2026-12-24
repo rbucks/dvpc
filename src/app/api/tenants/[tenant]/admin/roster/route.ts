@@ -5,11 +5,14 @@ import { db } from "@/db";
 import { cycleRoles, user as userTable } from "@/db/schema";
 import {
   getActiveCycleForTenant,
+  getCaller,
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { whileSchoolAdmin } from "@/lib/access";
 import { newId, newToken } from "@/lib/id";
+import { readJson } from "@/lib/request-body";
 import { sendEmail } from "@/lib/comms";
 import { grantTenantAdmin, revokeTenantAdmin } from "@/lib/tenant-admins";
 
@@ -54,8 +57,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -64,27 +68,32 @@ export async function POST(
   const cycle = await getActiveCycleForTenant(tenant.id);
   if (!cycle) return NextResponse.json({ error: "No active cycle." }, { status: 400 });
 
-  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  const roles = await getTenantUserRoles(caller.user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   let parsed: z.infer<typeof inviteSchema>;
   try {
-    parsed = inviteSchema.parse(await req.json());
+    parsed = inviteSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid invite fields." }, { status: 400 });
   }
 
   const email = parsed.email.toLowerCase().trim();
-  // An unverified account may belong to someone other than the invitee, so it is
-  // not linked here. It is linked once that account verifies the address.
-  const [existingUser] = await db
-    .select({ id: userTable.id, name: userTable.name })
-    .from(userTable)
-    .where(and(eq(userTable.email, email), eq(userTable.emailVerified, true)))
-    .limit(1);
-
   const inviteToken = newToken(20);
-  const created = await db.transaction(async (tx) => {
+  const target = and(
+    eq(cycleRoles.cycleId, cycle.id),
+    eq(cycleRoles.invitedEmail, email),
+    eq(cycleRoles.role, parsed.role)
+  );
+  const scope = { tenantId: tenant.id, cycleId: cycle.id };
+  const created = await whileSchoolAdmin(caller, scope, { target }, async (tx) => {
+    // An unverified account may belong to someone other than the invitee, so it is
+    // not linked here. It is linked once that account verifies the address.
+    const [existingUser] = await tx
+      .select({ id: userTable.id, name: userTable.name })
+      .from(userTable)
+      .where(and(eq(userTable.email, email), eq(userTable.emailVerified, true)))
+      .limit(1);
     const [row] = await tx
       .insert(cycleRoles)
       .values({
@@ -122,6 +131,7 @@ export async function POST(
     await grantTenantAdmin(tx, row);
     return row;
   });
+  if (created instanceof NextResponse) return created;
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
   const inviteUrl = `${baseUrl}/invite/${inviteToken}`;
@@ -153,20 +163,21 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const cycle = await getActiveCycleForTenant(tenant.id);
-  const roles = await getTenantUserRoles(user, tenant.id, cycle?.id);
+  const roles = await getTenantUserRoles(caller.user, tenant.id, cycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   let parsed: z.infer<typeof patchRosterSchema>;
   try {
-    parsed = patchRosterSchema.parse(await req.json());
+    parsed = patchRosterSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid update." }, { status: 400 });
   }
@@ -175,16 +186,19 @@ export async function PATCH(
   if (parsed.isActive !== undefined) updates.isActive = parsed.isActive;
   if (parsed.isStandIn !== undefined) updates.isStandIn = parsed.isStandIn;
 
-  const updated = await db.transaction(async (tx) => {
+  const target = and(eq(cycleRoles.id, parsed.id), eq(cycleRoles.tenantId, tenant.id));
+  const scope = { tenantId: tenant.id, cycleId: cycle?.id };
+  const updated = await whileSchoolAdmin(caller, scope, { target }, async (tx) => {
     const [row] = await tx
       .update(cycleRoles)
       .set(updates)
-      .where(and(eq(cycleRoles.id, parsed.id), eq(cycleRoles.tenantId, tenant.id)))
+      .where(target)
       .returning();
     if (row && parsed.isActive === false) await revokeTenantAdmin(tx, row);
     if (row && parsed.isActive === true) await grantTenantAdmin(tx, row);
     return row;
   });
+  if (updated instanceof NextResponse) return updated;
   if (!updated) {
     return NextResponse.json({ error: "Roster entry not found" }, { status: 404 });
   }
@@ -196,27 +210,26 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const cycle = await getActiveCycleForTenant(tenant.id);
-  const roles = await getTenantUserRoles(user, tenant.id, cycle?.id);
+  const roles = await getTenantUserRoles(caller.user, tenant.id, cycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
-  await db.transaction(async (tx) => {
-    const [removed] = await tx
-      .delete(cycleRoles)
-      .where(and(eq(cycleRoles.id, id), eq(cycleRoles.tenantId, tenant.id)))
-      .returning();
+  const target = and(eq(cycleRoles.id, id), eq(cycleRoles.tenantId, tenant.id));
+  const scope = { tenantId: tenant.id, cycleId: cycle?.id };
+  const refused = await whileSchoolAdmin(caller, scope, { target }, async (tx) => {
+    const [removed] = await tx.delete(cycleRoles).where(target).returning();
     if (removed) await revokeTenantAdmin(tx, removed);
+    return null;
   });
-
-  return NextResponse.json({ ok: true });
+  return refused ?? NextResponse.json({ ok: true });
 }

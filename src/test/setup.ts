@@ -47,7 +47,9 @@ export interface SentEmail {
 const state = vi.hoisted(() => ({
   requestHeaders: new Headers(),
   outbox: [] as { to: string; subject: string; text: string; html: string }[],
+  emailKeys: [] as (string | undefined)[],
   emailMode: "ok" as "ok" | "error" | "throw",
+  emailGate: null as Promise<void> | null,
   blockedHosts: [] as string[],
 }));
 (globalThis as unknown as { __testState: typeof state }).__testState = state;
@@ -71,8 +73,10 @@ vi.mock("next/headers", () => ({
 vi.mock("resend", () => ({
   Resend: class {
     emails = {
-      send: async (msg: SentEmail) => {
+      send: async (msg: SentEmail, options?: { idempotencyKey?: string }) => {
         state.outbox.push(msg);
+        state.emailKeys.push(options?.idempotencyKey);
+        await state.emailGate;
         if (state.emailMode === "throw") {
           throw new Error(`network down while sending: ${msg.text}`);
         }
@@ -114,7 +118,9 @@ afterEach(() => {
 beforeEach(() => {
   state.requestHeaders = new Headers();
   state.outbox.length = 0;
+  state.emailKeys.length = 0;
   state.emailMode = "ok";
+  state.emailGate = null;
 });
 
 afterAll(async () => {

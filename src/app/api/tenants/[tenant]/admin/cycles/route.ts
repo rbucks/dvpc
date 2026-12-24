@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
   cycles,
@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import {
   getActiveCycleForTenant,
+  getCaller,
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
@@ -23,7 +24,10 @@ import {
   parseOptionalDateInput,
   validateCycleDates,
 } from "@/lib/domain/admin";
+import { whileAllowed } from "@/lib/access";
 import { newId } from "@/lib/id";
+import { readJson } from "@/lib/request-body";
+import type { Tx } from "@/lib/tenant-admins";
 
 export const runtime = "nodejs";
 
@@ -49,6 +53,22 @@ export async function GET(
     .orderBy(desc(cycles.year));
 
   return NextResponse.json({ cycles: list });
+}
+
+const isAdmin = (roles: { isAdmin: boolean }) => roles.isAdmin;
+
+/** Call before making another cycle active. Holds the school's cycles in id order. */
+async function stopActiveCycle(tx: Tx, tenantId: string) {
+  await tx
+    .select({ id: cycles.id })
+    .from(cycles)
+    .where(eq(cycles.tenantId, tenantId))
+    .orderBy(asc(cycles.id))
+    .for("no key update");
+  await tx
+    .update(cycles)
+    .set({ isActive: false, updatedAt: new Date() })
+    .where(eq(cycles.tenantId, tenantId));
 }
 
 const prizeSchema = z.object({
@@ -105,20 +125,21 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const activeCycle = await getActiveCycleForTenant(tenant.id);
-  const roles = await getTenantUserRoles(user, tenant.id, activeCycle?.id);
+  const roles = await getTenantUserRoles(caller.user, tenant.id, activeCycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   let parsed: z.infer<typeof createCycleSchema>;
   try {
-    parsed = createCycleSchema.parse(await req.json());
+    parsed = createCycleSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid cycle fields." }, { status: 400 });
   }
@@ -147,14 +168,10 @@ export async function POST(
     return NextResponse.json({ error: dateOrder.error }, { status: 400 });
   }
 
+  const scope = { tenantId: tenant.id, cycleId: activeCycle?.id };
   try {
-    const created = await db.transaction(async (tx) => {
-      if (parsed.makeActive) {
-        await tx
-          .update(cycles)
-          .set({ isActive: false, updatedAt: new Date() })
-          .where(eq(cycles.tenantId, tenant.id));
-      }
+    const created = await whileAllowed(caller, scope, isAdmin, async (tx) => {
+      if (parsed.makeActive) await stopActiveCycle(tx, tenant.id);
 
       const [row] = await tx
         .insert(cycles)
@@ -184,6 +201,7 @@ export async function POST(
       return row;
     });
 
+    if (created instanceof NextResponse) return created;
     return NextResponse.json({ cycle: created }, { status: 201 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
@@ -233,20 +251,21 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const activeCycle = await getActiveCycleForTenant(tenant.id);
-  const roles = await getTenantUserRoles(user, tenant.id, activeCycle?.id);
+  const roles = await getTenantUserRoles(caller.user, tenant.id, activeCycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   let parsed: z.infer<typeof patchCycleSchema>;
   try {
-    parsed = patchCycleSchema.parse(await req.json());
+    parsed = patchCycleSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid cycle update." }, { status: 400 });
   }
@@ -348,13 +367,9 @@ export async function PATCH(
   if (parsed.keynote !== undefined)
     updates.keynote = parsed.keynote as CycleKeynote | null;
 
-  const updated = await db.transaction(async (tx) => {
-    if (parsed.isActive === true) {
-      await tx
-        .update(cycles)
-        .set({ isActive: false, updatedAt: new Date() })
-        .where(eq(cycles.tenantId, tenant.id));
-    }
+  const scope = { tenantId: tenant.id, cycleId: activeCycle?.id };
+  const updated = await whileAllowed(caller, scope, isAdmin, async (tx) => {
+    if (parsed.isActive === true) await stopActiveCycle(tx, tenant.id);
 
     const [row] = await tx
       .update(cycles)
@@ -364,6 +379,7 @@ export async function PATCH(
     return row;
   });
 
+  if (updated instanceof NextResponse) return updated;
   if (!updated) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
 
   return NextResponse.json({ cycle: updated });

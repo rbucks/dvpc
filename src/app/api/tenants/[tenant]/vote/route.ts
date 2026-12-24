@@ -8,6 +8,7 @@ import { applications, applicationMembers, audienceVotes } from "@/db/schema";
 import { getActiveCycleForTenant, getTenantBySlug } from "@/lib/session";
 import { areFinalistsPublic } from "@/lib/domain/cycle";
 import { newId } from "@/lib/id";
+import { readJson } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 
@@ -132,6 +133,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
 ) {
+  const body = await readJson(req);
   const { tenant: slug } = await context.params;
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
@@ -146,7 +148,7 @@ export async function POST(
 
   let parsed: z.infer<typeof voteSchema>;
   try {
-    parsed = voteSchema.parse(await req.json());
+    parsed = voteSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid vote request." }, { status: 400 });
   }

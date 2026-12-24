@@ -8,10 +8,12 @@ import {
   screeningScores,
 } from "@/db/schema";
 import {
-  getCurrentUser,
+  getCaller,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { whileAllowed } from "@/lib/access";
+import { readJson } from "@/lib/request-body";
 import { validateAndSumRubricScores } from "@/lib/domain/rubric";
 import { newId } from "@/lib/id";
 
@@ -24,12 +26,17 @@ const saveScoreSchema = z.object({
   submit: z.boolean().optional().default(false),
 });
 
+const recusedResponse = () =>
+  NextResponse.json({ error: "Cannot score a recused assignment." }, { status: 400 });
+
 export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ tenant: string; assignmentId: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { user } = caller;
 
   const { tenant: slug, assignmentId } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -59,12 +66,7 @@ export async function PUT(
       { status: 403 }
     );
   }
-  if (assignment.status === "recused") {
-    return NextResponse.json(
-      { error: "Cannot score a recused assignment." },
-      { status: 400 }
-    );
-  }
+  if (assignment.status === "recused") return recusedResponse();
 
   const [cycle] = await db
     .select()
@@ -75,7 +77,7 @@ export async function PUT(
 
   let parsed: z.infer<typeof saveScoreSchema>;
   try {
-    parsed = saveScoreSchema.parse(await req.json());
+    parsed = saveScoreSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid score payload." }, { status: 400 });
   }
@@ -89,45 +91,61 @@ export async function PUT(
     return NextResponse.json({ error: validation.error }, { status: 400 });
   }
 
-  const now = new Date();
-  const [existing] = await db
-    .select()
-    .from(screeningScores)
-    .where(eq(screeningScores.assignmentId, assignment.id))
-    .limit(1);
+  const result = await whileAllowed(
+    caller,
+    { tenantId: tenant.id, cycleId: assignment.cycleId },
+    (roles) => roles.isScreener,
+    async (tx) => {
+      const [current] = await tx
+        .select({ status: screeningAssignments.status })
+        .from(screeningAssignments)
+        .where(eq(screeningAssignments.id, assignment.id))
+        .for("no key update");
+      if (!current) {
+        return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
+      }
+      if (current.status === "recused") return recusedResponse();
+      const now = new Date();
+      const [existing] = await tx
+        .select()
+        .from(screeningScores)
+        .where(eq(screeningScores.assignmentId, assignment.id))
+        .limit(1);
 
-  let saved;
-  if (existing) {
-    [saved] = await db
-      .update(screeningScores)
-      .set({
-        scores: validation.normalized,
-        totalScore: validation.totalScore,
-        notes: parsed.notes ?? existing.notes,
-        applicantFeedback:
-          parsed.applicantFeedback ?? existing.applicantFeedback,
-        isDraft: !parsed.submit,
-        submittedAt: parsed.submit ? now : existing.submittedAt,
-        updatedAt: now,
-      })
-      .where(eq(screeningScores.id, existing.id))
-      .returning();
-  } else {
-    [saved] = await db
-      .insert(screeningScores)
-      .values({
-        id: newId("sc"),
-        assignmentId: assignment.id,
-        scores: validation.normalized,
-        totalScore: validation.totalScore,
-        notes: parsed.notes ?? null,
-        applicantFeedback: parsed.applicantFeedback ?? null,
-        isDraft: !parsed.submit,
-        submittedAt: parsed.submit ? now : null,
-        updatedAt: now,
-      })
-      .returning();
-  }
-
-  return NextResponse.json({ score: saved });
+      let saved;
+      if (existing) {
+        [saved] = await tx
+          .update(screeningScores)
+          .set({
+            scores: validation.normalized,
+            totalScore: validation.totalScore,
+            notes: parsed.notes ?? existing.notes,
+            applicantFeedback:
+              parsed.applicantFeedback ?? existing.applicantFeedback,
+            isDraft: !parsed.submit,
+            submittedAt: parsed.submit ? now : existing.submittedAt,
+            updatedAt: now,
+          })
+          .where(eq(screeningScores.id, existing.id))
+          .returning();
+      } else {
+        [saved] = await tx
+          .insert(screeningScores)
+          .values({
+            id: newId("sc"),
+            assignmentId: assignment.id,
+            scores: validation.normalized,
+            totalScore: validation.totalScore,
+            notes: parsed.notes ?? null,
+            applicantFeedback: parsed.applicantFeedback ?? null,
+            isDraft: !parsed.submit,
+            submittedAt: parsed.submit ? now : null,
+            updatedAt: now,
+          })
+          .returning();
+      }
+      return { score: saved };
+    }
+  );
+  return result instanceof NextResponse ? result : NextResponse.json(result);
 }

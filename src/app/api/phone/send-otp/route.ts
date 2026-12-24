@@ -3,8 +3,9 @@ import { z } from "zod";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { phoneVerifications, tenants } from "@/db/schema";
-import { whileSignedIn } from "@/lib/phone-lock";
-import { getCurrentUser, getServerSession } from "@/lib/session";
+import { whileSignedIn } from "@/lib/access";
+import { readJson } from "@/lib/request-body";
+import { getCaller } from "@/lib/session";
 import {
   normalizePhoneToE164,
   generateOtpCode,
@@ -25,16 +26,16 @@ const bodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const user = await getCurrentUser();
-  const current = await getServerSession();
-  if (!user || current?.user.id !== user.id) {
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) {
     return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
+  const { user } = caller;
 
   let parsed: z.infer<typeof bodySchema>;
   try {
-    const json = await req.json();
-    parsed = bodySchema.parse(json);
+    parsed = bodySchema.parse(body);
   } catch {
     return NextResponse.json(
       { error: "Please enter a valid mobile phone number." },
@@ -79,20 +80,22 @@ export async function POST(req: NextRequest) {
   const codeHash = hashOtpCode(user.id, e164, code);
   const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
-  const saved = await whileSignedIn(current.session, async (tx) => {
-    await tx.insert(phoneVerifications).values({
-      id: newId("otp"),
-      userId: user.id,
-      phoneNumber: e164,
-      codeHash,
-      attempts: 0,
-      expiresAt,
-    });
-    return true;
-  });
-  if (!saved) {
-    return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
-  }
+  const refused = await whileSignedIn(
+    caller,
+    async (tx) => {
+      await tx.insert(phoneVerifications).values({
+        id: newId("otp"),
+        userId: user.id,
+        phoneNumber: e164,
+        codeHash,
+        attempts: 0,
+        expiresAt,
+      });
+      return null;
+    },
+    "own account"
+  );
+  if (refused) return refused;
 
   // Resolve tenant context so SMS logs stay strictly scoped to the tenant
   let resolvedTenant: { id: string; name: string; shortName: string } | null =

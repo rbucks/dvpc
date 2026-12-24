@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { eq, and, or, desc, isNull } from "drizzle-orm";
+import { eq, and, or, asc, desc, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import {
@@ -20,7 +20,7 @@ import {
   isValidTenantSlug,
   matchTenantSlugByCustomDomain,
 } from "@/lib/domain/tenant";
-import { grantTenantAdmin } from "@/lib/tenant-admins";
+import { grantTenantAdmin, type Tx } from "@/lib/tenant-admins";
 
 export { getCycleApplicationWindowStatus, isFinalistActionLocked };
 
@@ -37,7 +37,18 @@ export async function getServerSession() {
   }
 }
 
+/** Who is asking, and the session they are asking with. */
+export interface Caller {
+  user: AppUser;
+  sessionId: string;
+}
+
 export async function getCurrentUser(): Promise<AppUser | null> {
+  return (await getCaller())?.user ?? null;
+}
+
+/** Routes that write need the session too: they check it again (see access.ts). */
+export async function getCaller(): Promise<Caller | null> {
   const session = await getServerSession();
   if (!session?.user?.id) return null;
 
@@ -53,14 +64,17 @@ export async function getCurrentUser(): Promise<AppUser | null> {
 
   if (!found) return null;
   const row = found.user;
+  const sessionId = session.session.id;
 
   // Invites and super-admin are granted by email address, so they count only
   // once this account has proven it controls that address.
-  if (!row.emailVerified) return { ...row, isSuperAdmin: false };
+  if (!row.emailVerified) {
+    return { user: { ...row, isSuperAdmin: false }, sessionId };
+  }
 
   await bindPendingInvitesForUser(row);
 
-  return row;
+  return { user: row, sessionId };
 }
 
 /** Attaches pending invites for a verified user's own address to their account. */
@@ -83,11 +97,19 @@ export async function bindPendingInvitesForUser(
   if (!pending) return;
 
   await db.transaction(async (tx) => {
+    // Lock in the order given in access.ts, then claim whatever is still unclaimed.
+    await tx
+      .select({ id: cycleRoles.id })
+      .from(cycleRoles)
+      .where(claimable)
+      .orderBy(asc(cycleRoles.id))
+      .for("update");
     const claimed = await tx
       .update(cycleRoles)
       .set({ userId, acceptedAt: new Date() })
       .where(claimable)
       .returning();
+    claimed.sort((a, b) => (a.tenantId < b.tenantId ? -1 : 1));
     for (const role of claimed) await grantTenantAdmin(tx, role);
   });
 }
@@ -162,10 +184,28 @@ export async function getActiveCycleForTenant(
   return latest ?? null;
 }
 
+/** The active roster entries in a school that belong to this person. */
+export function ownActiveRoles(
+  user: Pick<AppUser, "id" | "email">,
+  tenantId: string,
+  cycleId?: string | null
+) {
+  return and(
+    eq(cycleRoles.tenantId, tenantId),
+    eq(cycleRoles.isActive, true),
+    ...(cycleId ? [eq(cycleRoles.cycleId, cycleId)] : []),
+    or(
+      eq(cycleRoles.userId, user.id),
+      eq(cycleRoles.invitedEmail, user.email.toLowerCase().trim())
+    )
+  );
+}
+
 export async function getTenantUserRoles(
   user: AppUser,
   tenantId: string,
-  cycleId?: string | null
+  cycleId?: string | null,
+  client: typeof db | Tx = db
 ): Promise<{
   isSuperAdmin: boolean;
   isTenantAdmin: boolean;
@@ -185,7 +225,7 @@ export async function getTenantUserRoles(
     };
   }
 
-  const [membership] = await db
+  const [membership] = await client
     .select()
     .from(tenantMemberships)
     .where(
@@ -196,21 +236,10 @@ export async function getTenantUserRoles(
     )
     .limit(1);
 
-  const normalizedEmail = user.email.toLowerCase().trim();
-  const roleRows = await db
+  const roleRows = await client
     .select()
     .from(cycleRoles)
-    .where(
-      and(
-        eq(cycleRoles.tenantId, tenantId),
-        eq(cycleRoles.isActive, true),
-        ...(cycleId ? [eq(cycleRoles.cycleId, cycleId)] : []),
-        or(
-          eq(cycleRoles.userId, user.id),
-          eq(cycleRoles.invitedEmail, normalizedEmail)
-        )
-      )
-    );
+    .where(ownActiveRoles(user, tenantId, cycleId));
 
   const isTenantAdmin = membership?.role === "tenant_admin";
   const isCycleAdmin = roleRows.some((r) => r.role === "admin");

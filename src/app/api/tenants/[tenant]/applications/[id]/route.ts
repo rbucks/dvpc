@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { applications, applicationMembers, cycles } from "@/db/schema";
 import { lockApplication } from "@/lib/application-lock";
 import {
+  getCaller,
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
@@ -12,7 +13,9 @@ import {
   isFinalistActionLocked,
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
+import { whileSignedIn } from "@/lib/access";
 import { newId } from "@/lib/id";
+import { readJson } from "@/lib/request-body";
 import { hideDraftAwards } from "@/lib/domain/results";
 import { sendEmail } from "@/lib/comms";
 import {
@@ -110,8 +113,10 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ tenant: string; id: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const rawBody = await readJson(req);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { user } = caller;
 
   const { tenant: slug, id } = await context.params;
   const tenant = await getTenantBySlug(slug);
@@ -138,7 +143,6 @@ export async function PATCH(
     );
   }
 
-  const rawBody = await req.json().catch(() => null);
   const parseResult = patchSchema.safeParse(rawBody);
   if (!parseResult.success) {
     const formatted = zodIssuesToFieldErrors(parseResult.error.issues);
@@ -146,7 +150,7 @@ export async function PATCH(
   }
   const parsed = parseResult.data;
 
-  const result = await db.transaction(async (tx) => {
+  const result = await whileSignedIn(caller, async (tx) => {
     const locked = await lockApplication(tx, tenant.id, id);
     if (!locked) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const { app, cycle } = locked;
@@ -408,14 +412,15 @@ export async function DELETE(
   _req: NextRequest,
   context: { params: Promise<{ tenant: string; id: string }> }
 ) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { user } = caller;
 
   const { tenant: slug, id } = await context.params;
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
-  return db.transaction(async (tx) => {
+  return whileSignedIn(caller, async (tx) => {
     const locked = await lockApplication(tx, tenant.id, id);
     if (!locked) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const { app } = locked;

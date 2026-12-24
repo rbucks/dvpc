@@ -3,7 +3,9 @@ import { z } from "zod";
 import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, cycles, tenants } from "@/db/schema";
-import { getCurrentUser } from "@/lib/session";
+import { whileSuperAdmin } from "@/lib/access";
+import { getCaller, getCurrentUser } from "@/lib/session";
+import { readJson } from "@/lib/request-body";
 import {
   buildGenericTenantMarketingContent,
   DEFAULT_4CD_THEME,
@@ -61,14 +63,15 @@ const createTenantSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user || !user.isSuperAdmin) {
+  const body = await readJson(req);
+  const caller = await getCaller();
+  if (!caller?.user.isSuperAdmin) {
     return NextResponse.json({ error: "Super-admin required." }, { status: 403 });
   }
 
   let parsed: z.infer<typeof createTenantSchema>;
   try {
-    parsed = createTenantSchema.parse(await req.json());
+    parsed = createTenantSchema.parse(body);
   } catch {
     return NextResponse.json({ error: "Invalid tenant fields." }, { status: 400 });
   }
@@ -87,45 +90,49 @@ export async function POST(req: NextRequest) {
   const tenantId = newId("tenant");
   const year = parsed.initialYear ?? new Date().getFullYear() + 1;
 
-  const [created] = await db
-    .insert(tenants)
-    .values({
-      id: tenantId,
-      slug,
-      name: parsed.name.trim(),
-      shortName: parsed.shortName.trim(),
-      customDomain: parsed.customDomain?.trim().toLowerCase() || null,
-      theme: {
-        ...DEFAULT_4CD_THEME,
-        primary: parsed.primaryColor || DEFAULT_4CD_THEME.primary,
-        secondary: parsed.secondaryColor || DEFAULT_4CD_THEME.secondary,
-      },
-      colleges: [{ name: parsed.name.trim(), featured: true }],
-      marketingContent: buildGenericTenantMarketingContent({
+  const created = await whileSuperAdmin(caller, async (tx) => {
+    const [row] = await tx
+      .insert(tenants)
+      .values({
+        id: tenantId,
+        slug,
         name: parsed.name.trim(),
         shortName: parsed.shortName.trim(),
-        contactEmail: parsed.contactEmail || user.email,
-      }),
-      requirePhoneVerification: true,
-    })
-    .returning();
+        customDomain: parsed.customDomain?.trim().toLowerCase() || null,
+        theme: {
+          ...DEFAULT_4CD_THEME,
+          primary: parsed.primaryColor || DEFAULT_4CD_THEME.primary,
+          secondary: parsed.secondaryColor || DEFAULT_4CD_THEME.secondary,
+        },
+        colleges: [{ name: parsed.name.trim(), featured: true }],
+        marketingContent: buildGenericTenantMarketingContent({
+          name: parsed.name.trim(),
+          shortName: parsed.shortName.trim(),
+          contactEmail: parsed.contactEmail || caller.user.email,
+        }),
+        requirePhoneVerification: true,
+      })
+      .returning();
 
-  await db.insert(cycles).values({
-    id: newId("cyc"),
-    tenantId,
-    slug: String(year),
-    year,
-    title: parsed.name.trim(),
-    subtitle: `${parsed.shortName.trim()} · ${year}`,
-    isActive: true,
-    phase: "open",
-    venue: "TBD",
-    finalDateLabel: `Fall ${year}`,
-    finalDayShort: `Fall`,
-    finalDaySub: `${year}`,
-    screeningRubric: DEFAULT_SCREENING_RUBRIC,
-    finalRubric: DEFAULT_FINAL_RUBRIC,
+    await tx.insert(cycles).values({
+      id: newId("cyc"),
+      tenantId,
+      slug: String(year),
+      year,
+      title: parsed.name.trim(),
+      subtitle: `${parsed.shortName.trim()} · ${year}`,
+      isActive: true,
+      phase: "open",
+      venue: "TBD",
+      finalDateLabel: `Fall ${year}`,
+      finalDayShort: `Fall`,
+      finalDaySub: `${year}`,
+      screeningRubric: DEFAULT_SCREENING_RUBRIC,
+      finalRubric: DEFAULT_FINAL_RUBRIC,
+    });
+    return row;
   });
+  if (created instanceof NextResponse) return created;
 
   return NextResponse.json({ tenant: created }, { status: 201 });
 }
