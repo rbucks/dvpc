@@ -10,7 +10,7 @@ A unified, multi-tenant **Next.js 15 (App Router)** web application that combine
 - **Database:** PostgreSQL + Drizzle ORM (`drizzle-orm/node-postgres` — local Homebrew Postgres in dev, **Neon Postgres** pooled `DATABASE_URL` on Vercel)
 - **Auth:** [Better Auth](https://www.better-auth.com/) in Postgres (Email + Password + Magic Link invites for screeners, judges, and co-admins; works with any email address)
 - **Phone OTP Verification:** Dedicated `phone_verifications` table with HMAC-SHA256 6-digit OTPs, 10-min expiry, 5-attempt cap, 60-sec resend cooldown. Sends via **Twilio SMS** in production; logs to stdout + `communication_logs` (with a dev-mode banner outside production) when Twilio env vars are unset.
-- **File Storage (Pitch Decks):** **Vercel Blob** (`BLOB_READ_WRITE_TOKEN`) in production; `.local-uploads/` (gitignored) served via authenticated `/api/uploads/[...key]` in dev. Validates `%PDF-` magic bytes, ≤ 20 MB, and **≤ `cycle.maxSlides` (15) pages** via `pdf-lib`.
+- **File Storage (Pitch Decks):** a **private Vercel Blob** store on every deployment, including previews; `.local-uploads/` (gitignored) in local dev without a store. Both are read only through the authenticated `/api/uploads/[...key]` route. Validates `%PDF-` magic bytes, ≤ 20 MB, and **≤ `cycle.maxSlides` (15) pages** via `pdf-lib`.
 - **Transactional Email:** **Resend** (`RESEND_API_KEY`) in production; logs to stdout when unset. Every email is also recorded in `communication_logs` (viewable in `/[tenant]/admin` → **Settings & Logs**) with reset, sign-in, verification and invite links removed. In local dev, copy those links from the server console.
 - **Static Assets Preserved:** `public/assets/`, `public/flyers/`, `public/slides/` (rewritten at `/slides`), and `public/print/`.
 
@@ -89,10 +89,10 @@ The database tests start their own temporary Postgres with `initdb` and `pg_ctl`
 1. **Create / Link Project** in Vercel (import `rbucks/dvpc` or run `vercel link` / `vercel --prod`).
 2. **Provision Storage via Vercel Marketplace / Dashboard:**
    - **Neon Postgres** → sets `DATABASE_URL` (use the pooled connection string)
-   - **Vercel Blob** → sets `BLOB_READ_WRITE_TOKEN`
+   - **Vercel Blob**, with access set to **Private** → sets `BLOB_STORE_ID`. Deck uploads fail without a private store. See "Private storage for pitch decks" in [RUNBOOK.md](RUNBOOK.md).
 3. **Configure Environment Variables** in Vercel Project Settings (Production & Preview):
    - `DATABASE_URL` (from Neon)
-   - `BLOB_READ_WRITE_TOKEN` (from Vercel Blob)
+   - `BLOB_STORE_ID` (added by Vercel when you connect the private Blob store). `BLOB_READ_WRITE_TOKEN` is needed only if you connect the store with a token instead.
    - `BETTER_AUTH_SECRET` (generate with `openssl rand -hex 32`)
    - `OTP_SECRET` (generate with `openssl rand -hex 32`)
    - `BETTER_AUTH_URL` (`https://www.4cdpitch.com`)

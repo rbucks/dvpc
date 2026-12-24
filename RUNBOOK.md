@@ -70,3 +70,34 @@ DATABASE_URL="<neon-pooled-url>" pnpm db:migrate
 ```
 
 *(Keep `DATABASE_URL` in Vercel Project Settings pointing at your Neon pooled URL and verify `pnpm test && pnpm typecheck && pnpm lint && pnpm build` pass before deploying.)*
+
+---
+
+## 5. Private Storage for Pitch Decks
+
+Uploaded decks are kept in a **private** Vercel Blob store. People open them only through the site (`/api/uploads/...`), which checks who is asking every time. On Vercel, both production and preview deployments need a private store. If it is missing or public, uploads fail with a plain message and nothing is saved anywhere else.
+
+**Set up (once, before launch):**
+
+1. In the Vercel project, open **Storage → Create Storage → Blob → Continue**, set access to **Private**, and create it. A store cannot be switched from public to private later, so create a new one if the current store is public.
+2. Connect the store to this project for **Production** and **Preview**. Use a separate store for Preview if test decks should stay apart from real ones.
+3. Check that **Settings → Environment Variables** now lists `BLOB_STORE_ID`. Vercel adds it and signs the site in by itself. If you connect with a read-write token instead, `BLOB_READ_WRITE_TOKEN` must be the token of the private store. Remove both variables if they belong to an old public store.
+4. Redeploy.
+
+**Check that decks are private:**
+
+1. On the deployed site, upload a test deck as an applicant and open it from the dashboard. It should open.
+2. In Vercel, open the store, find the file and copy its URL. The host must end in `.private.blob.vercel-storage.com`.
+3. Open that URL in a private browser window, or run `curl -I '<url>'`. It must be refused (403). If the PDF opens, stop and do not launch.
+4. Open the deck's own site link (`/api/uploads/...`) in the private window. It must say `Unauthorized`.
+
+**If uploads or decks fail:** look for `[storage]` in the Vercel runtime logs. The line says what to fix.
+
+**Decks uploaded before this change:** they were saved with a public link. The site no longer shows or opens those links, so the entry looks as if it has no deck and the team must upload it again. The public link itself still opens for anyone who has it until you delete the file. Find these entries with:
+
+```sql
+SELECT id, business_name, status FROM applications
+WHERE initial_deck_url LIKE 'http%' OR final_deck_url LIKE 'http%';
+```
+
+Ask those teams to upload again (reopen the deadline with a **Deadline Override** if needed), then delete the old files, or the whole old public store, in Vercel.
