@@ -15,6 +15,7 @@ import {
   isDeadlineOpenForCycle,
 } from "@/lib/session";
 import { isScreenerFeedbackVisible } from "@/lib/domain/cycle";
+import { hideDraftAwards } from "@/lib/domain/results";
 import { PortalNav } from "@/components/PortalNav";
 import { ApplicantDashboardClient } from "@/components/ApplicantDashboardClient";
 
@@ -57,6 +58,7 @@ export default async function TenantDashboardPage({
       alternateOrder: applications.alternateOrder,
       cycleYear: cycles.year,
       cyclePhase: cycles.phase,
+      cycleResultsPublished: cycles.resultsPublished,
       cycleOpensAt: cycles.opensAt,
       cycleDeadlineAt: cycles.deadlineAt,
       cycleMaxSlides: cycles.maxSlides,
@@ -117,7 +119,10 @@ export default async function TenantDashboardPage({
     ? isDeadlineOpenForCycle(activeCycle)
     : false;
 
-  const formattedApps = appRows.map((a) => ({
+  const visibleApps = appRows.map((a) =>
+    hideDraftAwards(a, a.cycleResultsPublished)
+  );
+  const formattedApps = visibleApps.map((a) => ({
     id: a.id,
     businessName: a.businessName,
     summary: a.summary,

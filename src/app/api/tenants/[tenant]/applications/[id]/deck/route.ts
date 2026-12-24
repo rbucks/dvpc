@@ -10,6 +10,7 @@ import {
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
 import { validatePdfDeck } from "@/lib/domain/pdf";
+import { hideDraftAwards } from "@/lib/domain/results";
 import { uploadPdfFile } from "@/lib/storage";
 
 export const runtime = "nodejs";
@@ -133,6 +134,6 @@ export async function POST(
     filename: safeFilename,
     slideCount: validation.pageCount,
     maxSlides: cycle.maxSlides,
-    application: updated,
+    application: hideDraftAwards(updated, cycle.resultsPublished),
   });
 }

@@ -12,6 +12,7 @@ import {
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
 import { newId } from "@/lib/id";
+import { hideDraftAwards } from "@/lib/domain/results";
 import { sendEmail } from "@/lib/comms";
 import {
   canDeleteApplication,
@@ -98,7 +99,10 @@ export async function GET(
     .where(eq(cycles.id, app.cycleId))
     .limit(1);
 
-  return NextResponse.json({ application: { ...app, members }, cycle });
+  const visible = roles.isAdmin
+    ? app
+    : hideDraftAwards(app, Boolean(cycle?.resultsPublished));
+  return NextResponse.json({ application: { ...visible, members }, cycle });
 }
 
 export async function PATCH(
@@ -168,7 +172,9 @@ export async function PATCH(
       })
       .where(eq(applications.id, app.id))
       .returning();
-    return NextResponse.json({ application: updated });
+    return NextResponse.json({
+      application: hideDraftAwards(updated, cycle.resultsPublished),
+    });
   }
 
   // Finalist-only attendance confirmation
@@ -198,7 +204,9 @@ export async function PATCH(
       })
       .where(eq(applications.id, app.id))
       .returning();
-    return NextResponse.json({ application: updated });
+    return NextResponse.json({
+      application: hideDraftAwards(updated, cycle.resultsPublished),
+    });
   }
 
   // Finalist optional 1-min YouTube video link
@@ -229,7 +237,9 @@ export async function PATCH(
       .set({ youtubeVideoUrl: cleaned, updatedAt: new Date() })
       .where(eq(applications.id, app.id))
       .returning();
-    return NextResponse.json({ application: updated });
+    return NextResponse.json({
+      application: hideDraftAwards(updated, cycle.resultsPublished),
+    });
   }
 
   // Pre-deadline editing/submitting
@@ -376,7 +386,12 @@ export async function PATCH(
     });
   }
 
-  return NextResponse.json({ application: { ...updated, members } });
+  return NextResponse.json({
+    application: {
+      ...hideDraftAwards(updated, cycle.resultsPublished),
+      members,
+    },
+  });
 }
 
 export async function DELETE(

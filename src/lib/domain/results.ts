@@ -134,3 +134,14 @@ export function buildLivePublishedEntries(
     };
   });
 }
+
+/**
+ * Organizers save awards before the ceremony. Use this on every application sent to
+ * its applicant so an award is present only once results are published.
+ */
+export function hideDraftAwards<
+  T extends { awardRank: string | null; isPeoplesChoiceWinner: boolean },
+>(application: T, resultsPublished: boolean): T {
+  if (resultsPublished) return application;
+  return { ...application, awardRank: null, isPeoplesChoiceWinner: false };
+}

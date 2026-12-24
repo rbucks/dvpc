@@ -11,6 +11,7 @@ import {
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
 import { newId } from "@/lib/id";
+import { hideDraftAwards } from "@/lib/domain/results";
 import {
   validateApplicationSubmission,
   zodIssuesToFieldErrors,
@@ -78,6 +79,7 @@ export async function GET(
       cycleYear: cycles.year,
       cycleSlug: cycles.slug,
       cyclePhase: cycles.phase,
+      resultsPublished: cycles.resultsPublished,
     })
     .from(applications)
     .innerJoin(cycles, eq(applications.cycleId, cycles.id))
@@ -96,7 +98,7 @@ export async function GET(
         .from(applicationMembers)
         .where(eq(applicationMembers.applicationId, r.application.id));
       return {
-        ...r.application,
+        ...hideDraftAwards(r.application, r.resultsPublished),
         cycleYear: r.cycleYear,
         cycleSlug: r.cycleSlug,
         cyclePhase: r.cyclePhase,
