@@ -520,6 +520,29 @@ export const judgeScores = pgTable(
   ]
 );
 
+/** A judge who has stepped back from one team. It outlives the judge's roster entry. */
+export const judgeRecusals = pgTable(
+  "judge_recusals",
+  {
+    id: text("id").primaryKey(),
+    tenantId: text("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    cycleId: text("cycle_id")
+      .notNull()
+      .references(() => cycles.id, { onDelete: "cascade" }),
+    applicationId: text("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
+    judgeUserId: text("judge_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("judge_recusals_app_judge_uq").on(t.applicationId, t.judgeUserId)]
+);
+
 // ---------- Public People's Choice Audience Voting ----------
 
 export const audienceVotes = pgTable(

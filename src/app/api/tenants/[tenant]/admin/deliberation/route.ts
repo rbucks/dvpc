@@ -5,6 +5,7 @@ import {
   applications,
   audienceVotes,
   cycleRoles,
+  judgeRecusals,
   judgeScores,
 } from "@/db/schema";
 import {
@@ -16,6 +17,7 @@ import {
 import {
   computeFinalLeaderboard,
   computePeoplesChoiceTally,
+  findMissingScores,
   judgesWithRemoved,
 } from "@/lib/domain/judging";
 
@@ -33,7 +35,7 @@ export async function GET(
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const cycle = await getActiveCycleForTenant(tenant.id);
-  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], peoplesChoice: { totalVotes: 0, rows: [], savedWinnerId: null } });
+  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], missingScores: [], peoplesChoice: { totalVotes: 0, rows: [], savedWinnerId: null } });
 
   const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -99,7 +101,27 @@ export async function GET(
       submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
     }));
   const judges = judgesWithRemoved(activeJudges, scores);
-  const leaderboard = computeFinalLeaderboard(finalists, judges, scores, cycle.finalRubric);
+  const recusals = await db
+    .select()
+    .from(judgeRecusals)
+    .where(eq(judgeRecusals.cycleId, cycle.id));
+  const leaderboard = computeFinalLeaderboard(
+    finalists,
+    judges,
+    scores,
+    cycle.finalRubric,
+    recusals
+  );
+  const missingScores = findMissingScores(
+    finalists,
+    judgeRoleRows.map((j) => ({
+      userId: j.userId,
+      name: j.displayName || j.invitedEmail,
+      isStandIn: j.isStandIn,
+    })),
+    scores,
+    recusals
+  );
 
   // Separate People's Choice tally
   const voteCounts = await db
@@ -136,6 +158,7 @@ export async function GET(
     },
     judges,
     leaderboard,
+    missingScores,
     peoplesChoice,
   });
 }

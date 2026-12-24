@@ -31,7 +31,7 @@ import type { Tx } from "@/lib/tenant-admins";
  *   8. applications     in id order (application-lock.ts)
  *   9. cycles           in id order
  *  10. everything that belongs to an application: members, assignments, scores,
- *                       votes, deck uploads
+ *                       judge recusals, votes, deck uploads
  *
  * Revoking all access deletes sessions again after the account row. Those can only be
  * sessions that a sign-in added meanwhile, and nothing here waits for an account row.

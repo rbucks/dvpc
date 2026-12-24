@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, applicationMembers, judgeScores } from "@/db/schema";
+import { applications, applicationMembers, judgeRecusals, judgeScores } from "@/db/schema";
 import {
   getActiveCycleForTenant,
   getCurrentUser,
@@ -72,6 +72,11 @@ export async function GET(
       )
     );
   const scoreMap = new Map(myScores.map((s) => [s.applicationId, s]));
+  const recusals = await db
+    .select()
+    .from(judgeRecusals)
+    .where(and(eq(judgeRecusals.cycleId, cycle.id), eq(judgeRecusals.judgeUserId, user.id)));
+  const recusalMap = new Map(recusals.map((r) => [r.applicationId, r.reason]));
 
   const finalists = await Promise.all(
     finalistRows.map(async (f, idx) => {
@@ -94,6 +99,7 @@ export async function GET(
         externalDeckUrl: f.externalDeckUrl,
         youtubeVideoUrl: f.youtubeVideoUrl,
         members,
+        recusalReason: recusalMap.get(f.id) ?? null,
         myScore: scoreMap.get(f.id) ?? null,
       };
     })

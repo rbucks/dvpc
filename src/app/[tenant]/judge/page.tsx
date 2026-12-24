@@ -1,7 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, applicationMembers, judgeScores } from "@/db/schema";
+import { applications, applicationMembers, judgeRecusals, judgeScores } from "@/db/schema";
 import {
   getActiveCycleForTenant,
   getCurrentUser,
@@ -101,6 +101,13 @@ export default async function JudgePage({
         )
     : [];
   const scoreMap = new Map(myScores.map((s) => [s.applicationId, s]));
+  const recusals = cycle
+    ? await db
+        .select()
+        .from(judgeRecusals)
+        .where(and(eq(judgeRecusals.cycleId, cycle.id), eq(judgeRecusals.judgeUserId, user.id)))
+    : [];
+  const recusalMap = new Map(recusals.map((r) => [r.applicationId, r.reason]));
 
   const finalists = await Promise.all(
     finalistRows.map(async (f, i) => {
@@ -123,6 +130,7 @@ export default async function JudgePage({
         externalDeckUrl: f.externalDeckUrl,
         youtubeVideoUrl: f.youtubeVideoUrl,
         members,
+        recusalReason: recusalMap.get(f.id) ?? null,
         myScore: ms
           ? {
               scores: ms.scores,

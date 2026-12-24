@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, cycles, judgeScores } from "@/db/schema";
+import { applications, cycles, judgeRecusals, judgeScores } from "@/db/schema";
 import {
   getCaller,
   getTenantBySlug,
@@ -99,6 +99,18 @@ export async function PUT(
       const locked = await lockApplication(tx, tenant.id, app.id);
       if (locked?.app.status !== "finalist") {
         return NextResponse.json({ error: "Finalist not found" }, { status: 404 });
+      }
+      const [recused] = await tx
+        .select({ id: judgeRecusals.id })
+        .from(judgeRecusals)
+        .where(
+          and(eq(judgeRecusals.applicationId, app.id), eq(judgeRecusals.judgeUserId, user.id))
+        );
+      if (recused) {
+        return NextResponse.json(
+          { error: "You recused yourself from this team, so you cannot score it." },
+          { status: 400 }
+        );
       }
       const now = new Date();
       const [existing] = await tx

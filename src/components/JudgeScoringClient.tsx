@@ -15,6 +15,8 @@ interface FinalistItem {
   externalDeckUrl: string | null;
   youtubeVideoUrl: string | null;
   members: { fullName: string; college: string; isLead: boolean }[];
+  /** Set if this judge recused themselves from the team. */
+  recusalReason: string | null;
   myScore: {
     scores: Record<string, number>;
     totalScore: number;
@@ -53,6 +55,8 @@ export function JudgeScoringClient({
   const [notes, setNotes] = useState(latest(initialFinalists[0])?.notes ?? "");
   const [showSummary, setShowSummary] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [recusing, setRecusing] = useState(false);
+  const [reason, setReason] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -60,6 +64,7 @@ export function JudgeScoringClient({
   const currentTotal = rubric.reduce((s, c) => s + (scores[c.key] ?? 0), 0);
   const selected = finalists.find((f) => f.id === selectedId) ?? null;
 
+  const toScore = finalists.filter((f) => !f.recusalReason).length;
   const submittedCount = finalists.filter(
     (f) => f.myScore && !f.myScore.isDraft
   ).length;
@@ -69,6 +74,8 @@ export function JudgeScoringClient({
     setScores(latest(f)?.scores ?? {});
     setNotes(latest(f)?.notes ?? "");
     setShowSummary(false);
+    setRecusing(false);
+    setReason("");
     setMsg(null);
     setErr(null);
   }
@@ -102,6 +109,35 @@ export function JudgeScoringClient({
           ? `Draft saved. Your submitted score of ${data.score.totalScore}/${maxPts} still counts until you submit again.`
           : "Draft saved. It does not count until you submit it."
     );
+    router.refresh();
+  }
+
+  async function recuse() {
+    if (!selected || reason.trim().length < 3) return;
+    setSaving(true);
+    setMsg(null);
+    setErr(null);
+    const res = await fetch(`/api/tenants/${tenantSlug}/judging/${selected.id}/recuse`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    });
+    const data = await res.json();
+    setSaving(false);
+    if (!res.ok) {
+      setErr(data.error || "Could not recuse.");
+      return;
+    }
+    setFinalists((prev) =>
+      prev.map((f) =>
+        f.id === selected.id
+          ? { ...f, recusalReason: reason.trim(), myScore: null }
+          : f
+      )
+    );
+    setScores({});
+    setNotes("");
+    setRecusing(false);
     router.refresh();
   }
 
@@ -140,7 +176,7 @@ export function JudgeScoringClient({
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <span className="portal-badge green" style={{ fontSize: 13, padding: "6px 12px" }}>
-            {submittedCount} / {finalists.length} Scored
+            {submittedCount} / {toScore} Scored
           </span>
           <button
             type="button"
@@ -174,6 +210,7 @@ export function JudgeScoringClient({
               <div style={{ fontSize: 11, fontWeight: 700, color: "var(--green)", fontFamily: "var(--narrow)", textTransform: "uppercase" }}>
                 #{f.pitchOrder} {done ? `· ${f.myScore!.totalScore}/${maxPts} ✓` : ""}
                 {f.myScore?.draft ? " · draft" : ""}
+                {f.recusalReason ? " · recused" : ""}
               </div>
               <div style={{ fontWeight: 800, color: "var(--navy)", fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {f.businessName}
@@ -214,7 +251,7 @@ export function JudgeScoringClient({
                   </div>
                 </div>
                 <div className="font-display" style={{ fontSize: 30, color: "var(--green-deep)" }}>
-                  {f.myScore ? `${f.myScore.totalScore}/${maxPts}` : "—"}
+                  {f.myScore ? `${f.myScore.totalScore}/${maxPts}` : f.recusalReason ? "Recused" : "—"}
                   {f.myScore?.isDraft && <span style={{ fontSize: 14 }}> draft</span>}
                 </div>
               </button>
@@ -285,67 +322,112 @@ export function JudgeScoringClient({
               </div>
             )}
 
-            {rubric.map((c) => (
-              <div key={c.key} style={{ borderBottom: "1px solid var(--rule)", paddingBottom: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                  <strong className="font-narrow" style={{ fontSize: 18, textTransform: "uppercase", color: "var(--navy)" }}>
-                    {c.label}
-                  </strong>
-                  <span style={{ fontSize: 18, fontWeight: 800, color: "var(--green)" }}>
-                    {scores[c.key] ?? "—"}/{c.maxPoints}
-                  </span>
+            {selected.recusalReason ? (
+              <div style={{ padding: 16, background: "#fef3c7", border: "2px solid #d97706", color: "#92400e" }}>
+                <strong>You recused yourself from this team:</strong> {selected.recusalReason}
+              </div>
+            ) : (
+              <>
+                {rubric.map((c) => (
+                  <div key={c.key} style={{ borderBottom: "1px solid var(--rule)", paddingBottom: 14 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                      <strong className="font-narrow" style={{ fontSize: 18, textTransform: "uppercase", color: "var(--navy)" }}>
+                        {c.label}
+                      </strong>
+                      <span style={{ fontSize: 18, fontWeight: 800, color: "var(--green)" }}>
+                        {scores[c.key] ?? "—"}/{c.maxPoints}
+                      </span>
+                    </div>
+                    <p style={{ margin: "4px 0 10px", fontSize: 14, color: "var(--ink-3)" }}>
+                      {c.description}
+                    </p>
+                    <div style={{ display: "grid", gridTemplateColumns: `repeat(${c.maxPoints + 1}, minmax(0, 1fr))`, gap: 5 }}>
+                      {Array.from({ length: c.maxPoints + 1 }, (_, n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setScores((prev) => ({ ...prev, [c.key]: n }))}
+                          style={{
+                            padding: "12px 0",
+                            fontWeight: 800,
+                            fontSize: 15,
+                            border: scores[c.key] === n ? "2px solid var(--green)" : "1px solid var(--rule)",
+                            background: scores[c.key] === n ? "var(--green)" : "var(--bone)",
+                            color: scores[c.key] === n ? "#fff" : "var(--navy)",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+
+                <div>
+                  <label className="portal-label">Private Judge Notes</label>
+                  <textarea
+                    className="portal-textarea"
+                    rows={3}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Notes for 11:00am deliberation (only visible to you and organizers)"
+                  />
                 </div>
-                <p style={{ margin: "4px 0 10px", fontSize: 14, color: "var(--ink-3)" }}>
-                  {c.description}
-                </p>
-                <div style={{ display: "grid", gridTemplateColumns: `repeat(${c.maxPoints + 1}, minmax(0, 1fr))`, gap: 5 }}>
-                  {Array.from({ length: c.maxPoints + 1 }, (_, n) => (
+
+                {!canScore && (
+                  <p style={{ margin: 0, fontSize: 14, color: "var(--ink-3)" }}>
+                    You are not a judge for this cycle, so you can look but not score. To
+                    score, add yourself to the roster as a judge.
+                  </p>
+                )}
+                <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+                  <button type="button" disabled={saving || !canScore} onClick={() => save(false)} className="cta-btn ghost lg" style={{ flex: 1 }}>
+                    Save Draft
+                  </button>
+                  <button type="button" disabled={saving || !canScore} onClick={() => save(true)} className="cta-btn lg" style={{ flex: 1 }}>
+                    {selected.myScore && !selected.myScore.isDraft ? "Update Live Score" : "Submit Live Score →"}
+                  </button>
+                </div>
+                {canScore &&
+                  (recusing ? (
+                    <div style={{ border: "1px solid #dc2626", background: "#fff", padding: 12, display: "grid", gap: 8 }}>
+                      <p style={{ margin: 0, fontSize: 14, color: "#991b1b" }}>
+                        You will not be able to score this team
+                        {selected.myScore ? ", and the score you gave it is deleted" : ""}. This
+                        cannot be undone.
+                      </p>
+                      <label className="portal-label" htmlFor="recuse-reason" style={{ color: "#991b1b" }}>
+                        Reason for recusal
+                      </label>
+                      <input
+                        id="recuse-reason"
+                        className="portal-input"
+                        value={reason}
+                        maxLength={500}
+                        onChange={(e) => setReason(e.target.value)}
+                        placeholder="e.g., Family member / current student in my section"
+                      />
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button type="button" className="cta-btn danger sm" onClick={recuse} disabled={saving || reason.trim().length < 3}>
+                          Confirm Recusal
+                        </button>
+                        <button type="button" className="cta-btn ghost sm" onClick={() => setRecusing(false)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
                     <button
-                      key={n}
                       type="button"
-                      onClick={() => setScores((prev) => ({ ...prev, [c.key]: n }))}
-                      style={{
-                        padding: "12px 0",
-                        fontWeight: 800,
-                        fontSize: 15,
-                        border: scores[c.key] === n ? "2px solid var(--green)" : "1px solid var(--rule)",
-                        background: scores[c.key] === n ? "var(--green)" : "var(--bone)",
-                        color: scores[c.key] === n ? "#fff" : "var(--navy)",
-                        cursor: "pointer",
-                      }}
+                      onClick={() => setRecusing(true)}
+                      style={{ background: "none", border: "none", color: "#991b1b", fontSize: 13, fontWeight: 700, cursor: "pointer", justifySelf: "start" }}
                     >
-                      {n}
+                      Conflict of Interest? Recuse myself
                     </button>
                   ))}
-                </div>
-              </div>
-            ))}
-
-            <div>
-              <label className="portal-label">Private Judge Notes</label>
-              <textarea
-                className="portal-textarea"
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Notes for 11:00am deliberation (only visible to you and organizers)"
-              />
-            </div>
-
-            {!canScore && (
-              <p style={{ margin: 0, fontSize: 14, color: "var(--ink-3)" }}>
-                You are not a judge for this cycle, so you can look but not score. To
-                score, add yourself to the roster as a judge.
-              </p>
+              </>
             )}
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-              <button type="button" disabled={saving || !canScore} onClick={() => save(false)} className="cta-btn ghost lg" style={{ flex: 1 }}>
-                Save Draft
-              </button>
-              <button type="button" disabled={saving || !canScore} onClick={() => save(true)} className="cta-btn lg" style={{ flex: 1 }}>
-                {selected.myScore && !selected.myScore.isDraft ? "Update Live Score" : "Submit Live Score →"}
-              </button>
-            </div>
           </div>
         )
       )}

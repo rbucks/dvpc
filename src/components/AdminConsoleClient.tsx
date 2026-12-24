@@ -16,6 +16,7 @@ import {
   Trash2,
   Trophy,
 } from "lucide-react";
+import type { MissingScores } from "@/lib/domain/judging";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
 import {
   nextAlternateOrder,
@@ -130,8 +131,10 @@ interface DeliberationData {
       totalScore: number | null;
       isDraft: boolean;
       submitted: boolean;
+      recusalReason: string | null;
     }[];
   }[];
+  missingScores: MissingScores[];
   peoplesChoice: PeoplesChoiceResults & { totalVotes: number };
 }
 
@@ -160,6 +163,34 @@ const EMAIL_STATE_LABELS: Record<DecisionEmailState, string> = {
   failed: "Email failed",
   unknown: "Email not confirmed",
 };
+
+/** Judge scores that are not in yet. It is a warning only: winners can still be chosen. */
+function MissingScoresNotice({ missing, judges }: { missing: MissingScores[]; judges: number }) {
+  if (!missing.length && judges > 0) return null;
+  return (
+    <div
+      role="alert"
+      style={{ background: "#fef3c7", border: "1px solid #d97706", color: "#92400e", padding: 12, fontSize: 14, marginBottom: 14 }}
+    >
+      {judges === 0 && missing.length === 0 ? (
+        <strong>There are no judges on the roster, so there are no scores.</strong>
+      ) : (
+        <>
+          <strong>Some judge scores are missing.</strong> The averages below leave them out.
+          You can still choose and publish winners.
+          <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+            {missing.map((m) => (
+              <li key={m.applicationId}>
+                <strong>{m.businessName}:</strong>{" "}
+                {m.judges.map((j) => (j.why === "no score" ? j.name : `${j.name} (${j.why})`)).join(", ")}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** Says which admin invites were cancelled because the admin who sent them was removed. */
 function cancelledInvites(d: { cancelled: { email: string }[] }): string {
@@ -1636,6 +1667,8 @@ export function AdminConsoleClient({
                                 <strong style={{ color: "var(--green-deep)" }}>{js.totalScore}</strong>
                               ) : js.isDraft ? (
                                 <span style={{ color: "#d97706" }}>{js.totalScore} (draft)</span>
+                              ) : js.recusalReason ? (
+                                <span className="portal-badge" title={js.recusalReason}>Recused</span>
                               ) : (
                                 <span style={{ color: "var(--ink-3)" }}>—</span>
                               )}
@@ -1680,6 +1713,7 @@ export function AdminConsoleClient({
               <h2 className="font-display" style={{ fontSize: 30, color: "var(--navy)", margin: "0 0 14px", display: "flex", alignItems: "center", gap: 10 }}>
                 <Trophy size={24} color="var(--green)" /> Assign Official Winners &amp; Publish
               </h2>
+              <MissingScoresNotice missing={deliberation.missingScores} judges={deliberation.judges.length} />
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 16 }}>
                 {AWARDS.map((award) => (
                   <div key={award}>
@@ -1827,6 +1861,9 @@ export function AdminConsoleClient({
             <div style={{ margin: 0, fontSize: 15, color: "var(--ink-2)" }}>
               {confirmAction.kind === "publish_results" ? (
                 <>
+                  {deliberation && (
+                    <MissingScoresNotice missing={deliberation.missingScores} judges={deliberation.judges.length} />
+                  )}
                   These winners go live on the homepage:
                   <ul style={{ margin: "10px 0", paddingLeft: 20 }}>
                     {deliberation &&

@@ -19,6 +19,7 @@ import * as appRoute from "@/app/api/tenants/[tenant]/applications/[id]/route";
 import * as deck from "@/app/api/tenants/[tenant]/applications/[id]/deck/route";
 import * as deckFinish from "@/app/api/tenants/[tenant]/applications/[id]/deck/finish/route";
 import * as judging from "@/app/api/tenants/[tenant]/judging/[applicationId]/route";
+import * as judgeRecuse from "@/app/api/tenants/[tenant]/judging/[applicationId]/recuse/route";
 import * as screening from "@/app/api/tenants/[tenant]/screening/[assignmentId]/route";
 import * as recuse from "@/app/api/tenants/[tenant]/screening/[assignmentId]/recuse/route";
 import { newId } from "@/lib/id";
@@ -224,6 +225,12 @@ const cases: Record<string, Case> = {
       body: { scores: scoresFor(w.cycle.finalRubric), submit: true },
     }),
   },
+  [`${T}/judging/[applicationId]/recuse POST`]: {
+    who: "judge",
+    request: (w) => ({
+      handler: judgeRecuse.POST, params: { applicationId: w.app.id }, body: { reason: "I know them" },
+    }),
+  },
   ["account/profile PATCH"]: {
     who: "account",
     request: () => ({ handler: profile.PATCH, method: "PATCH", body: { name: "Stranger" } }),
@@ -284,7 +291,7 @@ const cases: Record<string, Case> = {
 const TABLES = [
   s.user, s.phoneVerifications, s.tenants, s.tenantMemberships, s.cycles, s.cycleRoles,
   s.applications, s.applicationMembers, s.screeningAssignments, s.screeningScores, s.judgeScores,
-  s.deckUploads,
+  s.judgeRecusals, s.deckUploads,
 ];
 /** Everything these routes can change, so a refused request can be shown to change nothing. */
 const contents = async () =>

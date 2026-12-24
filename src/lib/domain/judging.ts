@@ -41,6 +41,7 @@ export interface FinalLeaderboardRow {
     judgeUserId: string;
     judgeName: string;
     removed: boolean;
+    recusalReason: string | null;
     totalScore: number | null;
     isDraft: boolean;
     submitted: boolean;
@@ -49,7 +50,52 @@ export interface FinalLeaderboardRow {
   }[];
 }
 
-const isSubmitted = (s: JudgeScoreRecord) => !s.isDraft && Boolean(s.submittedAt);
+export interface RecusalRecord {
+  applicationId: string;
+  judgeUserId: string;
+  reason: string;
+}
+
+export interface MissingScores {
+  applicationId: string;
+  businessName: string;
+  judges: { name: string; why: "no score" | "draft only" | "has not accepted the invite" }[];
+}
+
+/**
+ * The scores still missing, by team. A judge who recused from a team owes it nothing. A
+ * stand-in is expected to score only once they have started judging.
+ */
+export function findMissingScores(
+  finalists: Pick<FinalistInput, "id" | "businessName">[],
+  judges: { userId: string | null; name: string; isStandIn: boolean }[],
+  scores: Pick<JudgeScoreRecord, "applicationId" | "judgeUserId" | "isDraft" | "submittedAt">[],
+  recusals: Pick<RecusalRecord, "applicationId" | "judgeUserId">[]
+): MissingScores[] {
+  const expected = judges.filter(
+    (j) => !j.isStandIn || scores.some((s) => s.judgeUserId === j.userId)
+  );
+  return finalists
+    .map((f) => ({
+      applicationId: f.id,
+      businessName: f.businessName,
+      judges: expected.flatMap((j) => {
+        const isThis = (r: { applicationId: string; judgeUserId: string }) =>
+          r.applicationId === f.id && r.judgeUserId === j.userId;
+        const score = scores.find(isThis);
+        if (recusals.some(isThis) || (score && isSubmitted(score))) return [];
+        const why = !j.userId
+          ? ("has not accepted the invite" as const)
+          : score
+            ? ("draft only" as const)
+            : ("no score" as const);
+        return [{ name: j.name, why }];
+      }),
+    }))
+    .filter((f) => f.judges.length > 0);
+}
+
+const isSubmitted = (s: Pick<JudgeScoreRecord, "isDraft" | "submittedAt">) => !s.isDraft && Boolean(s.submittedAt);
 
 /**
  * Everyone whose scores are shown: the active judges, then each judge who has since been
@@ -78,7 +124,8 @@ export function computeFinalLeaderboard(
   finalists: FinalistInput[],
   judges: JudgeInput[],
   scores: JudgeScoreRecord[],
-  rubric: RubricCriterion[]
+  rubric: RubricCriterion[],
+  recusals: RecusalRecord[] = []
 ): FinalLeaderboardRow[] {
   const byAppAndJudge = new Map<string, JudgeScoreRecord>();
   for (const s of scores) {
@@ -89,12 +136,15 @@ export function computeFinalLeaderboard(
     const judgeEntries = judges.map((j) => {
       const rec = byAppAndJudge.get(`${f.id}:${j.userId}`);
       const removed = Boolean(j.removed);
+      const recusalReason =
+        recusals.find((r) => r.applicationId === f.id && r.judgeUserId === j.userId)?.reason ?? null;
       // A removed judge cannot finish a draft, so it is left out.
       if (!rec || (removed && !isSubmitted(rec))) {
         return {
           judgeUserId: j.userId,
           judgeName: j.name,
           removed,
+          recusalReason,
           totalScore: null,
           isDraft: false,
           submitted: false,
@@ -106,6 +156,7 @@ export function computeFinalLeaderboard(
         judgeUserId: j.userId,
         judgeName: j.name,
         removed,
+        recusalReason,
         totalScore: rec.totalScore,
         isDraft: rec.isDraft,
         submitted: isSubmitted(rec),

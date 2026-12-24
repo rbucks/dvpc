@@ -126,6 +126,8 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
   - A draft restored after the deadline needs a **Deadline Override** before the team can submit it.
 - **Judge scores and drafts:** a submitted score counts until the judge submits a new one. **Save Draft** afterwards keeps the changes separately, and the judge sees both numbers. A score that was never submitted is only a draft and does not count.
 - **Removing or deactivating a judge** keeps every score they submitted. **Deliberation & Results** marks those as from a removed judge and still counts them in the averages. Their drafts do not count. If the same person comes back with the same account, by **Reactivate** or a new invite to the same address, they are an ordinary judge again with the scores they had. If they come back with a different account, both sets of scores count, so invite the address they used before.
+- **Missing scores:** above the winners in **Deliberation & Results**, and again before you publish, the console names each judge whose score for a team is not in: no score, only a draft, or an invite not accepted. It is a warning. You can still go on. A stand-in is listed only once they have started scoring. To clear a judge who will not come, **Deactivate** their entry.
+- **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again.
 - Only people on the roster as a judge can save scores. An organizer who also judges needs a judge entry of their own.
 - After removing or deactivating a screener, re-run **Auto-Assign 2 Screeners** too. It hands their unfinished reviews to other screeners and keeps the reviews they completed.
 
@@ -154,7 +156,7 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
 **Before the awards**
 
 10. Click **Close Voting**.
-11. In **Deliberation & Results**, check that every judge has submitted a score for every team. Drafts do not count.
+11. In **Deliberation & Results**, wait until the yellow notice about missing scores is gone, or decide to go on without the scores it names. Drafts do not count.
 12. Let **one** person choose the winners and publish. Read all four names in the confirmation aloud to a second person first.
 13. Open the homepage on a phone and check the winners there before announcing them.
 
@@ -210,6 +212,8 @@ WHERE s.is_draft AND s.submitted_at IS NOT NULL;
 ```
 
 **`0006_removed_judges`** adds one column that keeps a removed judge's name with their scores, and fills it in for existing scores. Run it **before** deploying the code that uses it; the older code ignores it. No score is changed. Submitted scores of judges who were removed earlier count again, so look at the averages once more if a final is being judged. The one exception is a judge who is also an organizer and was already deleted from the roster as a judge: those scores stay out until you add them back as a judge.
+
+**`0007_judge_recusals`** adds one empty table for judges who step back from a team. Run it **before** deploying the code that uses it: without it, the judge page, the deliberation page and deck links fail. The older code ignores it.
 
 **Check who has admin access** after this migration, before launch, and whenever an organizer leaves:
 
