@@ -16,6 +16,7 @@ import {
   getTenantUserRoles,
 } from "@/lib/session";
 import { whileAllowed } from "@/lib/access";
+import { lockApplications } from "@/lib/application-lock";
 import { readJson } from "@/lib/request-body";
 import { computeBalancedAssignments } from "@/lib/domain/screening";
 import { newId } from "@/lib/id";
@@ -138,30 +139,42 @@ export async function POST(
     { tenantId: tenant.id, cycleId: cycle.id },
     (current) => current.isAdmin,
     async (tx) => {
-      for (const p of proposed) {
-        await tx
-          .insert(screeningAssignments)
-          .values({
+      const appIds = Array.from(new Set(proposed.map((p) => p.applicationId)));
+      if (appIds.length === 0) return 0;
+      // Hold the entries first, in the same order as awards and pitch order do. Adding an
+      // assignment holds its entry too, so doing that first could deadlock with them.
+      const entries = await lockApplications(tx, cycle.id, inArray(applications.id, appIds));
+      const open = new Set(
+        entries
+          .filter((e) => e.status === "submitted" || e.status === "under_review")
+          .map((e) => e.id)
+      );
+      const rows = proposed.filter((p) => open.has(p.applicationId));
+      if (rows.length === 0) return 0;
+      const created = await tx
+        .insert(screeningAssignments)
+        .values(
+          rows.map((p) => ({
             id: newId("sa"),
             tenantId: tenant.id,
             cycleId: cycle.id,
             applicationId: p.applicationId,
             screenerUserId: p.screenerUserId,
-            status: "assigned",
-          })
-          .onConflictDoNothing();
-      }
-      const appIds = Array.from(new Set(proposed.map((p) => p.applicationId)));
+            status: "assigned" as const,
+          }))
+        )
+        .onConflictDoNothing()
+        .returning({ id: screeningAssignments.id });
       await tx
         .update(applications)
         .set({ status: "under_review", updatedAt: new Date() })
         .where(
           and(
-            inArray(applications.id, appIds),
+            inArray(applications.id, Array.from(open)),
             eq(applications.status, "submitted")
           )
         );
-      return proposed.length;
+      return created.length;
     }
   );
   if (createdCount instanceof NextResponse) return createdCount;
