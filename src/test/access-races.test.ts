@@ -71,6 +71,7 @@ async function world(kind: Role | "super" | "account") {
   const app = await makeApp(cycle, lead.id, { status: "finalist" });
   const draft = await makeApp(cycle, lead.id);
   const submitted = await makeApp(cycle, lead.id, { status: "submitted" });
+  const withdrawn = await makeApp(cycle, lead.id, { status: "withdrawn" });
   const screener = await verifiedUser(`other${n}@school.edu`);
   await makeRole(cycle, screener.email, "screener", { userId: screener.id });
   const [assignment] = await db
@@ -96,7 +97,7 @@ async function world(kind: Role | "super" | "account") {
   };
   const prove = kind === "account" ? await ownerPaths["password reset"](email) : async () => new Response();
   return {
-    p, tenant, cycle, next, boss, person, role, app, draft, submitted, assignment, invite, lose,
+    p, tenant, cycle, next, boss, person, role, app, draft, submitted, withdrawn, assignment, invite, lose,
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -164,6 +165,9 @@ const cases: Record<string, Case> = {
   })),
   [`${T}/admin/finalists POST, set_pitch_order`]: finalistAction((w) => ({
     action: "set_pitch_order", order: [w.app.id],
+  })),
+  [`${T}/admin/finalists POST, restore`]: finalistAction((w) => ({
+    action: "restore", applicationId: w.withdrawn.id,
   })),
   [`${T}/admin/results POST`]: {
     who: "admin",

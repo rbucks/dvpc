@@ -249,3 +249,19 @@ it("asks before sending again when the email may have arrived", async () => {
   await click("Yes, Send Again", dialog());
   expect(testState.outbox).toHaveLength(2);
 });
+
+it("offers only Restore for a withdrawn team, and explains it first", async () => {
+  await makeApp(cycle, lead.id, { status: "withdrawn", businessName: "Returning" });
+  await settle();
+  await click("Screening & Roster");
+  expect(buttons(rowOf("Returning")).map(text)).toEqual(["Restore"]);
+  await click("Restore", rowOf("Returning"));
+  const message = text(dialog());
+  for (const word of ["finalist or alternate place", "pitch order", "confirmation", "Judge scores", "award", "no email is sent"]) {
+    expect(message).toContain(word);
+  }
+  await click("Yes, Restore", dialog());
+  expect(text(rowOf("Returning"))).toContain("under_review");
+  expect(text(render())).toContain(`Restored "Returning" to under review.`);
+  expect(testState.outbox).toEqual([]);
+});

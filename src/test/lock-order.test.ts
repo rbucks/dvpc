@@ -181,6 +181,7 @@ it("ordinary work by many people at once has no deadlock and no error", async ()
       order: () => order([ids[1], ids[0], ids[3]]),
       status: () => act({ action: "set_status", applicationId: ids[3], status: "alternate" }),
       promote: () => act({ action: "promote_alternate", withdrawnApplicationId: ids[1] }),
+      restore: () => act({ action: "restore", applicationId: ids[1] }),
       withdraw: () => call(saveApp, lead, { ...p, id: ids[1] }, { method: "PATCH", body: { action: "withdraw" } }),
       judge: () =>
         call(judge, judgeUser, { ...p, applicationId: ids[0] }, { method: "PUT", body: { scores, submit: true } }),
@@ -221,7 +222,7 @@ it("ordinary work by many people at once has no deadlock and no error", async ()
   expect((await deadlocks()) - start).toBe(0);
   // Each kind of work succeeded at least once, so the locks were really taken.
   const ok = new Set(Object.keys(done).filter((k) => / (200|201|302)$/.test(k)).map((k) => k.split(" ")[0]));
-  const expected = "assign awards order status promote withdraw judge invite deactivate accept owner signIn profile settings domain cycle otherCycle";
+  const expected = "assign awards order status promote restore withdraw judge invite deactivate accept owner signIn profile settings domain cycle otherCycle";
   expect(expected.split(" ").filter((k) => !ok.has(k))).toEqual([]);
   const { pool } = await import("@/db");
   expect(pool.options.max).toBe(5);

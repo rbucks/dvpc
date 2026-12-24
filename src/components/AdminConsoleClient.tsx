@@ -148,6 +148,7 @@ const DIALOG = {
   remove_panelist: { title: "Remove Panelist?", confirm: "Yes, Remove" },
   promote_alternate: { title: "Promote Alternate to Finalist?", confirm: "Yes, Promote & Notify" },
   publish_results: { title: "Publish Results?", confirm: "Yes, Publish" },
+  restore: { title: "Restore This Team?", confirm: "Yes, Restore" },
   resend_email: { title: "Send Email Again?", confirm: "Yes, Send Again" },
 };
 
@@ -202,6 +203,7 @@ export function AdminConsoleClient({
     | { kind: "remove_panelist"; member: RosterMember }
     | { kind: "promote_alternate"; app: LeaderboardRow }
     | { kind: "publish_results" }
+    | { kind: "restore"; app: LeaderboardRow }
     | { kind: "resend_email"; app: LeaderboardRow }
     | null
   >(null);
@@ -514,6 +516,29 @@ export function AdminConsoleClient({
     setError(r.ok ? emailProblem(d.email) : d.error || "Could not send the email.");
   }
 
+  async function restoreApplication(app: LeaderboardRow) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(`/api/tenants/${tenant.slug}/admin/finalists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "restore", applicationId: app.id }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    setConfirmAction(null);
+    if (r.ok) {
+      setNotice(
+        d.application.status === "draft"
+          ? `Restored "${app.businessName}" as a draft, because it was never submitted. No email was sent.`
+          : `Restored "${app.businessName}" to under review. No email was sent.`
+      );
+    }
+    await loadData("screening");
+    if (!r.ok) setError(d.error || "Could not restore the team.");
+  }
+
   async function savePitchOrder() {
     setBusy(true);
     setNotice(null);
@@ -724,6 +749,8 @@ export function AdminConsoleClient({
         return publishResults(true);
       case "promote_alternate":
         return executePromoteAlternate(confirmAction.app);
+      case "restore":
+        return restoreApplication(confirmAction.app);
       case "resend_email":
         return resendEmail(confirmAction.app);
     }
@@ -1319,6 +1346,16 @@ export function AdminConsoleClient({
                         )}
                       </td>
                       <td style={{ padding: "10px 8px" }}>
+                        {row.status === "withdrawn" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmAction({ kind: "restore", app: row })}
+                            className="cta-btn ghost sm"
+                          >
+                            Restore
+                          </button>
+                        ) : (
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                           {(row.emailState === "failed" || row.emailState === "unknown") && (
                             <button
@@ -1366,6 +1403,7 @@ export function AdminConsoleClient({
                             Not Selected
                           </button>
                         </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -1799,6 +1837,28 @@ export function AdminConsoleClient({
                     {confirmAction.member.displayName || confirmAction.member.invitedEmail}
                   </strong>{" "}
                   ({confirmAction.member.role}) from this cycle&apos;s roster?
+                </>
+              ) : confirmAction.kind === "restore" ? (
+                <>
+                  <strong>{confirmAction.app.businessName}</strong> goes back to under
+                  review, or to a draft if it was never submitted. It does not become a
+                  finalist or alternate again, and no email is sent. You can promote it
+                  afterwards.
+                  <ul style={{ margin: "10px 0 0", paddingLeft: 20 }}>
+                    <li>
+                      Removed: its finalist or alternate place, pitch order, attendance
+                      confirmation and any award.
+                    </li>
+                    <li>
+                      Judge scores go back to drafts. Each judge must submit again for
+                      them to count.
+                    </li>
+                    <li>Kept: screening scores, decks, video link and audience votes.</li>
+                    <li>
+                      If promoted again, the team must confirm again. It can&apos;t do
+                      that once the live final begins.
+                    </li>
+                  </ul>
                 </>
               ) : confirmAction.kind === "resend_email" ? (
                 <>

@@ -5,6 +5,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   applications,
+  judgeScores,
   user as userTable,
   type DecisionEmail,
 } from "@/db/schema";
@@ -52,6 +53,10 @@ const actionSchema = z.discriminatedUnion("action", [
     evenIfUnknown: z.boolean().optional().default(false),
   }),
   z.object({
+    action: z.literal("restore"),
+    applicationId: z.string().min(1),
+  }),
+  z.object({
     action: z.literal("set_pitch_order"),
     order: z.array(z.string().min(1)),
   }),
@@ -75,7 +80,7 @@ const notFound = () => refuse(404, "Application not found");
 const withdrawnResponse = (app: Application) =>
   refuse(
     409,
-    `"${app.businessName}" has withdrawn, so its status can't be changed. Nothing was saved and no email was sent.`,
+    `"${app.businessName}" has withdrawn, so its status can't be changed. Nothing was saved and no email was sent. If the withdrawal was a mistake, use Restore first.`,
     "APPLICATION_WITHDRAWN"
   );
 
@@ -351,7 +356,46 @@ export async function POST(
     });
   }
 
-  // set_pitch_order.
+  if (parsed.action === "restore") {
+    const result = await asOrganizer(async (tx) => {
+      const app = await lockOne(tx, cycle.id, parsed.applicationId);
+      if (!app) return notFound();
+      if (app.status !== "withdrawn") {
+        return refuse(
+          409,
+          `"${app.businessName}" is not withdrawn, so there is nothing to restore.`,
+          "APPLICATION_NOT_WITHDRAWN"
+        );
+      }
+      // Clear everything the team held as a finalist or alternate, so none of it comes
+      // back if the team is promoted again.
+      const [restored] = await tx
+        .update(applications)
+        .set({
+          status: app.submittedAt ? "under_review" : "draft",
+          alternateOrder: null,
+          pitchOrder: null,
+          finalistConfirmed: null,
+          finalistConfirmedAt: null,
+          awardRank: null,
+          isPeoplesChoiceWinner: false,
+          decisionEmail: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(applications.id, app.id))
+        .returning();
+      // Judges keep what they wrote, but it counts only if they submit it again.
+      await tx
+        .update(judgeScores)
+        .set({ isDraft: true, submittedAt: null })
+        .where(eq(judgeScores.applicationId, app.id));
+      return restored;
+    });
+    if (result instanceof NextResponse) return result;
+    return NextResponse.json({ ok: true, application: result });
+  }
+
+  // set_pitch_order. Only finalists have a place in it: the screen may be out of date.
   const saved = await asOrganizer(async (tx) => {
     await lockApplications(tx, cycle.id, inArray(applications.id, parsed.order));
     for (let i = 0; i < parsed.order.length; i++) {
@@ -361,7 +405,8 @@ export async function POST(
         .where(
           and(
             eq(applications.id, parsed.order[i]),
-            eq(applications.cycleId, cycle.id)
+            eq(applications.cycleId, cycle.id),
+            eq(applications.status, "finalist")
           )
         );
     }
