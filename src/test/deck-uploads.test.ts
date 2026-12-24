@@ -359,6 +359,13 @@ describe("a permission", () => {
     expect((await finish(owner, p, uploadId)).status).toBe(200);
   });
 
+  it("does not pass to the next owner of the entry", async () => {
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    await setApp({ leadUserId: other.id });
+    expect((await finish(other, p, uploadId)).status).toBe(409);
+    expect((await row()).initialDeckUrl).toBeNull();
+  });
+
   it("stays with the kind of deck it was given for", async () => {
     await setApp({ status: "finalist", submittedAt: new Date() });
     await setCycle({ phase: "open" });
