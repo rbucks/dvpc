@@ -7,6 +7,7 @@ import {
   tenantMemberships,
   cycles,
   cycleRoles,
+  session as sessionTable,
   user as userTable,
 } from "@/db/schema";
 import {
@@ -40,13 +41,18 @@ export async function getCurrentUser(): Promise<AppUser | null> {
   const session = await getServerSession();
   if (!session?.user?.id) return null;
 
-  const [row] = await db
-    .select()
+  // Read the account and the session together. An owner proving their address deletes
+  // older sessions before the account becomes verified, so a request that was already
+  // under way cannot pair an old session with the newly verified account.
+  const [found] = await db
+    .select({ user: userTable })
     .from(userTable)
-    .where(eq(userTable.id, session.user.id))
+    .innerJoin(sessionTable, eq(sessionTable.userId, userTable.id))
+    .where(eq(sessionTable.id, session.session.id))
     .limit(1);
 
-  if (!row) return null;
+  if (!found) return null;
+  const row = found.user;
 
   // Invites and super-admin are granted by email address, so they count only
   // once this account has proven it controls that address.

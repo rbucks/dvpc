@@ -1,15 +1,26 @@
 import { betterAuth } from "better-auth";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { magicLink } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+import {
+  authDatabase,
+  mayCreateSession,
+  verifyAndRecord,
+  withPasswordProof,
+} from "@/lib/auth-database";
 import { sendEmail } from "@/lib/comms";
 import { trustedOriginsFor } from "@/lib/trusted-origins";
 
-/** Deletes every password and session an account holds. */
+/**
+ * Deletes every password and session an account holds. Sessions go again after the
+ * password: a sign-in that locked the password first has committed its session by then
+ * (see auth-database.ts). Taking sessions before the password keeps better-auth's own
+ * lock order, so this cannot deadlock with a password change.
+ */
 async function revokeAllAccess(userId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await tx.delete(schema.session).where(eq(schema.session.userId, userId));
     await tx.delete(schema.account).where(eq(schema.account.userId, userId));
     await tx.delete(schema.session).where(eq(schema.session.userId, userId));
   });
@@ -32,15 +43,12 @@ async function hasSessionFor(
 const NO_TENANT = null;
 
 export const auth = betterAuth({
-  database: drizzleAdapter(db, {
-    provider: "pg",
-    schema: {
-      user: schema.user,
-      session: schema.session,
-      account: schema.account,
-      verification: schema.verification,
+  database: authDatabase,
+  databaseHooks: {
+    session: {
+      create: { before: async (_session, ctx) => mayCreateSession(ctx?.path) },
     },
-  }),
+  },
   secret:
     process.env.BETTER_AUTH_SECRET ||
     "dev-insecure-better-auth-secret-32chars",
@@ -49,13 +57,14 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    password: { verify: verifyAndRecord },
     // Unverified accounts can sign in and apply, but hold no roles
     // (see getCurrentUser and getTenantUserRoles).
     requireEmailVerification: false,
     revokeSessionsOnPasswordReset: true,
-    // The reset link went to the mailbox, so using it proves the address. The old
-    // password is already replaced; sessions are cleared again before the address
-    // counts as verified, in case one was opened with it during the reset.
+    // The reset link went to the mailbox, so using it proves the address. The new
+    // password is committed by now, so no more sessions can be opened with the old one;
+    // clear any that were, before the address counts as verified.
     onPasswordReset: async ({ user }) => {
       await db.delete(schema.session).where(eq(schema.session.userId, user.id));
       await db
@@ -179,5 +188,8 @@ export const auth = betterAuth({
     }),
   ],
 });
+
+const handle = auth.handler;
+auth.handler = (request) => withPasswordProof(() => handle(request));
 
 export type AuthSession = typeof auth.$Infer.Session;
