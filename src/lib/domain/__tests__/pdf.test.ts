@@ -37,4 +37,9 @@ describe("validatePdfDeck", () => {
     const res = await validatePdfDeck(Buffer.from("not a pdf file"), 15);
     expect(res.ok).toBe(false);
   });
+
+  it("rejects a file that only starts like a PDF", async () => {
+    const res = await validatePdfDeck(Buffer.from("%PDF-1.7 and then nothing"), 15);
+    expect(res).toMatchObject({ ok: false, error: expect.stringContaining("Could not read this PDF") });
+  });
 });

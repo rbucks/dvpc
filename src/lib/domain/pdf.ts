@@ -30,9 +30,11 @@ export async function validatePdfDeck(
     return { ok: false, error: "File must be a valid PDF document (.pdf)." };
   }
 
-  let doc: PDFDocument;
+  let pageCount: number;
   try {
-    doc = await PDFDocument.load(buffer, { ignoreEncryption: false });
+    // A damaged file can load and fail only when its pages are counted.
+    const doc = await PDFDocument.load(buffer, { ignoreEncryption: false });
+    pageCount = doc.getPageCount();
   } catch {
     return {
       ok: false,
@@ -41,7 +43,6 @@ export async function validatePdfDeck(
     };
   }
 
-  const pageCount = doc.getPageCount();
   if (pageCount < 1) {
     return { ok: false, error: "The PDF contains no slides/pages." };
   }
