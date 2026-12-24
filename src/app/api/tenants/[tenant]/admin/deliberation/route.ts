@@ -32,7 +32,7 @@ export async function GET(
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const cycle = await getActiveCycleForTenant(tenant.id);
-  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], peoplesChoice: { totalVotes: 0, rows: [] } });
+  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], peoplesChoice: { totalVotes: 0, rows: [], savedWinnerId: null } });
 
   const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -120,7 +120,10 @@ export async function GET(
     voteMap[v.applicationId] = v.count;
   }
 
-  const peoplesChoice = computePeoplesChoiceTally(finalists, voteMap);
+  const peoplesChoice = {
+    ...computePeoplesChoiceTally(finalists, voteMap),
+    savedWinnerId: finalists.find((f) => f.isPeoplesChoiceWinner)?.id ?? null,
+  };
 
   return NextResponse.json({
     cycle: {

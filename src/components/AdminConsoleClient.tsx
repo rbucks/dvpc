@@ -24,6 +24,11 @@ import {
   sortByPitchOrder,
 } from "@/lib/domain/admin";
 import {
+  peoplesChoiceStatus,
+  selectedPeoplesChoice,
+  type PeoplesChoiceResults,
+} from "@/lib/domain/peoples-choice";
+import {
   AdminCycleEditor,
   type AdminCycleData,
 } from "@/components/AdminCycleEditor";
@@ -113,16 +118,7 @@ interface DeliberationData {
       submitted: boolean;
     }[];
   }[];
-  peoplesChoice: {
-    totalVotes: number;
-    rows: {
-      applicationId: string;
-      businessName: string;
-      votes: number;
-      percentage: number;
-      isLeader: boolean;
-    }[];
-  };
+  peoplesChoice: PeoplesChoiceResults & { totalVotes: number };
 }
 
 interface LogRow {
@@ -179,6 +175,7 @@ export function AdminConsoleClient({
   const [confirmAction, setConfirmAction] = useState<
     | { kind: "remove_panelist"; member: RosterMember }
     | { kind: "promote_alternate"; app: LeaderboardRow }
+    | { kind: "publish_results" }
     | null
   >(null);
 
@@ -192,7 +189,13 @@ export function AdminConsoleClient({
   const [firstId, setFirstId] = useState("");
   const [secondId, setSecondId] = useState("");
   const [thirdId, setThirdId] = useState("");
-  const [pcId, setPcId] = useState("");
+  // null until the organizer uses the dropdown (see selectedPeoplesChoice)
+  const [pcPick, setPcPick] = useState<string | null>(null);
+  const pcId = deliberation
+    ? selectedPeoplesChoice(deliberation.peoplesChoice, pcPick)
+    : "";
+  const pcStatus =
+    deliberation && peoplesChoiceStatus(deliberation.peoplesChoice, pcId);
 
   // Settings form
   const [primaryColor, setPrimaryColor] = useState(tenant.theme.primary);
@@ -267,13 +270,8 @@ export function AdminConsoleClient({
             if (w2) setSecondId(w2.applicationId);
             if (w3) setThirdId(w3.applicationId);
           }
-          if (d.peoplesChoice?.rows?.length > 0 && !pcId) {
-            const leader = d.peoplesChoice.rows.find(
-              (x: { isLeader: boolean }) => x.isLeader
-            );
-            if (leader) setPcId(leader.applicationId);
-          }
         }
+        return r.ok;
       } else if (targetTab === "settings") {
         const r = await fetch(`/api/tenants/${tenant.slug}/admin/messages`);
         if (r.ok) {
@@ -281,8 +279,9 @@ export function AdminConsoleClient({
           setLogs(d.logs || []);
         }
       }
+      return true;
     },
-    [tenant.slug, firstId, pcId, syncLeaderboardDerivedState]
+    [tenant.slug, firstId, syncLeaderboardDerivedState]
   );
 
   useEffect(() => {
@@ -520,6 +519,19 @@ export function AdminConsoleClient({
     loadData("screening");
   }
 
+  /** Gets the current counts, then asks the organizer to confirm against them. */
+  async function reviewResults() {
+    setBusy(true);
+    setNotice(null);
+    const loaded = await loadData("deliberation").catch(() => false);
+    setBusy(false);
+    if (!loaded) {
+      setError("Could not load the current vote counts. Nothing was published.");
+      return;
+    }
+    setConfirmAction({ kind: "publish_results" });
+  }
+
   async function publishResults(publish: boolean) {
     setBusy(true);
     setNotice(null);
@@ -537,10 +549,20 @@ export function AdminConsoleClient({
     });
     const d = await r.json();
     setBusy(false);
+    setConfirmAction(null);
     if (!r.ok) {
       setError(d.error || "Could not save results.");
       return;
     }
+    // What was just saved is the saved winner now, no longer an unsaved pick.
+    setPcPick(null);
+    setDeliberation(
+      (prev) =>
+        prev && {
+          ...prev,
+          peoplesChoice: { ...prev.peoplesChoice, savedWinnerId: pcId || null },
+        }
+    );
     setCycle((c) => ({
       ...c,
       resultsPublished: publish,
@@ -1530,7 +1552,7 @@ export function AdminConsoleClient({
                 </div>
                 <div>
                   <label className="portal-label">People&apos;s Choice</label>
-                  <select className="portal-select" value={pcId} onChange={(e) => setPcId(e.target.value)}>
+                  <select className="portal-select" value={pcId} onChange={(e) => setPcPick(e.target.value)}>
                     <option value="">Select...</option>
                     {deliberation.leaderboard.map((r) => (
                       <option key={r.applicationId} value={r.applicationId}>{r.businessName}</option>
@@ -1538,11 +1560,16 @@ export function AdminConsoleClient({
                   </select>
                 </div>
               </div>
+              {pcStatus && (
+                <p role="status" style={{ margin: "0 0 16px", fontSize: 14, color: pcStatus.warn ? "#b45309" : "var(--ink-2)" }}>
+                  <strong>People&apos;s Choice:</strong> {pcStatus.text} You choose the winner; the count is a guide.
+                </p>
+              )}
               <div style={{ display: "flex", gap: 10 }}>
                 <button type="button" disabled={busy} onClick={() => publishResults(false)} className="cta-btn ghost">
                   Save Draft Awards
                 </button>
-                <button type="button" disabled={busy} onClick={() => publishResults(true)} className="cta-btn">
+                <button type="button" disabled={busy} onClick={reviewResults} className="cta-btn">
                   Publish Results to Homepage →
                 </button>
               </div>
@@ -1634,7 +1661,7 @@ export function AdminConsoleClient({
         />
       )}
 
-      {/* Confirmation Dialog for Remove Panelist / Promote Alternate */}
+      {/* Confirmation dialog: remove panelist, promote alternate, publish results */}
       {confirmAction && (
         <div
           role="dialog"
@@ -1655,11 +1682,26 @@ export function AdminConsoleClient({
               <h2 className="font-display" style={{ fontSize: 28, margin: 0, color: "var(--navy)" }}>
                 {confirmAction.kind === "remove_panelist"
                   ? "Remove Panelist?"
+                  : confirmAction.kind === "publish_results"
+                  ? "Publish Results?"
                   : "Promote Alternate to Finalist?"}
               </h2>
             </div>
-            <p style={{ margin: 0, fontSize: 15, color: "var(--ink-2)" }}>
-              {confirmAction.kind === "remove_panelist" ? (
+            <div style={{ margin: 0, fontSize: 15, color: "var(--ink-2)" }}>
+              {confirmAction.kind === "publish_results" ? (
+                <>
+                  The winners go live on the homepage.
+                  <ul style={{ margin: "10px 0", paddingLeft: 20 }}>
+                    {deliberation?.peoplesChoice.rows.map((r) => (
+                      <li key={r.applicationId} style={{ fontWeight: r.applicationId === pcId ? 700 : 400 }}>
+                        {r.businessName}: {r.votes} ({r.percentage}%)
+                        {r.applicationId === pcId && " ← selected"}
+                      </li>
+                    ))}
+                  </ul>
+                  <strong>People&apos;s Choice:</strong> {pcStatus?.text}
+                </>
+              ) : confirmAction.kind === "remove_panelist" ? (
                 <>
                   Remove{" "}
                   <strong>
@@ -1674,7 +1716,7 @@ export function AdminConsoleClient({
                   lead applicant by email.
                 </>
               )}
-            </p>
+            </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button
                 type="button"
@@ -1690,6 +1732,8 @@ export function AdminConsoleClient({
                 onClick={() =>
                   confirmAction.kind === "remove_panelist"
                     ? removePanelist(confirmAction.member)
+                    : confirmAction.kind === "publish_results"
+                    ? publishResults(true)
                     : executePromoteAlternate(confirmAction.app)
                 }
                 className={
@@ -1702,6 +1746,8 @@ export function AdminConsoleClient({
                   ? "Working..."
                   : confirmAction.kind === "remove_panelist"
                   ? "Yes, Remove"
+                  : confirmAction.kind === "publish_results"
+                  ? "Yes, Publish"
                   : "Yes, Promote & Notify"}
               </button>
             </div>
