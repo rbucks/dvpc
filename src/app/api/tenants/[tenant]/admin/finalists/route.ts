@@ -79,6 +79,16 @@ const withdrawnResponse = (app: Application) =>
     "APPLICATION_WITHDRAWN"
   );
 
+const notSubmittedResponse = (app: Application) =>
+  refuse(
+    409,
+    `"${app.businessName}" was never submitted, so its status can't be changed. Nothing was saved and no email was sent.`,
+    "APPLICATION_NOT_SUBMITTED"
+  );
+
+/** Entries keep their submission time for good, so a team without one never submitted. */
+const neverSubmitted = (app: Application) => app.status === "draft" || !app.submittedAt;
+
 async function lockOne(tx: Tx, cycleId: string, id: string): Promise<Application | undefined> {
   return (await lockApplications(tx, cycleId, eq(applications.id, id)))[0];
 }
@@ -198,6 +208,14 @@ export async function POST(
       if (app.status === "withdrawn" && status !== "withdrawn") {
         return withdrawnResponse(app);
       }
+      // A draft must not move at all, or a second change could make it a finalist.
+      if (
+        app.status === "draft" ||
+        ((status === "finalist" || status === "alternate") && neverSubmitted(app))
+      ) {
+        return notSubmittedResponse(app);
+      }
+
       const statusChanged = status !== app.status;
       const changed =
         statusChanged ||
@@ -252,7 +270,12 @@ export async function POST(
       const alternate = alternateApplicationId
         ? entries.find((e) => e.id === alternateApplicationId)
         : entries
-            .filter((e) => e.status === "alternate" && e.id !== withdrawnApplicationId)
+            .filter(
+              (e) =>
+                e.status === "alternate" &&
+                e.id !== withdrawnApplicationId &&
+                !neverSubmitted(e)
+            )
             .sort(byAlternateOrder)[0];
       if (!alternate) {
         return alternateApplicationId
@@ -262,7 +285,9 @@ export async function POST(
       if (alternate.status === "withdrawn" || alternate.id === withdrawnApplicationId) {
         return withdrawnResponse(alternate);
       }
+      if (neverSubmitted(alternate)) return notSubmittedResponse(alternate);
       const leaving = entries.find((e) => e.id === withdrawnApplicationId);
+      if (leaving?.status === "draft") return notSubmittedResponse(leaving);
 
       const now = new Date();
       if (leaving) {
