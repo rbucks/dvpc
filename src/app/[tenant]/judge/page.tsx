@@ -1,0 +1,153 @@
+import { redirect, notFound } from "next/navigation";
+import { and, asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { applications, applicationMembers, judgeScores } from "@/db/schema";
+import {
+  getActiveCycleForTenant,
+  getCurrentUser,
+  getTenantBySlug,
+  getTenantUserRoles,
+} from "@/lib/session";
+import { PortalNav } from "@/components/PortalNav";
+import { JudgeScoringClient } from "@/components/JudgeScoringClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function JudgePage({
+  params,
+}: {
+  params: Promise<{ tenant: string }>;
+}) {
+  const { tenant: slug } = await params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) notFound();
+
+  const user = await getCurrentUser();
+  if (!user) {
+    redirect(`/login?next=${encodeURIComponent(`/${slug}/judge`)}`);
+  }
+
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  const roles = await getTenantUserRoles(user, tenant.id, cycle?.id);
+
+  if (!roles.isJudge && !roles.isAdmin) {
+    return (
+      <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
+        <PortalNav
+          tenantSlug={tenant.slug}
+          tenantName={tenant.shortName}
+          logoUrl={tenant.theme.logoLightUrl}
+          cycleYear={cycle?.year}
+          cyclePhase={cycle?.phase}
+          user={user}
+          roles={roles}
+        />
+        <main style={{ maxWidth: 640, margin: "60px auto", padding: "0 24px" }}>
+          <div className="portal-card">
+            <h1 className="font-display" style={{ fontSize: 36, color: "var(--navy)", margin: "0 0 8px" }}>
+              Judge Access Required
+            </h1>
+            <p style={{ color: "var(--ink-2)" }}>
+              Your account ({user.email}) is not assigned to the judging panel for{" "}
+              {cycle?.year ?? ""}.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // STRICTLY ISOLATED FROM ROUND 1: zero screening queries
+  const finalistRows = cycle
+    ? await db
+        .select({
+          id: applications.id,
+          businessName: applications.businessName,
+          summary: applications.summary,
+          college: applications.college,
+          pitchOrder: applications.pitchOrder,
+          finalDeckUrl: applications.finalDeckUrl,
+          initialDeckUrl: applications.initialDeckUrl,
+          externalDeckUrl: applications.externalDeckUrl,
+          youtubeVideoUrl: applications.youtubeVideoUrl,
+        })
+        .from(applications)
+        .where(
+          and(
+            eq(applications.tenantId, tenant.id),
+            eq(applications.cycleId, cycle.id),
+            eq(applications.status, "finalist")
+          )
+        )
+        .orderBy(asc(applications.pitchOrder), asc(applications.businessName))
+    : [];
+
+  const myScores = cycle
+    ? await db
+        .select()
+        .from(judgeScores)
+        .where(
+          and(
+            eq(judgeScores.tenantId, tenant.id),
+            eq(judgeScores.cycleId, cycle.id),
+            eq(judgeScores.judgeUserId, user.id)
+          )
+        )
+    : [];
+  const scoreMap = new Map(myScores.map((s) => [s.applicationId, s]));
+
+  const finalists = await Promise.all(
+    finalistRows.map(async (f, i) => {
+      const members = await db
+        .select({
+          fullName: applicationMembers.fullName,
+          college: applicationMembers.college,
+          isLead: applicationMembers.isLead,
+        })
+        .from(applicationMembers)
+        .where(eq(applicationMembers.applicationId, f.id));
+      const ms = scoreMap.get(f.id);
+      return {
+        id: f.id,
+        businessName: f.businessName,
+        summary: f.summary,
+        college: f.college,
+        pitchOrder: f.pitchOrder ?? i + 1,
+        deckUrl: f.finalDeckUrl || f.initialDeckUrl || null,
+        externalDeckUrl: f.externalDeckUrl,
+        youtubeVideoUrl: f.youtubeVideoUrl,
+        members,
+        myScore: ms
+          ? {
+              scores: ms.scores,
+              totalScore: ms.totalScore,
+              notes: ms.notes,
+              isDraft: ms.isDraft,
+            }
+          : null,
+      };
+    })
+  );
+
+  return (
+    <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
+      <PortalNav
+        tenantSlug={tenant.slug}
+        tenantName={tenant.shortName}
+        logoUrl={tenant.theme.logoLightUrl}
+        cycleYear={cycle?.year}
+        cyclePhase={cycle?.phase}
+        user={user}
+        roles={roles}
+      />
+      <JudgeScoringClient
+        tenantSlug={tenant.slug}
+        pitchFormatLabel={
+          cycle?.pitchFormatLabel ?? "Five minutes to pitch, five for questions"
+        }
+        rubric={cycle?.finalRubric ?? []}
+        finalists={finalists}
+      />
+    </div>
+  );
+}

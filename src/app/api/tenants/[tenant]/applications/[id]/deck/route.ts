@@ -1,0 +1,128 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { applications, cycles } from "@/db/schema";
+import {
+  getCurrentUser,
+  getTenantBySlug,
+  isDeadlineOpenForCycle,
+  isPhoneVerifiedForTenant,
+} from "@/lib/session";
+import { validatePdfDeck } from "@/lib/domain/pdf";
+import { uploadPdfFile } from "@/lib/storage";
+
+export const runtime = "nodejs";
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ tenant: string; id: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug, id } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  if (!isPhoneVerifiedForTenant(user, tenant)) {
+    return NextResponse.json(
+      {
+        error: "Verify your phone number before uploading a pitch deck.",
+        code: "PHONE_VERIFICATION_REQUIRED",
+      },
+      { status: 403 }
+    );
+  }
+
+  const [app] = await db
+    .select()
+    .from(applications)
+    .where(and(eq(applications.id, id), eq(applications.tenantId, tenant.id)))
+    .limit(1);
+
+  if (!app) return NextResponse.json({ error: "Application not found" }, { status: 404 });
+  if (app.leadUserId !== user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const [cycle] = await db
+    .select()
+    .from(cycles)
+    .where(eq(cycles.id, app.cycleId))
+    .limit(1);
+  if (!cycle) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
+
+  const formData = await req.formData();
+  const kind = formData.get("kind") === "final" ? "final" : "initial";
+  const file = formData.get("file");
+
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "Missing PDF file." }, { status: 400 });
+  }
+
+  if (kind === "initial") {
+    if (!isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)) {
+      return NextResponse.json(
+        { error: "The deadline for initial deck uploads has passed." },
+        { status: 403 }
+      );
+    }
+  } else {
+    if (app.status !== "finalist") {
+      return NextResponse.json(
+        { error: "Final-draft decks can only be uploaded by finalists." },
+        { status: 403 }
+      );
+    }
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const validation = await validatePdfDeck(buffer, cycle.maxSlides);
+  if (!validation.ok) {
+    return NextResponse.json(
+      { error: validation.error, pageCount: validation.pageCount },
+      { status: 400 }
+    );
+  }
+
+  const safeFilename = (file.name || "pitch-deck.pdf").replace(
+    /[^a-zA-Z0-9._-]/g,
+    "_"
+  );
+  const key = `${tenant.slug}/${cycle.slug}/${app.id}-${kind}-${Date.now()}.pdf`;
+  const uploaded = await uploadPdfFile({
+    key,
+    buffer,
+    contentType: "application/pdf",
+  });
+
+  const updates =
+    kind === "initial"
+      ? {
+          initialDeckUrl: uploaded.url,
+          initialDeckFilename: safeFilename,
+          initialDeckSlideCount: validation.pageCount,
+          updatedAt: new Date(),
+        }
+      : {
+          finalDeckUrl: uploaded.url,
+          finalDeckFilename: safeFilename,
+          finalDeckSlideCount: validation.pageCount,
+          updatedAt: new Date(),
+        };
+
+  const [updated] = await db
+    .update(applications)
+    .set(updates)
+    .where(eq(applications.id, app.id))
+    .returning();
+
+  return NextResponse.json({
+    ok: true,
+    url: uploaded.url,
+    filename: safeFilename,
+    slideCount: validation.pageCount,
+    maxSlides: cycle.maxSlides,
+    application: updated,
+  });
+}

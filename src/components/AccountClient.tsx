@@ -1,0 +1,285 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { formatPhoneDisplay } from "@/lib/domain/phone";
+import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
+
+interface AccountClientProps {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    phoneNumber: string | null;
+    phoneNumberVerified: boolean;
+    city: string | null;
+    defaultCollege: string | null;
+    enrollmentType: string | null;
+    isSuperAdmin: boolean;
+  };
+  applications: {
+    id: string;
+    businessName: string;
+    status: string;
+    tenantSlug: string;
+    tenantName: string;
+    cycleYear: number;
+  }[];
+  roles: {
+    id: string;
+    role: string;
+    tenantSlug: string;
+    tenantName: string;
+    cycleYear: number;
+  }[];
+}
+
+export function AccountClient({ user: initialUser, applications, roles }: AccountClientProps) {
+  const router = useRouter();
+  const [name, setName] = useState(initialUser.name);
+  const [city, setCity] = useState(initialUser.city || "");
+  const [defaultCollege, setDefaultCollege] = useState(
+    initialUser.defaultCollege || "Diablo Valley College"
+  );
+  const [enrollmentType, setEnrollmentType] = useState(
+    initialUser.enrollmentType || "credit"
+  );
+  const [phoneVerified, setPhoneVerified] = useState(
+    initialUser.phoneNumberVerified
+  );
+  const [phoneNumber, setPhoneNumber] = useState(initialUser.phoneNumber);
+  const [showOtpGate, setShowOtpGate] = useState(
+    !initialUser.phoneNumberVerified
+  );
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setMessage(null);
+    const res = await fetch("/api/account/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        city,
+        defaultCollege,
+        enrollmentType,
+      }),
+    });
+    setSaving(false);
+    if (res.ok) {
+      setMessage("Profile saved.");
+      router.refresh();
+    } else {
+      setMessage("Could not save profile.");
+    }
+  }
+
+  return (
+    <main style={{ maxWidth: 960, margin: "40px auto", padding: "0 24px", display: "grid", gap: 28 }}>
+      <div>
+        <div className="mono-tag">Persistent account</div>
+        <h1 className="font-display" style={{ fontSize: 48, lineHeight: 0.95, color: "var(--navy)", margin: "6px 0" }}>
+          {initialUser.name}
+        </h1>
+        <p style={{ color: "var(--ink-2)", margin: 0 }}>
+          {initialUser.email}
+          {initialUser.isSuperAdmin && (
+            <>
+              {" "}
+              · <Link href="/platform" style={{ color: "var(--green)", fontWeight: 700 }}>Platform Super-Admin →</Link>
+            </>
+          )}
+        </p>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, alignItems: "start" }}>
+        <div className="portal-card">
+          <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: "0 0 16px" }}>
+            Profile Details
+          </h2>
+          <form onSubmit={saveProfile} style={{ display: "grid", gap: 14 }}>
+            <div>
+              <label className="portal-label">Full name</label>
+              <input
+                className="portal-input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="portal-label">City</label>
+              <input
+                className="portal-input"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="Pleasant Hill"
+              />
+            </div>
+            <div>
+              <label className="portal-label">Default college</label>
+              <select
+                className="portal-select"
+                value={defaultCollege}
+                onChange={(e) => setDefaultCollege(e.target.value)}
+              >
+                <option>Diablo Valley College</option>
+                <option>Diablo Valley College — San Ramon</option>
+                <option>Contra Costa College</option>
+                <option>Los Medanos College</option>
+                <option>Los Medanos College — Brentwood</option>
+                <option>Community Education (Non-Credit)</option>
+              </select>
+            </div>
+            <div>
+              <label className="portal-label">Enrollment type</label>
+              <select
+                className="portal-select"
+                value={enrollmentType}
+                onChange={(e) => setEnrollmentType(e.target.value)}
+              >
+                <option value="credit">Credit student</option>
+                <option value="dual_enrollment">Dual-enrolled HS</option>
+                <option value="non_credit">Non-credit Comm Ed</option>
+              </select>
+            </div>
+            {message && (
+              <div style={{ fontSize: 14, color: "var(--green-deep)", fontWeight: 600 }}>
+                {message}
+              </div>
+            )}
+            <button type="submit" disabled={saving} className="cta-btn">
+              {saving ? "Saving..." : "Save Profile"}
+            </button>
+          </form>
+        </div>
+
+        <div style={{ display: "grid", gap: 20 }}>
+          {phoneVerified && !showOtpGate ? (
+            <div className="portal-card" style={{ borderColor: "var(--green)", background: "var(--sage-soft)" }}>
+              <div className="portal-badge green" style={{ marginBottom: 10 }}>
+                Verified via SMS OTP
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 800, color: "var(--navy)" }}>
+                {formatPhoneDisplay(phoneNumber)}
+              </div>
+              <p style={{ fontSize: 14, color: "var(--ink-2)", margin: "8px 0 14px" }}>
+                Your mobile number is confirmed for pitch competition applications.
+              </p>
+              <button
+                type="button"
+                className="cta-btn ghost sm"
+                onClick={() => setShowOtpGate(true)}
+              >
+                Update / re-verify number
+              </button>
+            </div>
+          ) : (
+            <PhoneVerificationGate
+              initialPhone={phoneNumber}
+              onVerified={(p) => {
+                setPhoneNumber(p);
+                setPhoneVerified(true);
+                setShowOtpGate(false);
+                router.refresh();
+              }}
+            />
+          )}
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
+        <div className="portal-card-bone">
+          <h3 className="font-display" style={{ fontSize: 26, color: "var(--navy)", margin: "0 0 12px" }}>
+            Your Applications
+          </h3>
+          {applications.length === 0 ? (
+            <p style={{ fontSize: 14, color: "var(--ink-3)" }}>
+              No applications submitted yet.{" "}
+              <Link href="/4cd/apply" style={{ color: "var(--green)", fontWeight: 700 }}>
+                Apply to 4CD →
+              </Link>
+            </p>
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>
+              {applications.map((a) => (
+                <Link
+                  key={a.id}
+                  href={`/${a.tenantSlug}/dashboard`}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: 12,
+                    background: "#fff",
+                    border: "1px solid var(--rule)",
+                    textDecoration: "none",
+                    color: "var(--navy)",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700 }}>{a.businessName}</div>
+                    <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                      {a.tenantName} · {a.cycleYear}
+                    </div>
+                  </div>
+                  <span className="portal-badge">{a.status}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="portal-card-bone">
+          <h3 className="font-display" style={{ fontSize: 26, color: "var(--navy)", margin: "0 0 12px" }}>
+            Your Competition Roles
+          </h3>
+          {roles.length === 0 ? (
+            <p style={{ fontSize: 14, color: "var(--ink-3)" }}>
+              Applicant account. Screeners, judges, and organizers see their portals here.
+            </p>
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>
+              {roles.map((r) => {
+                const href =
+                  r.role === "admin"
+                    ? `/${r.tenantSlug}/admin`
+                    : r.role === "judge"
+                    ? `/${r.tenantSlug}/judge`
+                    : `/${r.tenantSlug}/screen`;
+                return (
+                  <Link
+                    key={r.id}
+                    href={href}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: 12,
+                      background: "#fff",
+                      border: "1px solid var(--rule)",
+                      textDecoration: "none",
+                      color: "var(--navy)",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700 }}>{r.tenantName}</div>
+                      <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                        {r.cycleYear} cycle
+                      </div>
+                    </div>
+                    <span className="portal-badge green">{r.role}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}

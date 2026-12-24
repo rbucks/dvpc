@@ -1,0 +1,162 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, eq, inArray } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  applications,
+  applicationMembers,
+  cycleRoles,
+  screeningAssignments,
+  user as userTable,
+} from "@/db/schema";
+import {
+  getActiveCycleForTenant,
+  getCurrentUser,
+  getTenantBySlug,
+  getTenantUserRoles,
+} from "@/lib/session";
+import { computeBalancedAssignments } from "@/lib/domain/screening";
+import { newId } from "@/lib/id";
+
+export const runtime = "nodejs";
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ tenant: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  if (!cycle) return NextResponse.json({ error: "No active cycle." }, { status: 400 });
+
+  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  let targetPerApplication = 2;
+  try {
+    const body = await req.json();
+    if (typeof body?.targetPerApplication === "number") {
+      targetPerApplication = Math.min(5, Math.max(1, body.targetPerApplication));
+    }
+  } catch {
+    // default 2
+  }
+
+  const submittedApps = await db
+    .select({
+      id: applications.id,
+      leadEmail: userTable.email,
+    })
+    .from(applications)
+    .innerJoin(userTable, eq(applications.leadUserId, userTable.id))
+    .where(
+      and(
+        eq(applications.tenantId, tenant.id),
+        eq(applications.cycleId, cycle.id),
+        inArray(applications.status, ["submitted", "under_review"])
+      )
+    );
+
+  const screenerRoles = await db
+    .select({
+      userId: cycleRoles.userId,
+      email: cycleRoles.invitedEmail,
+    })
+    .from(cycleRoles)
+    .where(
+      and(
+        eq(cycleRoles.tenantId, tenant.id),
+        eq(cycleRoles.cycleId, cycle.id),
+        eq(cycleRoles.role, "screener"),
+        eq(cycleRoles.isActive, true)
+      )
+    );
+
+  const activeScreeners = screenerRoles
+    .filter((r): r is { userId: string; email: string } => Boolean(r.userId))
+    .map((r) => ({ userId: r.userId, email: r.email }));
+
+  if (activeScreeners.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "No active screeners with accepted accounts found. Invite screeners first.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const appWithTeams = await Promise.all(
+    submittedApps.map(async (a) => {
+      const mems = await db
+        .select({ email: applicationMembers.email })
+        .from(applicationMembers)
+        .where(eq(applicationMembers.applicationId, a.id));
+      return {
+        id: a.id,
+        leadEmail: a.leadEmail,
+        teamEmails: mems.map((m) => m.email),
+      };
+    })
+  );
+
+  const existing = await db
+    .select({
+      applicationId: screeningAssignments.applicationId,
+      screenerUserId: screeningAssignments.screenerUserId,
+      status: screeningAssignments.status,
+    })
+    .from(screeningAssignments)
+    .where(
+      and(
+        eq(screeningAssignments.tenantId, tenant.id),
+        eq(screeningAssignments.cycleId, cycle.id)
+      )
+    );
+
+  const proposed = computeBalancedAssignments(
+    appWithTeams,
+    activeScreeners,
+    existing,
+    targetPerApplication
+  );
+
+  if (proposed.length > 0) {
+    await db.transaction(async (tx) => {
+      for (const p of proposed) {
+        await tx
+          .insert(screeningAssignments)
+          .values({
+            id: newId("sa"),
+            tenantId: tenant.id,
+            cycleId: cycle.id,
+            applicationId: p.applicationId,
+            screenerUserId: p.screenerUserId,
+            status: "assigned",
+          })
+          .onConflictDoNothing();
+      }
+      const appIds = Array.from(new Set(proposed.map((p) => p.applicationId)));
+      await tx
+        .update(applications)
+        .set({ status: "under_review", updatedAt: new Date() })
+        .where(
+          and(
+            inArray(applications.id, appIds),
+            eq(applications.status, "submitted")
+          )
+        );
+    });
+  }
+
+  return NextResponse.json({
+    ok: true,
+    createdCount: proposed.length,
+    screenerCount: activeScreeners.length,
+    applicationCount: submittedApps.length,
+  });
+}

@@ -1,0 +1,137 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, asc, eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  applications,
+  audienceVotes,
+  cycleRoles,
+  judgeScores,
+} from "@/db/schema";
+import {
+  getActiveCycleForTenant,
+  getCurrentUser,
+  getTenantBySlug,
+  getTenantUserRoles,
+} from "@/lib/session";
+import {
+  computeFinalLeaderboard,
+  computePeoplesChoiceTally,
+} from "@/lib/domain/judging";
+
+export const runtime = "nodejs";
+
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ tenant: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], peoplesChoice: { totalVotes: 0, rows: [] } });
+
+  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const finalists = await db
+    .select({
+      id: applications.id,
+      businessName: applications.businessName,
+      pitchOrder: applications.pitchOrder,
+      awardRank: applications.awardRank,
+      isPeoplesChoiceWinner: applications.isPeoplesChoiceWinner,
+    })
+    .from(applications)
+    .where(
+      and(
+        eq(applications.tenantId, tenant.id),
+        eq(applications.cycleId, cycle.id),
+        eq(applications.status, "finalist")
+      )
+    )
+    .orderBy(asc(applications.pitchOrder), asc(applications.businessName));
+
+  const judgeRoleRows = await db
+    .select()
+    .from(cycleRoles)
+    .where(
+      and(
+        eq(cycleRoles.tenantId, tenant.id),
+        eq(cycleRoles.cycleId, cycle.id),
+        eq(cycleRoles.role, "judge"),
+        eq(cycleRoles.isActive, true)
+      )
+    );
+
+  const judges = judgeRoleRows
+    .filter((j): j is typeof j & { userId: string } => Boolean(j.userId))
+    .map((j) => ({
+      userId: j.userId,
+      name: j.displayName || j.invitedEmail,
+      email: j.invitedEmail,
+    }));
+
+  const rawScores = await db
+    .select()
+    .from(judgeScores)
+    .where(
+      and(
+        eq(judgeScores.tenantId, tenant.id),
+        eq(judgeScores.cycleId, cycle.id)
+      )
+    );
+
+  const leaderboard = computeFinalLeaderboard(
+    finalists,
+    judges,
+    rawScores.map((s) => ({
+      applicationId: s.applicationId,
+      judgeUserId: s.judgeUserId,
+      scores: s.scores,
+      totalScore: s.totalScore,
+      notes: s.notes,
+      isDraft: s.isDraft,
+      submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
+    })),
+    cycle.finalRubric
+  );
+
+  // Separate People's Choice tally
+  const voteCounts = await db
+    .select({
+      applicationId: audienceVotes.applicationId,
+      count: sql<number>`count(*)::int`,
+    })
+    .from(audienceVotes)
+    .where(
+      and(
+        eq(audienceVotes.tenantId, tenant.id),
+        eq(audienceVotes.cycleId, cycle.id)
+      )
+    )
+    .groupBy(audienceVotes.applicationId);
+
+  const voteMap: Record<string, number> = {};
+  for (const v of voteCounts) {
+    voteMap[v.applicationId] = v.count;
+  }
+
+  const peoplesChoice = computePeoplesChoiceTally(finalists, voteMap);
+
+  return NextResponse.json({
+    cycle: {
+      id: cycle.id,
+      year: cycle.year,
+      peoplesChoiceOpen: cycle.peoplesChoiceOpen,
+      resultsPublished: cycle.resultsPublished,
+      finalRubric: cycle.finalRubric,
+    },
+    judges,
+    leaderboard,
+    peoplesChoice,
+  });
+}

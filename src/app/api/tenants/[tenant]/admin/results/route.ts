@@ -1,0 +1,112 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { applications, cycles } from "@/db/schema";
+import {
+  getActiveCycleForTenant,
+  getCurrentUser,
+  getTenantBySlug,
+  getTenantUserRoles,
+} from "@/lib/session";
+
+export const runtime = "nodejs";
+
+const resultsSchema = z.object({
+  firstPlaceId: z.string().optional().nullable(),
+  secondPlaceId: z.string().optional().nullable(),
+  thirdPlaceId: z.string().optional().nullable(),
+  peoplesChoiceId: z.string().optional().nullable(),
+  publish: z.boolean().optional(),
+});
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ tenant: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  if (!cycle) return NextResponse.json({ error: "No active cycle." }, { status: 400 });
+
+  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  let parsed: z.infer<typeof resultsSchema>;
+  try {
+    parsed = resultsSchema.parse(await req.json());
+  } catch {
+    return NextResponse.json({ error: "Invalid results payload." }, { status: 400 });
+  }
+
+  await db.transaction(async (tx) => {
+    // Clear existing awards for this cycle first
+    await tx
+      .update(applications)
+      .set({ awardRank: null, isPeoplesChoiceWinner: false })
+      .where(eq(applications.cycleId, cycle.id));
+
+    if (parsed.firstPlaceId) {
+      await tx
+        .update(applications)
+        .set({ awardRank: "1st" })
+        .where(
+          and(
+            eq(applications.id, parsed.firstPlaceId),
+            eq(applications.cycleId, cycle.id)
+          )
+        );
+    }
+    if (parsed.secondPlaceId) {
+      await tx
+        .update(applications)
+        .set({ awardRank: "2nd" })
+        .where(
+          and(
+            eq(applications.id, parsed.secondPlaceId),
+            eq(applications.cycleId, cycle.id)
+          )
+        );
+    }
+    if (parsed.thirdPlaceId) {
+      await tx
+        .update(applications)
+        .set({ awardRank: "3rd" })
+        .where(
+          and(
+            eq(applications.id, parsed.thirdPlaceId),
+            eq(applications.cycleId, cycle.id)
+          )
+        );
+    }
+    if (parsed.peoplesChoiceId) {
+      await tx
+        .update(applications)
+        .set({ isPeoplesChoiceWinner: true })
+        .where(
+          and(
+            eq(applications.id, parsed.peoplesChoiceId),
+            eq(applications.cycleId, cycle.id)
+          )
+        );
+    }
+
+    if (parsed.publish !== undefined) {
+      await tx
+        .update(cycles)
+        .set({
+          resultsPublished: parsed.publish,
+          phase: parsed.publish ? "completed" : cycle.phase,
+          updatedAt: new Date(),
+        })
+        .where(eq(cycles.id, cycle.id));
+    }
+  });
+
+  return NextResponse.json({ ok: true });
+}

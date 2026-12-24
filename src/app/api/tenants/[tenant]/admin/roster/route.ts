@@ -1,0 +1,194 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { cycleRoles, user as userTable } from "@/db/schema";
+import {
+  getActiveCycleForTenant,
+  getCurrentUser,
+  getTenantBySlug,
+  getTenantUserRoles,
+} from "@/lib/session";
+import { newId, newToken } from "@/lib/id";
+import { sendEmail } from "@/lib/comms";
+
+export const runtime = "nodejs";
+
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ tenant: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  if (!cycle) return NextResponse.json({ roster: [] });
+
+  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const roster = await db
+    .select()
+    .from(cycleRoles)
+    .where(
+      and(eq(cycleRoles.tenantId, tenant.id), eq(cycleRoles.cycleId, cycle.id))
+    );
+
+  return NextResponse.json({ roster, cycleId: cycle.id });
+}
+
+const inviteSchema = z.object({
+  email: z.string().email(),
+  displayName: z.string().min(1).max(120).optional(),
+  titleOrAffiliation: z.string().max(160).optional(),
+  role: z.enum(["screener", "judge", "admin"]),
+  isStandIn: z.boolean().optional().default(false),
+});
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ tenant: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  if (!cycle) return NextResponse.json({ error: "No active cycle." }, { status: 400 });
+
+  const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
+  if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  let parsed: z.infer<typeof inviteSchema>;
+  try {
+    parsed = inviteSchema.parse(await req.json());
+  } catch {
+    return NextResponse.json({ error: "Invalid invite fields." }, { status: 400 });
+  }
+
+  const email = parsed.email.toLowerCase().trim();
+  const [existingUser] = await db
+    .select({ id: userTable.id, name: userTable.name })
+    .from(userTable)
+    .where(eq(userTable.email, email))
+    .limit(1);
+
+  const inviteToken = newToken(20);
+  const [created] = await db
+    .insert(cycleRoles)
+    .values({
+      id: newId("cr"),
+      tenantId: tenant.id,
+      cycleId: cycle.id,
+      userId: existingUser?.id ?? null,
+      invitedEmail: email,
+      displayName: parsed.displayName?.trim() || existingUser?.name || email,
+      titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
+      role: parsed.role,
+      isActive: true,
+      isStandIn: parsed.isStandIn,
+      inviteToken,
+      acceptedAt: existingUser ? new Date() : null,
+    })
+    .onConflictDoUpdate({
+      target: [cycleRoles.cycleId, cycleRoles.invitedEmail, cycleRoles.role],
+      set: {
+        isActive: true,
+        isStandIn: parsed.isStandIn,
+        displayName: parsed.displayName?.trim() || existingUser?.name || email,
+        titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
+        inviteToken,
+      },
+    })
+    .returning();
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const inviteUrl = `${baseUrl}/invite/${inviteToken}`;
+  const roleLabel =
+    parsed.role === "screener"
+      ? "Screening Panelist"
+      : parsed.role === "judge"
+      ? "Live Final Judge"
+      : "Organizer / Admin";
+
+  await sendEmail({
+    tenantId: tenant.id,
+    to: email,
+    subject: `You're invited as a ${roleLabel} — ${cycle.year} ${tenant.shortName}`,
+    text: `Hello ${created.displayName},\n\nYou have been invited as a ${roleLabel} for the ${cycle.year} ${tenant.name}.\n\nAccept your invite here:\n${inviteUrl}\n`,
+    html: `<p>Hello ${created.displayName},</p><p>You have been invited as a <strong>${roleLabel}</strong> for the ${cycle.year} ${tenant.name}.</p><p><a href="${inviteUrl}">Accept Invite →</a></p>`,
+  });
+
+  return NextResponse.json({ member: created, inviteUrl }, { status: 201 });
+}
+
+const patchRosterSchema = z.object({
+  id: z.string().min(1),
+  isActive: z.boolean().optional(),
+  isStandIn: z.boolean().optional(),
+});
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ tenant: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const roles = await getTenantUserRoles(user, tenant.id);
+  if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  let parsed: z.infer<typeof patchRosterSchema>;
+  try {
+    parsed = patchRosterSchema.parse(await req.json());
+  } catch {
+    return NextResponse.json({ error: "Invalid update." }, { status: 400 });
+  }
+
+  const updates: Partial<typeof cycleRoles.$inferInsert> = {};
+  if (parsed.isActive !== undefined) updates.isActive = parsed.isActive;
+  if (parsed.isStandIn !== undefined) updates.isStandIn = parsed.isStandIn;
+
+  const [updated] = await db
+    .update(cycleRoles)
+    .set(updates)
+    .where(and(eq(cycleRoles.id, parsed.id), eq(cycleRoles.tenantId, tenant.id)))
+    .returning();
+
+  return NextResponse.json({ member: updated });
+}
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ tenant: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const roles = await getTenantUserRoles(user, tenant.id);
+  if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+  const id = req.nextUrl.searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
+
+  await db
+    .delete(cycleRoles)
+    .where(and(eq(cycleRoles.id, id), eq(cycleRoles.tenantId, tenant.id)));
+
+  return NextResponse.json({ ok: true });
+}
