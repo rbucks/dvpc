@@ -455,13 +455,15 @@ export function AdminConsoleClient({
     const d = await r.json();
     setBusy(false);
     if (!r.ok) {
+      // The screen may be out of date, for example if the team has just withdrawn.
+      await loadData("screening");
       setError(d.error || "Status update failed.");
       return;
     }
     setNotice(
       `Updated status to ${status}${
         alternateOrder ? ` (#${alternateOrder})` : ""
-      }${notify ? " (email sent)" : ""}.`
+      }${d.emailed ? " (email sent)" : ""}.`
     );
     loadData("screening");
   }
@@ -504,10 +506,15 @@ export function AdminConsoleClient({
     setBusy(false);
     setConfirmAction(null);
     if (!r.ok) {
+      await loadData("screening");
       setError(d.error || "Could not promote alternate.");
       return;
     }
-    setNotice(`Promoted "${app.businessName}" to Finalist (notification email sent).`);
+    setNotice(
+      `Promoted "${app.businessName}" to Finalist${
+        d.emailed ? " (notification email sent)" : ""
+      }.`
+    );
     loadData("screening");
   }
 

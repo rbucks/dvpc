@@ -9,6 +9,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { lockApplications } from "@/lib/application-lock";
 
 export const runtime = "nodejs";
 
@@ -45,6 +46,8 @@ export async function POST(
   }
 
   await db.transaction(async (tx) => {
+    await lockApplications(tx, cycle.id);
+
     // Clear existing awards for this cycle first
     await tx
       .update(applications)

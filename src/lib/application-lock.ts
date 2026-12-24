@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, type SQL } from "drizzle-orm";
 import { applications, cycles } from "@/db/schema";
 import type { Tx } from "@/lib/tenant-admins";
 
@@ -20,4 +20,17 @@ export async function lockApplication(tx: Tx, tenantId: string, id: string) {
     .where(eq(cycles.id, app.cycleId))
     .for("share");
   return cycle ? { app, cycle } : null;
+}
+
+/**
+ * Locks several entries of one cycle, always in id order so two callers cannot deadlock.
+ * Uses the same row locks as lockApplication. If a cycle is locked too, lock it after.
+ */
+export async function lockApplications(tx: Tx, cycleId: string, which?: SQL) {
+  return tx
+    .select()
+    .from(applications)
+    .where(and(eq(applications.cycleId, cycleId), which))
+    .orderBy(asc(applications.id))
+    .for("update");
 }

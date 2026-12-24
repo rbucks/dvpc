@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, user as userTable } from "@/db/schema";
 import {
@@ -9,6 +9,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { lockApplications } from "@/lib/application-lock";
 import { sendEmail } from "@/lib/comms";
 
 export const runtime = "nodejs";
@@ -32,6 +33,40 @@ const actionSchema = z.discriminatedUnion("action", [
     order: z.array(z.string().min(1)),
   }),
 ]);
+
+type Application = typeof applications.$inferSelect;
+
+/** Lower alternate numbers first, then the entry updated longest ago. */
+function byAlternateOrder(a: Application, b: Application) {
+  return (
+    (a.alternateOrder ?? Infinity) - (b.alternateOrder ?? Infinity) ||
+    a.updatedAt.getTime() - b.updatedAt.getTime()
+  );
+}
+
+function withdrawnResponse(app: Application) {
+  return NextResponse.json(
+    {
+      error: `"${app.businessName}" has withdrawn, so its status can't be changed. Nothing was saved and no email was sent.`,
+      code: "APPLICATION_WITHDRAWN",
+    },
+    { status: 409 }
+  );
+}
+
+/**
+ * The lead to email about a saved status, or undefined if the entry no longer has that
+ * status. A team can withdraw between the save and the email.
+ */
+async function leadToNotify(app: Application) {
+  const [lead] = await db
+    .select({ email: userTable.email, name: userTable.name })
+    .from(applications)
+    .innerJoin(userTable, eq(userTable.id, applications.leadUserId))
+    .where(and(eq(applications.id, app.id), eq(applications.status, app.status)))
+    .limit(1);
+  return lead;
+}
 
 export async function POST(
   req: NextRequest,
@@ -61,44 +96,51 @@ export async function POST(
   const dashboardUrl = `${baseUrl}/${tenant.slug}/dashboard`;
 
   if (parsed.action === "set_status") {
-    const [updated] = await db
-      .update(applications)
-      .set({
-        status: parsed.status,
-        ...(parsed.alternateOrder !== undefined
-          ? { alternateOrder: parsed.alternateOrder }
-          : {}),
-        ...(parsed.pitchOrder !== undefined
-          ? { pitchOrder: parsed.pitchOrder }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(applications.id, parsed.applicationId),
-          eq(applications.tenantId, tenant.id),
-          eq(applications.cycleId, cycle.id)
-        )
-      )
-      .returning();
-
-    if (!updated) {
-      return NextResponse.json({ error: "Application not found" }, { status: 404 });
-    }
+    const { applicationId, status, alternateOrder, pitchOrder } = parsed;
+    const result = await db.transaction(async (tx) => {
+      const [app] = await lockApplications(
+        tx,
+        cycle.id,
+        eq(applications.id, applicationId)
+      );
+      if (!app) {
+        return NextResponse.json({ error: "Application not found" }, { status: 404 });
+      }
+      // Refuse every other status too: "not selected" would hide the withdrawal, and
+      // the next click could then make the team a finalist.
+      if (app.status === "withdrawn" && status !== "withdrawn") {
+        return withdrawnResponse(app);
+      }
+      const [updated] = await tx
+        .update(applications)
+        .set({
+          status,
+          ...(alternateOrder !== undefined ? { alternateOrder } : {}),
+          ...(pitchOrder !== undefined ? { pitchOrder } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(applications.id, app.id))
+        .returning();
+      const changed =
+        updated.status !== app.status ||
+        (status === "alternate" && updated.alternateOrder !== app.alternateOrder);
+      return { updated, changed };
+    });
+    if (result instanceof NextResponse) return result;
+    const { updated, changed } = result;
+    let emailed = false;
 
     if (
       parsed.notify &&
+      changed &&
       (parsed.status === "finalist" ||
         parsed.status === "alternate" ||
         parsed.status === "not_selected")
     ) {
-      const [lead] = await db
-        .select({ email: userTable.email, name: userTable.name })
-        .from(userTable)
-        .where(eq(userTable.id, updated.leadUserId))
-        .limit(1);
+      const lead = await leadToNotify(updated);
 
       if (lead) {
+        emailed = true;
         if (parsed.status === "finalist") {
           await sendEmail({
             tenantId: tenant.id,
@@ -130,65 +172,69 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ ok: true, application: updated });
+    return NextResponse.json({ ok: true, application: updated, emailed });
   }
 
   if (parsed.action === "promote_alternate") {
-    if (parsed.withdrawnApplicationId) {
-      await db
-        .update(applications)
-        .set({
-          status: "withdrawn",
-          finalistConfirmed: false,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(applications.id, parsed.withdrawnApplicationId),
-            eq(applications.cycleId, cycle.id)
-          )
-        );
-    }
-
-    let altId = parsed.alternateApplicationId;
-    if (!altId) {
-      const [nextAlt] = await db
-        .select({ id: applications.id })
-        .from(applications)
-        .where(
-          and(
-            eq(applications.cycleId, cycle.id),
-            eq(applications.status, "alternate")
-          )
-        )
-        .orderBy(asc(applications.alternateOrder), asc(applications.updatedAt))
-        .limit(1);
-      altId = nextAlt?.id;
-    }
-
-    if (!altId) {
-      return NextResponse.json(
-        { error: "No alternates available to promote." },
-        { status: 400 }
+    const { withdrawnApplicationId, alternateApplicationId } = parsed;
+    const result = await db.transaction(async (tx) => {
+      const ids = [withdrawnApplicationId, alternateApplicationId].filter(
+        (id) => id !== undefined
       );
-    }
+      const entries = await lockApplications(
+        tx,
+        cycle.id,
+        or(
+          inArray(applications.id, ids),
+          alternateApplicationId ? undefined : eq(applications.status, "alternate")
+        )
+      );
 
-    const [promoted] = await db
-      .update(applications)
-      .set({ status: "finalist", updatedAt: new Date() })
-      .where(
-        and(eq(applications.id, altId), eq(applications.cycleId, cycle.id))
-      )
-      .returning();
+      const alternate = alternateApplicationId
+        ? entries.find((e) => e.id === alternateApplicationId)
+        : entries
+            .filter((e) => e.status === "alternate" && e.id !== withdrawnApplicationId)
+            .sort(byAlternateOrder)[0];
+      if (!alternate) {
+        return alternateApplicationId
+          ? NextResponse.json({ error: "Application not found" }, { status: 404 })
+          : NextResponse.json(
+              { error: "No alternates available to promote." },
+              { status: 400 }
+            );
+      }
+      if (alternate.status === "withdrawn" || alternate.id === withdrawnApplicationId) {
+        return withdrawnResponse(alternate);
+      }
 
-    if (promoted) {
-      const [lead] = await db
-        .select({ email: userTable.email, name: userTable.name })
-        .from(userTable)
-        .where(eq(userTable.id, promoted.leadUserId))
-        .limit(1);
+      const now = new Date();
+      if (withdrawnApplicationId) {
+        await tx
+          .update(applications)
+          .set({ status: "withdrawn", finalistConfirmed: false, updatedAt: now })
+          .where(
+            and(
+              eq(applications.id, withdrawnApplicationId),
+              eq(applications.cycleId, cycle.id)
+            )
+          );
+      }
+      const [promoted] = await tx
+        .update(applications)
+        .set({ status: "finalist", updatedAt: now })
+        .where(eq(applications.id, alternate.id))
+        .returning();
+      return { promoted, changed: alternate.status !== "finalist" };
+    });
+    if (result instanceof NextResponse) return result;
+    const { promoted, changed } = result;
+    let emailed = false;
+
+    if (changed) {
+      const lead = await leadToNotify(promoted);
 
       if (lead) {
+        emailed = true;
         await sendEmail({
           tenantId: tenant.id,
           to: lead.email,
@@ -199,11 +245,12 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({ ok: true, promoted });
+    return NextResponse.json({ ok: true, promoted, emailed });
   }
 
   // set_pitch_order
   await db.transaction(async (tx) => {
+    await lockApplications(tx, cycle.id, inArray(applications.id, parsed.order));
     for (let i = 0; i < parsed.order.length; i++) {
       await tx
         .update(applications)
