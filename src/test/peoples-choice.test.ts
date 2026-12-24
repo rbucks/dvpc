@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import { GET as deliberation } from "@/app/api/tenants/[tenant]/admin/deliberation/route";
 import { POST as results } from "@/app/api/tenants/[tenant]/admin/results/route";
-import { selectedPeoplesChoice } from "@/lib/domain/peoples-choice";
+import { pickWinner, selectedWinners } from "@/lib/domain/award-picks";
 import { call, db, eq, makeApp, makeCycle, makeRole, makeTenant, s, verifiedUser } from "./helpers";
 
 let n = 0;
@@ -30,10 +30,18 @@ async function votes(applicationId: string, count: number) {
     });
   }
 }
-const load = async () =>
-  (await call(deliberation, admin, { tenant: slug })).json.peoplesChoice;
+const load = async () => (await call(deliberation, admin, { tenant: slug })).json;
+/** What the dropdown shows, given an unsaved pick or null. */
+const selectedPeoplesChoice = (data: Awaited<ReturnType<typeof load>>, pick: string | null) =>
+  selectedWinners(data, pick === null ? null : pickWinner(null, cycle.id, "peoplesChoice", pick))
+    .peoplesChoice;
 const save = (peoplesChoiceId: string | null, publish: boolean) =>
-  call(results, admin, { tenant: slug }, { body: { peoplesChoiceId, publish } });
+  call(results, admin, { tenant: slug }, {
+    body: {
+      cycleId: cycle.id, firstPlaceId: null, secondPlaceId: null, thirdPlaceId: null,
+      peoplesChoiceId, publish,
+    },
+  });
 const winners = async () =>
   (await db.select().from(s.applications).where(eq(s.applications.cycleId, cycle.id)))
     .filter((a) => a.isPeoplesChoiceWinner).map((a) => a.businessName);

@@ -6,21 +6,6 @@ export interface PeoplesChoiceResults {
   savedWinnerId: string | null;
 }
 
-/**
- * The team shown in the People's Choice dropdown, or "" for none. The vote count never
- * fills it in: it is the organizer's unsaved pick if there is one, else the saved winner.
- *
- * `pick` is null until the organizer uses the dropdown, and "" if they chose nobody. A
- * pick that is no longer a finalist becomes none, not the previously saved team.
- */
-export function selectedPeoplesChoice(
-  results: PeoplesChoiceResults,
-  pick: string | null
-): string {
-  const wanted = pick ?? results.savedWinnerId ?? "";
-  return results.rows.some((r) => r.applicationId === wanted) ? wanted : "";
-}
-
 const votes = (n: number) => `${n} ${n === 1 ? "vote" : "votes"}`;
 
 /**

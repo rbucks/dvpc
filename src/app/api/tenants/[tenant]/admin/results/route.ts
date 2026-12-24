@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { applications, cycles } from "@/db/schema";
 import {
   getActiveCycleForTenant,
@@ -14,11 +14,15 @@ import { readJson } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 
+/** Send all four winners each time, with null for none: they replace what was saved. */
+const winner = z.string().min(1).nullable();
 const resultsSchema = z.object({
-  firstPlaceId: z.string().optional().nullable(),
-  secondPlaceId: z.string().optional().nullable(),
-  thirdPlaceId: z.string().optional().nullable(),
-  peoplesChoiceId: z.string().optional().nullable(),
+  /** The cycle the winners were chosen in. */
+  cycleId: z.string().min(1),
+  firstPlaceId: winner,
+  secondPlaceId: winner,
+  thirdPlaceId: winner,
+  peoplesChoiceId: winner,
   publish: z.boolean().optional(),
 });
 
@@ -46,13 +50,49 @@ export async function POST(
   } catch {
     return NextResponse.json({ error: "Invalid results payload." }, { status: 400 });
   }
+  if (parsed.cycleId !== cycle.id) {
+    return NextResponse.json(
+      {
+        error:
+          "The active cycle has changed, so nothing was saved. Refresh the page and choose the winners again.",
+        code: "CYCLE_CHANGED",
+      },
+      { status: 409 }
+    );
+  }
+
+  const places = [parsed.firstPlaceId, parsed.secondPlaceId, parsed.thirdPlaceId];
+  const placed = places.filter((id) => typeof id === "string");
+  if (new Set(placed).size !== placed.length) {
+    return NextResponse.json(
+      { error: "A team can win only one place. Nothing was saved." },
+      { status: 400 }
+    );
+  }
 
   const refused = await whileAllowed(
     caller,
     { tenantId: tenant.id, cycleId: cycle.id },
     (current) => current.isAdmin,
     async (tx) => {
-      await lockApplications(tx, cycle.id);
+      const entries = await lockApplications(tx, cycle.id);
+
+      // The organizer chose from a list that may be out of date. Do not leave a winner out
+      // or give an award to a team that has withdrawn.
+      const winners = parsed.peoplesChoiceId ? [...placed, parsed.peoplesChoiceId] : placed;
+      const finalists = new Set(
+        entries.filter((e) => e.status === "finalist").map((e) => e.id)
+      );
+      if (winners.some((id) => !finalists.has(id))) {
+        return NextResponse.json(
+          {
+            error:
+              "One of the winners is no longer a finalist. Nothing was saved. Refresh the page and check the winners.",
+            code: "WINNER_NOT_FINALIST",
+          },
+          { status: 409 }
+        );
+      }
 
       // Clear existing awards for this cycle first
       await tx
@@ -60,49 +100,17 @@ export async function POST(
         .set({ awardRank: null, isPeoplesChoiceWinner: false })
         .where(eq(applications.cycleId, cycle.id));
 
-      if (parsed.firstPlaceId) {
-        await tx
-          .update(applications)
-          .set({ awardRank: "1st" })
-          .where(
-            and(
-              eq(applications.id, parsed.firstPlaceId),
-              eq(applications.cycleId, cycle.id)
-            )
-          );
-      }
-      if (parsed.secondPlaceId) {
-        await tx
-          .update(applications)
-          .set({ awardRank: "2nd" })
-          .where(
-            and(
-              eq(applications.id, parsed.secondPlaceId),
-              eq(applications.cycleId, cycle.id)
-            )
-          );
-      }
-      if (parsed.thirdPlaceId) {
-        await tx
-          .update(applications)
-          .set({ awardRank: "3rd" })
-          .where(
-            and(
-              eq(applications.id, parsed.thirdPlaceId),
-              eq(applications.cycleId, cycle.id)
-            )
-          );
+      const ranks = ["1st", "2nd", "3rd"] as const;
+      for (const [i, awardRank] of ranks.entries()) {
+        const id = places[i];
+        if (!id) continue;
+        await tx.update(applications).set({ awardRank }).where(eq(applications.id, id));
       }
       if (parsed.peoplesChoiceId) {
         await tx
           .update(applications)
           .set({ isPeoplesChoiceWinner: true })
-          .where(
-            and(
-              eq(applications.id, parsed.peoplesChoiceId),
-              eq(applications.cycleId, cycle.id)
-            )
-          );
+          .where(eq(applications.id, parsed.peoplesChoiceId));
       }
 
       if (parsed.publish !== undefined) {
@@ -110,7 +118,7 @@ export async function POST(
           .update(cycles)
           .set({
             resultsPublished: parsed.publish,
-            phase: parsed.publish ? "completed" : cycle.phase,
+            ...(parsed.publish ? { phase: "completed" as const } : {}),
             updatedAt: new Date(),
           })
           .where(eq(cycles.id, cycle.id));
@@ -118,6 +126,5 @@ export async function POST(
       return null;
     }
   );
-
   return refused ?? NextResponse.json({ ok: true });
 }

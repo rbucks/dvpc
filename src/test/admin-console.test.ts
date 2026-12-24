@@ -1,0 +1,218 @@
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as cyclesRoute from "@/app/api/tenants/[tenant]/admin/cycles/route";
+import { GET as deliberation } from "@/app/api/tenants/[tenant]/admin/deliberation/route";
+import { POST as finalists } from "@/app/api/tenants/[tenant]/admin/finalists/route";
+import { POST as results } from "@/app/api/tenants/[tenant]/admin/results/route";
+import { GET as roster } from "@/app/api/tenants/[tenant]/admin/roster/route";
+import { GET as leaderboard } from "@/app/api/tenants/[tenant]/admin/screening/leaderboard/route";
+import { AdminConsoleClient } from "@/components/AdminConsoleClient";
+import { call, db, eq, makeApp, makeCycle, makeRole, makeTenant, s, verifiedUser } from "./helpers";
+
+/*
+ * Runs the real console component against the real routes, without a browser. These are
+ * just enough of React's hooks for one component; child components are not rendered.
+ */
+const hooks = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  at: 0,
+  effects: [] as (() => void)[],
+}));
+vi.mock("react", async (original) => {
+  const same = (a: unknown[] | undefined, b: unknown[]) => a?.every((x, i) => Object.is(x, b[i]));
+  const memo = (value: unknown, deps: unknown[]) => {
+    const i = hooks.at++;
+    const old = hooks.slots[i] as { value: unknown; deps: unknown[] } | undefined;
+    if (old && same(old.deps, deps)) return { value: old.value, fresh: false };
+    hooks.slots[i] = { value, deps };
+    return { value, fresh: true };
+  };
+  return {
+    ...(await original<typeof import("react")>()),
+    useState: (initial: unknown) => {
+      const i = hooks.at++;
+      if (!(i in hooks.slots)) hooks.slots[i] = initial;
+      return [hooks.slots[i], (next: unknown) => {
+        hooks.slots[i] = typeof next === "function" ? next(hooks.slots[i]) : next;
+      }];
+    },
+    useCallback: (fn: unknown, deps: unknown[]) => memo(fn, deps).value,
+    useEffect: (fn: () => void, deps: unknown[]) => {
+      if (memo(null, deps).fresh) hooks.effects.push(fn);
+    },
+  };
+});
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
+
+type User = Awaited<ReturnType<typeof verifiedUser>>;
+type El = ReactElement<Record<string, unknown>>;
+let n = 0;
+let slug: string;
+let admin: User;
+let other: User;
+let lead: User;
+let cycle: Awaited<ReturnType<typeof makeCycle>>;
+let next: typeof cycle;
+let props: Parameters<typeof AdminConsoleClient>[0];
+let team: Record<string, string>;
+let pending: Promise<unknown>[];
+
+const routes: [string, string, unknown][] = [
+  ["GET", "deliberation", deliberation], ["GET", "roster", roster],
+  ["GET", "screening/leaderboard", leaderboard], ["POST", "finalists", finalists],
+  ["POST", "results", results], ["PATCH", "cycles", cyclesRoute.PATCH],
+];
+
+beforeEach(async () => {
+  Object.assign(hooks, { slots: [], at: 0, effects: [] });
+  pending = [];
+  slug = `console${++n}`;
+  const tenant = await makeTenant(slug);
+  cycle = await makeCycle(tenant.id, { phase: "final" });
+  next = await makeCycle(tenant.id, { isActive: false, year: 2028 });
+  [admin, other] = [await verifiedUser(`one${n}@school.edu`), await verifiedUser(`two${n}@school.edu`)];
+  for (const c of [cycle, next]) {
+    for (const u of [admin, other]) await makeRole(c, u.email, "admin", { userId: u.id });
+  }
+  lead = await verifiedUser(`lead${n}@student.edu`);
+  team = {};
+  for (const name of ["Alpha", "Beta", "Gamma", "Delta"]) {
+    team[name] = (await makeApp(cycle, lead.id, { status: "finalist", businessName: name })).id;
+  }
+  props = JSON.parse(JSON.stringify({ tenant, canEditDomain: false, activeCycle: cycle, allCycles: [next, cycle] }));
+  vi.stubGlobal("fetch", (url: string, init: { method?: string; body?: string } = {}) => {
+    const method = init.method ?? "GET";
+    const route = routes.find(([m, p]) => m === method && url === `/api/tenants/${slug}/admin/${p}`);
+    if (!route) throw new Error(`no route for ${method} ${url}`);
+    return call(route[2] as never, admin, { tenant: slug }, {
+      method, body: init.body && JSON.parse(init.body),
+    }).then((r) => ({ ok: r.status < 400, json: async () => r.json }));
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function render(): El {
+  hooks.at = 0;
+  return AdminConsoleClient(props) as El;
+}
+/** Renders and runs effects until nothing is left to do. */
+async function settle() {
+  render();
+  while (hooks.effects.length || pending.length) {
+    hooks.effects.splice(0).forEach((run) => run());
+    await Promise.all(pending.splice(0));
+    await new Promise((r) => setTimeout(r, 120));
+    render();
+  }
+}
+function* elements(node: unknown): Generator<El> {
+  if (Array.isArray(node)) for (const x of node) yield* elements(x);
+  else if (node && typeof node === "object" && "props" in node) {
+    yield node as El;
+    yield* elements((node as El).props.children);
+  }
+}
+const text = (node: unknown): string =>
+  Array.isArray(node) ? node.map(text).join("")
+  : typeof node === "string" || typeof node === "number" ? String(node)
+  : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+const buttons = (within: unknown = render()) => [...elements(within)].filter((e) => e.type === "button");
+const dialog = () => [...elements(render())].find((e) => e.props.role === "dialog");
+async function click(label: string, within?: unknown) {
+  const button = buttons(within).find((b) => text(b).includes(label));
+  if (!button) throw new Error(`no button "${label}" in: ${buttons(within).map(text).join(" | ")}`);
+  expect(button.props.disabled, label).toBeFalsy();
+  pending.push(Promise.resolve((button.props.onClick as () => unknown)()));
+  await settle();
+}
+const selects = () => [...elements(render())].filter((e) => e.type === "select").slice(-4);
+const shown = () => selects().map((e) => e.props.value);
+const choose = (i: number, name: string) =>
+  (selects()[i].props.onChange as (e: unknown) => void)({ target: { value: team[name] ?? "" } });
+const [FIRST, SECOND, THIRD, CHOICE] = [0, 1, 2, 3];
+
+const award = (winners: Record<string, string>, cycleId = cycle.id) =>
+  call(results, other, { tenant: slug }, {
+    body: {
+      cycleId, firstPlaceId: null, secondPlaceId: null, thirdPlaceId: null, peoplesChoiceId: null,
+      publish: false, ...winners,
+    },
+  });
+const stored = async (id = cycle.id) => {
+  const rows = await db.select().from(s.applications).where(eq(s.applications.cycleId, id));
+  const name = (test: (r: (typeof rows)[number]) => boolean) => rows.find(test)?.businessName ?? null;
+  return [
+    name((r) => r.awardRank === "1st"), name((r) => r.awardRank === "2nd"),
+    name((r) => r.awardRank === "3rd"), name((r) => r.isPeoplesChoiceWinner),
+  ];
+};
+
+it("publishes the organizer's unsaved picks, after listing all four winners", async () => {
+  await settle();
+  await click("Deliberation & Results");
+  choose(SECOND, "Beta");
+  choose(CHOICE, "Alpha");
+  // Another organizer saves other winners meanwhile. The old screen took all three places.
+  await award({ firstPlaceId: team.Gamma, secondPlaceId: team.Alpha, thirdPlaceId: team.Delta });
+  await click("Publish Results");
+  expect(shown()).toEqual([team.Gamma, team.Beta, team.Delta, team.Alpha]);
+  const message = text(dialog());
+  expect(message).toContain("1st Place: Gamma");
+  expect(message).toContain("2nd Place: BetaThis replaces the saved choice, Alpha.");
+  expect(message).toContain("3rd Place: Delta");
+  expect(message).toContain("People's Choice: Alpha");
+  await click("Yes, Publish");
+  expect(await stored()).toEqual(["Gamma", "Beta", "Delta", "Alpha"]);
+});
+
+it("says so when a chosen team has left, and publishes nobody in its place", async () => {
+  await award({ firstPlaceId: team.Alpha });
+  await settle();
+  await click("Deliberation & Results");
+  choose(FIRST, "Beta");
+  await db.update(s.applications).set({ status: "withdrawn" }).where(eq(s.applications.id, team.Beta));
+  await click("Publish Results");
+  expect(text(dialog())).toContain("1st Place: No winnerThe team you chose is no longer a finalist.");
+  await click("Yes, Publish");
+  expect(await stored()).toEqual([null, null, null, null]);
+});
+
+it("does not let a team win two places", async () => {
+  await settle();
+  await click("Deliberation & Results");
+  choose(FIRST, "Beta");
+  choose(THIRD, "Beta");
+  await click("Publish Results");
+  expect(text(dialog())).toContain("Beta is chosen for more than one place");
+  expect(buttons(dialog()).find((b) => text(b).includes("Yes, Publish"))!.props.disabled).toBe(true);
+});
+
+it("does not carry picks into another cycle", async () => {
+  const theirs = await makeApp(next, lead.id, { status: "finalist", businessName: "Omega", awardRank: "1st" });
+  await settle();
+  await click("Deliberation & Results");
+  choose(FIRST, "Alpha");
+  choose(SECOND, "Beta");
+  choose(CHOICE, "Gamma");
+  await click("Overview & Cycle");
+  await click("Activate Cycle");
+  await click("Deliberation & Results");
+  expect(shown()).toEqual([theirs.id, "", "", ""]);
+  await click("Publish Results");
+  await click("Yes, Publish");
+  expect(await stored(next.id)).toEqual(["Omega", null, null, null]);
+  expect(await stored()).toEqual([null, null, null, null]);
+});
+
+it("stops when another organizer has switched the cycle", async () => {
+  await makeApp(next, lead.id, { status: "finalist", businessName: "Omega" });
+  await settle();
+  await click("Deliberation & Results");
+  choose(FIRST, "Alpha");
+  await call(cyclesRoute.PATCH, other, { tenant: slug }, {
+    method: "PATCH", body: { cycleId: next.id, isActive: true },
+  });
+  await click("Publish Results");
+  expect(dialog()).toBeUndefined();
+  expect(text(render())).toContain("The active cycle has changed. Nothing was published.");
+});

@@ -25,9 +25,17 @@ import {
 } from "@/lib/domain/admin";
 import {
   peoplesChoiceStatus,
-  selectedPeoplesChoice,
   type PeoplesChoiceResults,
 } from "@/lib/domain/peoples-choice";
+import {
+  AWARD_LABELS,
+  AWARDS,
+  pickWinner,
+  reviewWinners,
+  selectedWinners,
+  teamInTwoPlaces,
+  type AwardPicks,
+} from "@/lib/domain/award-picks";
 import {
   AdminCycleEditor,
   type AdminCycleData,
@@ -100,6 +108,7 @@ interface LeaderboardRow {
 }
 
 interface DeliberationData {
+  cycle: { id: string };
   judges: { userId: string; name: string }[];
   leaderboard: {
     applicationId: string;
@@ -131,6 +140,12 @@ interface LogRow {
   status: string;
   createdAt: string;
 }
+
+const DIALOG = {
+  remove_panelist: { title: "Remove Panelist?", confirm: "Yes, Remove" },
+  promote_alternate: { title: "Promote Alternate to Finalist?", confirm: "Yes, Promote & Notify" },
+  publish_results: { title: "Publish Results?", confirm: "Yes, Publish" },
+};
 
 function localDatetimeToIso(raw: string): string | null {
   if (!raw.trim()) return null;
@@ -186,16 +201,13 @@ export function AdminConsoleClient({
   const [invStandIn, setInvStandIn] = useState(false);
 
   // Award selections
-  const [firstId, setFirstId] = useState("");
-  const [secondId, setSecondId] = useState("");
-  const [thirdId, setThirdId] = useState("");
-  // null until the organizer uses the dropdown (see selectedPeoplesChoice)
-  const [pcPick, setPcPick] = useState<string | null>(null);
-  const pcId = deliberation
-    ? selectedPeoplesChoice(deliberation.peoplesChoice, pcPick)
-    : "";
+  const [awardPicks, setAwardPicks] = useState<AwardPicks | null>(null);
+  const winners = deliberation && selectedWinners(deliberation, awardPicks);
   const pcStatus =
-    deliberation && peoplesChoiceStatus(deliberation.peoplesChoice, pcId);
+    deliberation &&
+    winners &&
+    peoplesChoiceStatus(deliberation.peoplesChoice, winners.peoplesChoice);
+  const doubleWinner = deliberation && winners && teamInTwoPlaces(deliberation, winners);
 
   // Settings form
   const [primaryColor, setPrimaryColor] = useState(tenant.theme.primary);
@@ -254,24 +266,11 @@ export function AdminConsoleClient({
       } else if (targetTab === "deliberation") {
         const r = await fetch(`/api/tenants/${tenant.slug}/admin/deliberation`);
         if (r.ok) {
-          const d = await r.json();
+          const d: DeliberationData = await r.json();
           setDeliberation(d);
-          if (d.leaderboard?.length > 0 && !firstId) {
-            const w1 = d.leaderboard.find(
-              (x: { awardRank: string | null }) => x.awardRank === "1st"
-            );
-            const w2 = d.leaderboard.find(
-              (x: { awardRank: string | null }) => x.awardRank === "2nd"
-            );
-            const w3 = d.leaderboard.find(
-              (x: { awardRank: string | null }) => x.awardRank === "3rd"
-            );
-            if (w1) setFirstId(w1.applicationId);
-            if (w2) setSecondId(w2.applicationId);
-            if (w3) setThirdId(w3.applicationId);
-          }
+          return d;
         }
-        return r.ok;
+        return null;
       } else if (targetTab === "settings") {
         const r = await fetch(`/api/tenants/${tenant.slug}/admin/messages`);
         if (r.ok) {
@@ -279,9 +278,9 @@ export function AdminConsoleClient({
           setLogs(d.logs || []);
         }
       }
-      return true;
+      return null;
     },
-    [tenant.slug, firstId, syncLeaderboardDerivedState]
+    [tenant.slug, syncLeaderboardDerivedState]
   );
 
   useEffect(() => {
@@ -523,16 +522,24 @@ export function AdminConsoleClient({
   async function reviewResults() {
     setBusy(true);
     setNotice(null);
-    const loaded = await loadData("deliberation").catch(() => false);
+    const loaded = await loadData("deliberation").catch(() => null);
     setBusy(false);
     if (!loaded) {
       setError("Could not load the current vote counts. Nothing was published.");
+      return;
+    }
+    if (loaded.cycle?.id !== cycle.id) {
+      setError(
+        "The active cycle has changed. Nothing was published. Reload the page and choose the winners again."
+      );
       return;
     }
     setConfirmAction({ kind: "publish_results" });
   }
 
   async function publishResults(publish: boolean) {
+    if (!deliberation || !winners) return;
+    const cycleId = deliberation.cycle.id;
     setBusy(true);
     setNotice(null);
     setError(null);
@@ -540,10 +547,11 @@ export function AdminConsoleClient({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        firstPlaceId: firstId || null,
-        secondPlaceId: secondId || null,
-        thirdPlaceId: thirdId || null,
-        peoplesChoiceId: pcId || null,
+        cycleId,
+        firstPlaceId: winners.first || null,
+        secondPlaceId: winners.second || null,
+        thirdPlaceId: winners.third || null,
+        peoplesChoiceId: winners.peoplesChoice || null,
         publish,
       }),
     });
@@ -554,20 +562,28 @@ export function AdminConsoleClient({
       setError(d.error || "Could not save results.");
       return;
     }
-    // What was just saved is the saved winner now, no longer an unsaved pick.
-    setPcPick(null);
+    // What was just saved are the saved winners now, no longer unsaved picks.
+    setAwardPicks(null);
+    const ranks = { [winners.first]: "1st", [winners.second]: "2nd", [winners.third]: "3rd" };
     setDeliberation(
       (prev) =>
         prev && {
           ...prev,
-          peoplesChoice: { ...prev.peoplesChoice, savedWinnerId: pcId || null },
+          leaderboard: prev.leaderboard.map((row) => ({
+            ...row,
+            awardRank: ranks[row.applicationId] ?? null,
+          })),
+          peoplesChoice: {
+            ...prev.peoplesChoice,
+            savedWinnerId: winners.peoplesChoice || null,
+          },
         }
     );
-    setCycle((c) => ({
-      ...c,
-      resultsPublished: publish,
-      phase: publish ? "completed" : c.phase,
-    }));
+    setCycle((c) =>
+      c.id === cycleId
+        ? { ...c, resultsPublished: publish, phase: publish ? "completed" : c.phase }
+        : c
+    );
     setNotice(
       publish
         ? "Results published live to the homepage!"
@@ -650,6 +666,18 @@ export function AdminConsoleClient({
         : `Created ${y} cycle draft.`
     );
     router.refresh();
+  }
+
+  function runConfirmed() {
+    if (!confirmAction) return;
+    switch (confirmAction.kind) {
+      case "remove_panelist":
+        return removePanelist(confirmAction.member);
+      case "publish_results":
+        return publishResults(true);
+      case "promote_alternate":
+        return executePromoteAlternate(confirmAction.app);
+    }
   }
 
   const filteredApps = apps.filter((a) => {
@@ -1523,42 +1551,25 @@ export function AdminConsoleClient({
                 <Trophy size={24} color="var(--green)" /> Assign Official Winners &amp; Publish
               </h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 16 }}>
-                <div>
-                  <label className="portal-label">1st Place</label>
-                  <select className="portal-select" value={firstId} onChange={(e) => setFirstId(e.target.value)}>
-                    <option value="">Select...</option>
-                    {deliberation.leaderboard.map((r) => (
-                      <option key={r.applicationId} value={r.applicationId}>{r.businessName}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="portal-label">2nd Place</label>
-                  <select className="portal-select" value={secondId} onChange={(e) => setSecondId(e.target.value)}>
-                    <option value="">Select...</option>
-                    {deliberation.leaderboard.map((r) => (
-                      <option key={r.applicationId} value={r.applicationId}>{r.businessName}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="portal-label">3rd Place</label>
-                  <select className="portal-select" value={thirdId} onChange={(e) => setThirdId(e.target.value)}>
-                    <option value="">Select...</option>
-                    {deliberation.leaderboard.map((r) => (
-                      <option key={r.applicationId} value={r.applicationId}>{r.businessName}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="portal-label">People&apos;s Choice</label>
-                  <select className="portal-select" value={pcId} onChange={(e) => setPcPick(e.target.value)}>
-                    <option value="">Select...</option>
-                    {deliberation.leaderboard.map((r) => (
-                      <option key={r.applicationId} value={r.applicationId}>{r.businessName}</option>
-                    ))}
-                  </select>
-                </div>
+                {AWARDS.map((award) => (
+                  <div key={award}>
+                    <label className="portal-label" htmlFor={`award-${award}`}>{AWARD_LABELS[award]}</label>
+                    <select
+                      id={`award-${award}`}
+                      className="portal-select"
+                      value={winners?.[award] ?? ""}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        setAwardPicks((p) => pickWinner(p, deliberation.cycle.id, award, id));
+                      }}
+                    >
+                      <option value="">Select...</option>
+                      {deliberation.leaderboard.map((r) => (
+                        <option key={r.applicationId} value={r.applicationId}>{r.businessName}</option>
+                      ))}
+                    </select>
+                  </div>
+                ))}
               </div>
               {pcStatus && (
                 <p role="status" style={{ margin: "0 0 16px", fontSize: 14, color: pcStatus.warn ? "#b45309" : "var(--ink-2)" }}>
@@ -1661,7 +1672,7 @@ export function AdminConsoleClient({
         />
       )}
 
-      {/* Confirmation dialog: remove panelist, promote alternate, publish results */}
+      {/* Confirmation dialog for the actions in confirmAction */}
       {confirmAction && (
         <div
           role="dialog"
@@ -1680,26 +1691,38 @@ export function AdminConsoleClient({
             <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#991b1b" }}>
               <AlertTriangle size={22} />
               <h2 className="font-display" style={{ fontSize: 28, margin: 0, color: "var(--navy)" }}>
-                {confirmAction.kind === "remove_panelist"
-                  ? "Remove Panelist?"
-                  : confirmAction.kind === "publish_results"
-                  ? "Publish Results?"
-                  : "Promote Alternate to Finalist?"}
+                {DIALOG[confirmAction.kind].title}
               </h2>
             </div>
             <div style={{ margin: 0, fontSize: 15, color: "var(--ink-2)" }}>
               {confirmAction.kind === "publish_results" ? (
                 <>
-                  The winners go live on the homepage.
+                  These winners go live on the homepage:
+                  <ul style={{ margin: "10px 0", paddingLeft: 20 }}>
+                    {deliberation &&
+                      reviewWinners(deliberation, awardPicks).map((line) => (
+                        <li key={line.award}>
+                          <strong>{line.label}:</strong> {line.team ?? "No winner"}
+                          {line.notice && (
+                            <div style={{ color: "#b45309" }}>{line.notice}</div>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                  {doubleWinner && (
+                    <p role="alert" style={{ margin: "0 0 10px", color: "#991b1b" }}>
+                      {doubleWinner} is chosen for more than one place. Cancel and change one.
+                    </p>
+                  )}
+                  Audience votes:
                   <ul style={{ margin: "10px 0", paddingLeft: 20 }}>
                     {deliberation?.peoplesChoice.rows.map((r) => (
-                      <li key={r.applicationId} style={{ fontWeight: r.applicationId === pcId ? 700 : 400 }}>
+                      <li key={r.applicationId}>
                         {r.businessName}: {r.votes} ({r.percentage}%)
-                        {r.applicationId === pcId && " ← selected"}
                       </li>
                     ))}
                   </ul>
-                  <strong>People&apos;s Choice:</strong> {pcStatus?.text}
+                  {pcStatus?.text}
                 </>
               ) : confirmAction.kind === "remove_panelist" ? (
                 <>
@@ -1728,27 +1751,17 @@ export function AdminConsoleClient({
               </button>
               <button
                 type="button"
-                disabled={busy}
-                onClick={() =>
-                  confirmAction.kind === "remove_panelist"
-                    ? removePanelist(confirmAction.member)
-                    : confirmAction.kind === "publish_results"
-                    ? publishResults(true)
-                    : executePromoteAlternate(confirmAction.app)
+                disabled={
+                  busy || (confirmAction.kind === "publish_results" && Boolean(doubleWinner))
                 }
+                onClick={runConfirmed}
                 className={
                   confirmAction.kind === "remove_panelist"
                     ? "cta-btn danger sm"
                     : "cta-btn sm"
                 }
               >
-                {busy
-                  ? "Working..."
-                  : confirmAction.kind === "remove_panelist"
-                  ? "Yes, Remove"
-                  : confirmAction.kind === "publish_results"
-                  ? "Yes, Publish"
-                  : "Yes, Promote & Notify"}
+                {busy ? "Working..." : DIALOG[confirmAction.kind].confirm}
               </button>
             </div>
           </div>

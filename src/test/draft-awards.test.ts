@@ -66,7 +66,10 @@ async function applicantViews(): Promise<Record<string, Award>> {
 
 const award = (publish: boolean) =>
   call(saveResults, admin, params, {
-    body: { firstPlaceId: app.id, peoplesChoiceId: app.id, publish },
+    body: {
+      cycleId: cycle.id, firstPlaceId: app.id, secondPlaceId: null, thirdPlaceId: null,
+      peoplesChoiceId: app.id, publish,
+    },
   });
 
 describe("finding 5: draft awards", () => {
