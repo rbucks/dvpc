@@ -20,8 +20,13 @@ interface FinalistItem {
     totalScore: number;
     notes: string | null;
     isDraft: boolean;
+    /** Changes saved after submitting. The score above still counts. */
+    draft: { scores: Record<string, number>; totalScore: number; notes: string | null } | null;
   } | null;
 }
+
+/** What to put in the form: the newest numbers the judge wrote. */
+const latest = (f: FinalistItem | undefined) => f?.myScore?.draft ?? f?.myScore ?? null;
 
 export function JudgeScoringClient({
   tenantSlug,
@@ -40,9 +45,9 @@ export function JudgeScoringClient({
     initialFinalists[0]?.id ?? null
   );
   const [scores, setScores] = useState<Record<string, number>>(
-    initialFinalists[0]?.myScore?.scores ?? {}
+    latest(initialFinalists[0])?.scores ?? {}
   );
-  const [notes, setNotes] = useState(initialFinalists[0]?.myScore?.notes ?? "");
+  const [notes, setNotes] = useState(latest(initialFinalists[0])?.notes ?? "");
   const [showSummary, setShowSummary] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -58,8 +63,8 @@ export function JudgeScoringClient({
 
   function selectFinalist(f: FinalistItem) {
     setSelectedId(f.id);
-    setScores(f.myScore?.scores ?? {});
-    setNotes(f.myScore?.notes ?? "");
+    setScores(latest(f)?.scores ?? {});
+    setNotes(latest(f)?.notes ?? "");
     setShowSummary(false);
     setMsg(null);
     setErr(null);
@@ -87,7 +92,13 @@ export function JudgeScoringClient({
     setFinalists((prev) =>
       prev.map((f) => (f.id === selected.id ? { ...f, myScore: data.score } : f))
     );
-    setMsg(submit ? "Live score submitted!" : "Draft saved.");
+    setMsg(
+      submit
+        ? "Live score submitted!"
+        : data.score.draft
+          ? `Draft saved. Your submitted score of ${data.score.totalScore}/${maxPts} still counts until you submit again.`
+          : "Draft saved. It does not count until you submit it."
+    );
     router.refresh();
   }
 
@@ -159,6 +170,7 @@ export function JudgeScoringClient({
             >
               <div style={{ fontSize: 11, fontWeight: 700, color: "var(--green)", fontFamily: "var(--narrow)", textTransform: "uppercase" }}>
                 #{f.pitchOrder} {done ? `· ${f.myScore!.totalScore}/${maxPts} ✓` : ""}
+                {f.myScore?.draft ? " · draft" : ""}
               </div>
               <div style={{ fontWeight: 800, color: "var(--navy)", fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 {f.businessName}
@@ -200,6 +212,7 @@ export function JudgeScoringClient({
                 </div>
                 <div className="font-display" style={{ fontSize: 30, color: "var(--green-deep)" }}>
                   {f.myScore ? `${f.myScore.totalScore}/${maxPts}` : "—"}
+                  {f.myScore?.isDraft && <span style={{ fontSize: 14 }}> draft</span>}
                 </div>
               </button>
             ))}
@@ -251,6 +264,13 @@ export function JudgeScoringClient({
               </div>
             </div>
 
+            {selected.myScore && !selected.myScore.isDraft && !msg && (
+              <div role="status" style={{ background: "var(--bone)", border: "1px solid var(--rule)", padding: 10, fontSize: 14 }}>
+                You submitted <strong>{selected.myScore.totalScore}/{maxPts}</strong>, and that score counts.
+                {selected.myScore.draft &&
+                  ` Below is a later draft of ${selected.myScore.draft.totalScore}/${maxPts}. It is separate, and counts only if you submit it.`}
+              </div>
+            )}
             {err && (
               <div style={{ background: "#fee2e2", border: "1px solid #dc2626", color: "#991b1b", padding: 10, fontSize: 14 }}>
                 {err}

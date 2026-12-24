@@ -388,7 +388,16 @@ export async function POST(
       // Judges keep what they wrote, but it counts only if they submit it again.
       await tx
         .update(judgeScores)
-        .set({ isDraft: true, submittedAt: null })
+        .set({
+          isDraft: true,
+          submittedAt: null,
+          // Keep what they wrote last, which may be a draft saved after submitting.
+          scores: sql`coalesce(${judgeScores.draft}->'scores', ${judgeScores.scores})`,
+          totalScore: sql`coalesce((${judgeScores.draft}->>'totalScore')::int, ${judgeScores.totalScore})`,
+          notes: sql`CASE WHEN ${judgeScores.draft} IS NULL THEN ${judgeScores.notes}
+            ELSE ${judgeScores.draft}->>'notes' END`,
+          draft: null,
+        })
         .where(eq(judgeScores.applicationId, app.id));
       return restored;
     });

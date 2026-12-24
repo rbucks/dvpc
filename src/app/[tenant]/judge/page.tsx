@@ -129,6 +129,7 @@ export default async function JudgePage({
               totalScore: ms.totalScore,
               notes: ms.notes,
               isDraft: ms.isDraft,
+              draft: ms.draft,
             }
           : null,
       };

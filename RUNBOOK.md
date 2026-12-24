@@ -120,10 +120,11 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
 - **Restoring a team that withdrew by mistake:** click **Restore** on its leaderboard row and confirm.
   - It goes back to under review, or to a draft if it was never submitted. It does not become a finalist or alternate again, and no email is sent. Promote it as usual afterwards.
   - Removed: its finalist or alternate place, pitch order, attendance confirmation and any award. If it had a place in published results, choose the winners again.
-  - Judge scores go back to drafts, so each judge must submit again for them to count.
+  - Judge scores go back to drafts, keeping what each judge wrote last. Each judge must submit again for them to count.
   - Kept: screening scores, decks, video link and audience votes. The votes count again if it is promoted.
   - If you promote it again, the team must confirm again, which is not possible once the phase is `final`.
   - A draft restored after the deadline needs a **Deadline Override** before the team can submit it.
+- **Judge scores and drafts:** a submitted score counts until the judge submits a new one. **Save Draft** afterwards keeps the changes separately, and the judge sees both numbers. A score that was never submitted is only a draft and does not count.
 - After removing or deactivating a screener, re-run **Auto-Assign 2 Screeners** too. It hands their unfinished reviews to other screeners and keeps the reviews they completed.
 
 ---
@@ -196,6 +197,15 @@ Do the same for the preview database, with its own URL. (Developers: after chang
 **`0003_deck_uploads`** adds one empty table that holds permission to upload a deck until the upload is finished. Run it **before** deploying the code that uses it: without it, no deck can be uploaded. The older code ignores it. Existing entries and decks are not changed.
 
 **`0004_invite_senders`** adds one empty column that records who sent each invite. Run it **before** deploying the code that uses it; the older code ignores it. No existing row is changed. Admins who have accepted keep their access, and existing judge and screener invites still work. An admin invite that was still pending has no recorded sender, so it **stops working**, both by its link and by signing up at that address. The roster marks it; invite the address again.
+
+**`0005_judge_drafts`** adds one empty column for changes a judge saves after submitting. Run it **before** deploying the code that uses it; the older code ignores it. No existing score is changed. The older code turned a submitted score into a draft whenever the judge saved a draft, and overwrote the submitted numbers, so those cannot be brought back. They stay drafts: ask each judge listed here to submit again.
+
+```sql
+SELECT t.slug, a.business_name, u.email FROM judge_scores s
+JOIN applications a ON a.id = s.application_id JOIN tenants t ON t.id = s.tenant_id
+JOIN "user" u ON u.id = s.judge_user_id
+WHERE s.is_draft AND s.submitted_at IS NOT NULL;
+```
 
 **Check who has admin access** after this migration, before launch, and whenever an organizer leaves:
 

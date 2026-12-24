@@ -107,38 +107,43 @@ export async function PUT(
         )
         .limit(1);
 
-      let saved;
-      if (existing) {
-        [saved] = await tx
-          .update(judgeScores)
-          .set({
-            scores: validation.normalized,
-            totalScore: validation.totalScore,
-            notes: parsed.notes ?? existing.notes,
-            isDraft: !parsed.submit,
-            submittedAt: parsed.submit ? now : existing.submittedAt,
-            updatedAt: now,
-          })
-          .where(eq(judgeScores.id, existing.id))
-          .returning();
-      } else {
-        [saved] = await tx
-          .insert(judgeScores)
-          .values({
-            id: newId("js"),
-            tenantId: tenant.id,
-            cycleId: cycle.id,
-            applicationId: app.id,
-            judgeUserId: user.id,
-            scores: validation.normalized,
-            totalScore: validation.totalScore,
-            notes: parsed.notes ?? null,
-            isDraft: !parsed.submit,
-            submittedAt: parsed.submit ? now : null,
-            updatedAt: now,
-          })
-          .returning();
-      }
+      const isSubmitted = Boolean(existing && !existing.isDraft && existing.submittedAt);
+      const written = {
+        scores: validation.normalized,
+        totalScore: validation.totalScore,
+        notes: parsed.notes ?? existing?.draft?.notes ?? existing?.notes ?? null,
+      };
+      // A draft never replaces a submitted score. That one counts until the next submit.
+      const change =
+        isSubmitted && !parsed.submit
+          ? { draft: written, updatedAt: now }
+          : {
+              ...written,
+              isDraft: !parsed.submit,
+              submittedAt: parsed.submit ? now : null,
+              draft: null,
+              updatedAt: now,
+            };
+      const [saved] = existing
+        ? await tx
+            .update(judgeScores)
+            .set(change)
+            .where(eq(judgeScores.id, existing.id))
+            .returning()
+        : await tx
+            .insert(judgeScores)
+            .values({
+              ...written,
+              id: newId("js"),
+              tenantId: tenant.id,
+              cycleId: cycle.id,
+              applicationId: app.id,
+              judgeUserId: user.id,
+              isDraft: !parsed.submit,
+              submittedAt: parsed.submit ? now : null,
+              updatedAt: now,
+            })
+            .returning();
       return { score: saved };
     }
   );

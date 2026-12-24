@@ -471,6 +471,12 @@ export const screeningScores = pgTable("screening_scores", {
 
 // ---------- Round 2: Live Final Judging (Strictly Isolated from Round 1) ----------
 
+export interface JudgeDraft {
+  scores: Record<string, number>;
+  totalScore: number;
+  notes: string | null;
+}
+
 export const judgeScores = pgTable(
   "judge_scores",
   {
@@ -492,6 +498,12 @@ export const judgeScores = pgTable(
     notes: text("notes"),
     isDraft: boolean("is_draft").notNull().default(true),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    /**
+     * Changes saved after submitting. The submitted score above still counts until the
+     * judge submits again, which clears this. Empty for a score never submitted: that one
+     * is a draft itself.
+     */
+    draft: jsonb("draft").$type<JudgeDraft>(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
