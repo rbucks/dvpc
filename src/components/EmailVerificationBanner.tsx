@@ -47,14 +47,9 @@ export function EmailVerificationBanner({
     setSending(true);
     setError(null);
     try {
-      const origin =
-        typeof window !== "undefined" ? window.location.origin : "";
-      const fullCallback = callbackURL.startsWith("http")
-        ? callbackURL
-        : `${origin}${callbackURL}`;
       const res = await authClient.sendVerificationEmail({
         email,
-        callbackURL: fullCallback,
+        callbackURL,
       });
       if (res.error) {
         setError(res.error.message || "Could not resend verification email.");

@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { sendEmail } from "@/lib/comms";
+import { trustedOriginsFor } from "@/lib/trusted-origins";
 
 /** Deletes every password and session an account holds. */
 async function revokeAllAccess(userId: string): Promise<void> {
@@ -44,13 +45,7 @@ export const auth = betterAuth({
     process.env.BETTER_AUTH_SECRET ||
     "dev-insecure-better-auth-secret-32chars",
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
-  trustedOrigins: [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "https://www.4cdpitch.com",
-    "https://4cdpitch.com",
-    ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
-  ],
+  trustedOrigins: trustedOriginsFor,
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,

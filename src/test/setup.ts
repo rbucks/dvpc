@@ -18,7 +18,8 @@ const dbName = `dvpc_test_${randomBytes(6).toString("hex")}`;
 const port = inject("pgPort");
 
 Object.assign(process.env, {
-  // better-auth turns its origin checks off when NODE_ENV is "test".
+  // better-auth turns its origin checks off when NODE_ENV is "test" or TEST is set,
+  // and vitest sets both.
   NODE_ENV: "development",
   DATABASE_URL: `postgresql://postgres@127.0.0.1:${port}/${dbName}`,
   BETTER_AUTH_SECRET: "test-only-secret-0123456789abcdef0123456789",
@@ -26,6 +27,8 @@ Object.assign(process.env, {
   NEXT_PUBLIC_APP_URL: BASE_URL,
   RESEND_API_KEY: "test-stubbed",
 });
+
+delete process.env.TEST;
 
 const admin = new Client(`postgresql://postgres@127.0.0.1:${port}/postgres`);
 await admin.connect();

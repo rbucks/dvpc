@@ -38,14 +38,13 @@ export function ForgotPasswordClient({
     setError(null);
     setLoading(true);
     try {
-      const origin =
-        typeof window !== "undefined" ? window.location.origin : "";
+      // Relative: the emailed link opens on the main site, not a school's own domain.
       const redirectPath = tenantSlug
         ? `/reset-password?tenant=${encodeURIComponent(tenantSlug)}`
         : "/reset-password";
       const res = await authClient.requestPasswordReset({
         email: email.trim().toLowerCase(),
-        redirectTo: `${origin}${redirectPath}`,
+        redirectTo: redirectPath,
       });
       if (res.error) {
         setError(res.error.message || "Could not send password reset email.");
