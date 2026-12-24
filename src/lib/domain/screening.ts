@@ -116,6 +116,8 @@ export interface ScreeningLeaderboardInputApp {
   leadPhone: string | null;
   college: string;
   status: string;
+  pitchOrder?: number | null;
+  alternateOrder?: number | null;
   teamEmails: string[];
   teamNames: string[];
   submittedScores: ScreeningScoreInput[];

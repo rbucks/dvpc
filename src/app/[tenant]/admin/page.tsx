@@ -80,6 +80,37 @@ export default async function AdminPage({
     );
   }
 
+  const serializeCycle = (c: (typeof allCycles)[number]) => ({
+    id: c.id,
+    slug: c.slug,
+    year: c.year,
+    title: c.title,
+    isActive: c.isActive,
+    phase: c.phase,
+    venue: c.venue,
+    finalDateLabel: c.finalDateLabel,
+    finalDayShort: c.finalDayShort,
+    finalDaySub: c.finalDaySub,
+    finalMetaLine: c.finalMetaLine,
+    pitchFormatLabel: c.pitchFormatLabel,
+    opensAt: c.opensAt ? c.opensAt.toISOString() : null,
+    deadlineAt: c.deadlineAt ? c.deadlineAt.toISOString() : null,
+    finalistsAnnouncedAt: c.finalistsAnnouncedAt
+      ? c.finalistsAnnouncedAt.toISOString()
+      : null,
+    finalEventAt: c.finalEventAt ? c.finalEventAt.toISOString() : null,
+    maxSlides: c.maxSlides,
+    maxTeamSize: c.maxTeamSize,
+    maxFinalists: c.maxFinalists,
+    existingBusinessCapUsd: c.existingBusinessCapUsd,
+    prizes: c.prizes,
+    timeline: c.timeline,
+    agenda: c.agenda,
+    keynote: c.keynote ?? null,
+    peoplesChoiceOpen: c.peoplesChoiceOpen,
+    resultsPublished: c.resultsPublished,
+  });
+
   return (
     <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
       <PortalNav
@@ -104,32 +135,8 @@ export default async function AdminPage({
             secondary: tenant.theme.secondary,
           },
         }}
-        activeCycle={{
-          id: activeCycle.id,
-          slug: activeCycle.slug,
-          year: activeCycle.year,
-          title: activeCycle.title,
-          phase: activeCycle.phase,
-          venue: activeCycle.venue,
-          finalDateLabel: activeCycle.finalDateLabel,
-          maxSlides: activeCycle.maxSlides,
-          maxFinalists: activeCycle.maxFinalists,
-          peoplesChoiceOpen: activeCycle.peoplesChoiceOpen,
-          resultsPublished: activeCycle.resultsPublished,
-        }}
-        allCycles={allCycles.map((c) => ({
-          id: c.id,
-          slug: c.slug,
-          year: c.year,
-          title: c.title,
-          phase: c.phase,
-          venue: c.venue,
-          finalDateLabel: c.finalDateLabel,
-          maxSlides: c.maxSlides,
-          maxFinalists: c.maxFinalists,
-          peoplesChoiceOpen: c.peoplesChoiceOpen,
-          resultsPublished: c.resultsPublished,
-        }))}
+        activeCycle={serializeCycle(activeCycle)}
+        allCycles={allCycles.map(serializeCycle)}
       />
     </div>
   );

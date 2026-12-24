@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { cycles } from "@/db/schema";
+import {
+  cycles,
+  type CycleAgendaItem,
+  type CycleKeynote,
+  type CyclePrize,
+  type CycleTimelineItem,
+} from "@/db/schema";
 import {
   getCurrentUser,
   getTenantBySlug,
@@ -12,6 +18,10 @@ import {
   DEFAULT_FINAL_RUBRIC,
   DEFAULT_SCREENING_RUBRIC,
 } from "@/lib/domain/rubric";
+import {
+  parseOptionalDateInput,
+  validateCycleDates,
+} from "@/lib/domain/admin";
 import { newId } from "@/lib/id";
 
 export const runtime = "nodejs";
@@ -39,6 +49,40 @@ export async function GET(
   return NextResponse.json({ cycles: list });
 }
 
+const prizeSchema = z.object({
+  rank: z.string().min(1).max(40),
+  placeLabel: z.string().max(80).default(""),
+  amount: z.string().max(40).default(""),
+  title: z.string().min(1).max(120),
+  description: z.string().max(400).default(""),
+  sponsorName: z.string().max(120).optional(),
+  sponsorLogoUrl: z.string().max(300).optional(),
+  sponsorWanted: z.boolean().optional(),
+  featured: z.boolean().optional(),
+});
+
+const timelineItemSchema = z.object({
+  dateLabel: z.string().min(1).max(80),
+  subLabel: z.string().max(80).default(""),
+  title: z.string().min(1).max(160),
+  description: z.string().max(500).default(""),
+  highlight: z.boolean().optional(),
+});
+
+const agendaItemSchema = z.object({
+  time: z.string().min(1).max(60),
+  title: z.string().min(1).max(160),
+  detail: z.string().max(400).optional(),
+  highlight: z.boolean().optional(),
+});
+
+const keynoteSchema = z.object({
+  name: z.string().min(1).max(140),
+  role: z.string().max(200).default(""),
+  photoUrl: z.string().max(300).optional(),
+  photoWebpUrl: z.string().max(300).optional(),
+});
+
 const createCycleSchema = z.object({
   year: z.number().int().min(2020).max(2100),
   slug: z.string().regex(/^[a-z0-9-]+$/),
@@ -47,8 +91,12 @@ const createCycleSchema = z.object({
   finalDateLabel: z.string().max(120).optional().default(""),
   finalDayShort: z.string().max(40).optional().default(""),
   finalDaySub: z.string().max(80).optional().default(""),
+  finalMetaLine: z.string().max(200).optional().default(""),
+  opensAt: z.string().optional().nullable(),
   deadlineAt: z.string().optional().nullable(),
-  makeActive: z.boolean().optional().default(true),
+  finalistsAnnouncedAt: z.string().optional().nullable(),
+  finalEventAt: z.string().optional().nullable(),
+  makeActive: z.boolean().optional().default(false),
 });
 
 export async function POST(
@@ -72,35 +120,81 @@ export async function POST(
     return NextResponse.json({ error: "Invalid cycle fields." }, { status: 400 });
   }
 
-  if (parsed.makeActive) {
-    await db
-      .update(cycles)
-      .set({ isActive: false })
-      .where(eq(cycles.tenantId, tenant.id));
+  const opensParsed = parseOptionalDateInput(parsed.opensAt, "Applications open date");
+  const deadlineParsed = parseOptionalDateInput(parsed.deadlineAt, "Application deadline");
+  const announcedParsed = parseOptionalDateInput(
+    parsed.finalistsAnnouncedAt,
+    "Finalists announcement date"
+  );
+  const finalParsed = parseOptionalDateInput(parsed.finalEventAt, "Live final event date");
+
+  for (const r of [opensParsed, deadlineParsed, announcedParsed, finalParsed]) {
+    if (!r.ok) {
+      return NextResponse.json({ error: r.error }, { status: 400 });
+    }
   }
 
-  const [created] = await db
-    .insert(cycles)
-    .values({
-      id: newId("cyc"),
-      tenantId: tenant.id,
-      slug: parsed.slug,
-      year: parsed.year,
-      title: parsed.title,
-      subtitle: `${tenant.shortName} · ${parsed.year}`,
-      isActive: parsed.makeActive,
-      phase: "upcoming",
-      venue: parsed.venue,
-      finalDateLabel: parsed.finalDateLabel,
-      finalDayShort: parsed.finalDayShort,
-      finalDaySub: parsed.finalDaySub,
-      deadlineAt: parsed.deadlineAt ? new Date(parsed.deadlineAt) : null,
-      screeningRubric: DEFAULT_SCREENING_RUBRIC,
-      finalRubric: DEFAULT_FINAL_RUBRIC,
-    })
-    .returning();
+  const dateOrder = validateCycleDates({
+    opensAt: opensParsed.ok ? opensParsed.value : null,
+    deadlineAt: deadlineParsed.ok ? deadlineParsed.value : null,
+    finalistsAnnouncedAt: announcedParsed.ok ? announcedParsed.value : null,
+    finalEventAt: finalParsed.ok ? finalParsed.value : null,
+  });
+  if (!dateOrder.ok) {
+    return NextResponse.json({ error: dateOrder.error }, { status: 400 });
+  }
 
-  return NextResponse.json({ cycle: created }, { status: 201 });
+  try {
+    const created = await db.transaction(async (tx) => {
+      if (parsed.makeActive) {
+        await tx
+          .update(cycles)
+          .set({ isActive: false, updatedAt: new Date() })
+          .where(eq(cycles.tenantId, tenant.id));
+      }
+
+      const [row] = await tx
+        .insert(cycles)
+        .values({
+          id: newId("cyc"),
+          tenantId: tenant.id,
+          slug: parsed.slug,
+          year: parsed.year,
+          title: parsed.title.trim(),
+          subtitle: `${tenant.shortName} · ${parsed.year}`,
+          isActive: parsed.makeActive,
+          phase: "upcoming",
+          venue: parsed.venue.trim(),
+          finalDateLabel: parsed.finalDateLabel.trim(),
+          finalDayShort: parsed.finalDayShort.trim(),
+          finalDaySub: parsed.finalDaySub.trim(),
+          finalMetaLine: parsed.finalMetaLine.trim(),
+          opensAt: opensParsed.ok ? opensParsed.value : null,
+          deadlineAt: deadlineParsed.ok ? deadlineParsed.value : null,
+          finalistsAnnouncedAt: announcedParsed.ok ? announcedParsed.value : null,
+          finalEventAt: finalParsed.ok ? finalParsed.value : null,
+          screeningRubric: DEFAULT_SCREENING_RUBRIC,
+          finalRubric: DEFAULT_FINAL_RUBRIC,
+        })
+        .returning();
+
+      return row;
+    });
+
+    return NextResponse.json({ cycle: created }, { status: 201 });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("cycles_tenant_slug_uq")) {
+      return NextResponse.json(
+        { error: `A cycle with slug "${parsed.slug}" already exists.` },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json(
+      { error: "Could not create cycle." },
+      { status: 500 }
+    );
+  }
 }
 
 const patchCycleSchema = z.object({
@@ -118,13 +212,18 @@ const patchCycleSchema = z.object({
   finalDaySub: z.string().max(80).optional(),
   finalMetaLine: z.string().max(200).optional(),
   pitchFormatLabel: z.string().max(160).optional(),
+  opensAt: z.string().optional().nullable(),
   deadlineAt: z.string().optional().nullable(),
+  finalistsAnnouncedAt: z.string().optional().nullable(),
+  finalEventAt: z.string().optional().nullable(),
   maxSlides: z.number().int().min(1).max(100).optional(),
   maxTeamSize: z.number().int().min(1).max(20).optional(),
   maxFinalists: z.number().int().min(1).max(50).optional(),
-  prizes: z.array(z.record(z.string(), z.unknown())).optional(),
-  timeline: z.array(z.record(z.string(), z.unknown())).optional(),
-  agenda: z.array(z.record(z.string(), z.unknown())).optional(),
+  existingBusinessCapUsd: z.number().int().min(0).max(10_000_000).optional(),
+  prizes: z.array(prizeSchema).optional(),
+  timeline: z.array(timelineItemSchema).optional(),
+  agenda: z.array(agendaItemSchema).optional(),
+  keynote: keynoteSchema.nullable().optional(),
 });
 
 export async function PATCH(
@@ -148,52 +247,118 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid cycle update." }, { status: 400 });
   }
 
-  if (parsed.isActive === true) {
-    await db
-      .update(cycles)
-      .set({ isActive: false })
-      .where(eq(cycles.tenantId, tenant.id));
+  const [existing] = await db
+    .select()
+    .from(cycles)
+    .where(and(eq(cycles.id, parsed.cycleId), eq(cycles.tenantId, tenant.id)))
+    .limit(1);
+
+  if (!existing) {
+    return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
   }
 
   const updates: Partial<typeof cycles.$inferInsert> = {
     updatedAt: new Date(),
   };
+
   if (parsed.phase !== undefined) updates.phase = parsed.phase;
   if (parsed.isActive !== undefined) updates.isActive = parsed.isActive;
   if (parsed.peoplesChoiceOpen !== undefined)
     updates.peoplesChoiceOpen = parsed.peoplesChoiceOpen;
   if (parsed.resultsPublished !== undefined)
     updates.resultsPublished = parsed.resultsPublished;
-  if (parsed.title !== undefined) updates.title = parsed.title;
-  if (parsed.venue !== undefined) updates.venue = parsed.venue;
+  if (parsed.title !== undefined) updates.title = parsed.title.trim();
+  if (parsed.venue !== undefined) updates.venue = parsed.venue.trim();
   if (parsed.finalDateLabel !== undefined)
-    updates.finalDateLabel = parsed.finalDateLabel;
+    updates.finalDateLabel = parsed.finalDateLabel.trim();
   if (parsed.finalDayShort !== undefined)
-    updates.finalDayShort = parsed.finalDayShort;
-  if (parsed.finalDaySub !== undefined) updates.finalDaySub = parsed.finalDaySub;
+    updates.finalDayShort = parsed.finalDayShort.trim();
+  if (parsed.finalDaySub !== undefined)
+    updates.finalDaySub = parsed.finalDaySub.trim();
   if (parsed.finalMetaLine !== undefined)
-    updates.finalMetaLine = parsed.finalMetaLine;
+    updates.finalMetaLine = parsed.finalMetaLine.trim();
   if (parsed.pitchFormatLabel !== undefined)
-    updates.pitchFormatLabel = parsed.pitchFormatLabel;
-  if (parsed.deadlineAt !== undefined) {
-    updates.deadlineAt = parsed.deadlineAt ? new Date(parsed.deadlineAt) : null;
+    updates.pitchFormatLabel = parsed.pitchFormatLabel.trim();
+
+  if (parsed.opensAt !== undefined) {
+    const r = parseOptionalDateInput(parsed.opensAt, "Applications open date");
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    updates.opensAt = r.value;
   }
+  if (parsed.deadlineAt !== undefined) {
+    const r = parseOptionalDateInput(parsed.deadlineAt, "Application deadline");
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    updates.deadlineAt = r.value;
+  }
+  if (parsed.finalistsAnnouncedAt !== undefined) {
+    const r = parseOptionalDateInput(
+      parsed.finalistsAnnouncedAt,
+      "Finalists announcement date"
+    );
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    updates.finalistsAnnouncedAt = r.value;
+  }
+  if (parsed.finalEventAt !== undefined) {
+    const r = parseOptionalDateInput(parsed.finalEventAt, "Live final event date");
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    updates.finalEventAt = r.value;
+  }
+
+  // Validate chronological consistency when any milestone date is being changed
+  if (
+    parsed.opensAt !== undefined ||
+    parsed.deadlineAt !== undefined ||
+    parsed.finalistsAnnouncedAt !== undefined ||
+    parsed.finalEventAt !== undefined
+  ) {
+    const dateCheck = validateCycleDates({
+      opensAt: updates.opensAt !== undefined ? updates.opensAt : existing.opensAt,
+      deadlineAt:
+        updates.deadlineAt !== undefined ? updates.deadlineAt : existing.deadlineAt,
+      finalistsAnnouncedAt:
+        updates.finalistsAnnouncedAt !== undefined
+          ? updates.finalistsAnnouncedAt
+          : existing.finalistsAnnouncedAt,
+      finalEventAt:
+        updates.finalEventAt !== undefined
+          ? updates.finalEventAt
+          : existing.finalEventAt,
+    });
+    if (!dateCheck.ok) {
+      return NextResponse.json({ error: dateCheck.error }, { status: 400 });
+    }
+  }
+
   if (parsed.maxSlides !== undefined) updates.maxSlides = parsed.maxSlides;
   if (parsed.maxTeamSize !== undefined) updates.maxTeamSize = parsed.maxTeamSize;
   if (parsed.maxFinalists !== undefined)
     updates.maxFinalists = parsed.maxFinalists;
+  if (parsed.existingBusinessCapUsd !== undefined)
+    updates.existingBusinessCapUsd = parsed.existingBusinessCapUsd;
   if (parsed.prizes !== undefined)
-    updates.prizes = parsed.prizes as unknown as (typeof cycles.$inferSelect)["prizes"];
+    updates.prizes = parsed.prizes as CyclePrize[];
   if (parsed.timeline !== undefined)
-    updates.timeline = parsed.timeline as unknown as (typeof cycles.$inferSelect)["timeline"];
+    updates.timeline = parsed.timeline as CycleTimelineItem[];
   if (parsed.agenda !== undefined)
-    updates.agenda = parsed.agenda as unknown as (typeof cycles.$inferSelect)["agenda"];
+    updates.agenda = parsed.agenda as CycleAgendaItem[];
+  if (parsed.keynote !== undefined)
+    updates.keynote = parsed.keynote as CycleKeynote | null;
 
-  const [updated] = await db
-    .update(cycles)
-    .set(updates)
-    .where(and(eq(cycles.id, parsed.cycleId), eq(cycles.tenantId, tenant.id)))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    if (parsed.isActive === true) {
+      await tx
+        .update(cycles)
+        .set({ isActive: false, updatedAt: new Date() })
+        .where(eq(cycles.tenantId, tenant.id));
+    }
+
+    const [row] = await tx
+      .update(cycles)
+      .set(updates)
+      .where(and(eq(cycles.id, parsed.cycleId), eq(cycles.tenantId, tenant.id)))
+      .returning();
+    return row;
+  });
 
   if (!updated) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
 

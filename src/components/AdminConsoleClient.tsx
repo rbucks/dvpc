@@ -3,24 +3,33 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, RefreshCw, Shuffle, Trophy } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Copy,
+  Download,
+  Eye,
+  RefreshCw,
+  Shuffle,
+  Trash2,
+  Trophy,
+} from "lucide-react";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
+import {
+  nextAlternateOrder,
+  reorderPitchOrder,
+  sortAlternatesByOrder,
+  sortByPitchOrder,
+} from "@/lib/domain/admin";
+import {
+  AdminCycleEditor,
+  type AdminCycleData,
+} from "@/components/AdminCycleEditor";
+import { AdminApplicationDrawer } from "@/components/AdminApplicationDrawer";
 
 type TabKey = "overview" | "applications" | "screening" | "deliberation" | "settings";
-
-interface CycleData {
-  id: string;
-  slug: string;
-  year: number;
-  title: string;
-  phase: string;
-  venue: string;
-  finalDateLabel: string;
-  maxSlides: number;
-  maxFinalists: number;
-  peoplesChoiceOpen: boolean;
-  resultsPublished: boolean;
-}
 
 interface TenantData {
   id: string;
@@ -44,6 +53,8 @@ interface AppRow {
   finalDeckUrl: string | null;
   finalistConfirmed: boolean | null;
   pitchOrder: number | null;
+  alternateOrder: number | null;
+  deadlineOverrideUntil: string | null;
   leadName: string;
   leadEmail: string;
   leadPhone: string | null;
@@ -72,6 +83,8 @@ interface LeaderboardRow {
   leadPhone: string | null;
   college: string;
   status: string;
+  pitchOrder?: number | null;
+  alternateOrder?: number | null;
   reviewCount: number;
   assignedCount: number;
   averageScore: number | null;
@@ -123,28 +136,49 @@ interface LogRow {
   createdAt: string;
 }
 
+function localDatetimeToIso(raw: string): string | null {
+  if (!raw.trim()) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 export function AdminConsoleClient({
   tenant: initialTenant,
   activeCycle: initialCycle,
-  allCycles,
+  allCycles: initialAllCycles,
 }: {
   tenant: TenantData;
-  activeCycle: CycleData;
-  allCycles: CycleData[];
+  activeCycle: AdminCycleData;
+  allCycles: AdminCycleData[];
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<TabKey>("overview");
   const [tenant, setTenant] = useState(initialTenant);
-  const [cycle, setCycle] = useState(initialCycle);
+  const [cycle, setCycle] = useState<AdminCycleData>(initialCycle);
+  const [cyclesList, setCyclesList] = useState<AdminCycleData[]>(initialAllCycles);
+  const [showCycleEditor, setShowCycleEditor] = useState(false);
+
   const [apps, setApps] = useState<AppRow[]>([]);
+  const [inspectAppId, setInspectAppId] = useState<string | null>(null);
   const [roster, setRoster] = useState<RosterMember[]>([]);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [pitchOrderIds, setPitchOrderIds] = useState<string[]>([]);
+  const [altOrderDrafts, setAltOrderDrafts] = useState<Record<string, string>>({});
+
   const [deliberation, setDeliberation] = useState<DeliberationData | null>(null);
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // Confirmation modal for destructive / email-triggering admin actions
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: "remove_panelist"; member: RosterMember }
+    | { kind: "promote_alternate"; app: LeaderboardRow }
+    | null
+  >(null);
 
   // Invite form
   const [invEmail, setInvEmail] = useState("");
@@ -164,70 +198,108 @@ export function AdminConsoleClient({
   const [customDomain, setCustomDomain] = useState(tenant.customDomain || "");
   const [reqPhone, setReqPhone] = useState(tenant.requirePhoneVerification);
 
-  // New cycle form
+  // Create cycle form
   const [newYear, setNewYear] = useState(String(cycle.year + 1));
   const [newTitle, setNewTitle] = useState(tenant.name);
+  const [newVenue, setNewVenue] = useState(cycle.venue || "");
+  const [newOpensAt, setNewOpensAt] = useState("");
+  const [newDeadlineAt, setNewDeadlineAt] = useState("");
+  const [newAnnouncedAt, setNewAnnouncedAt] = useState("");
+  const [newFinalAt, setNewFinalAt] = useState("");
+  const [newMakeActive, setNewMakeActive] = useState(false);
 
-  const loadData = useCallback(async (targetTab: TabKey) => {
-    setError(null);
-    if (targetTab === "applications") {
-      const r = await fetch(`/api/tenants/${tenant.slug}/admin/applications`);
-      if (r.ok) {
-        const d = await r.json();
-        setApps(d.applications || []);
-      }
-    } else if (targetTab === "screening") {
-      const [rRoster, rBoard] = await Promise.all([
-        fetch(`/api/tenants/${tenant.slug}/admin/roster`),
-        fetch(`/api/tenants/${tenant.slug}/admin/screening/leaderboard`),
-      ]);
-      if (rRoster.ok) {
-        const d = await rRoster.json();
-        setRoster(d.roster || []);
-      }
-      if (rBoard.ok) {
-        const d = await rBoard.json();
-        setLeaderboard(d.leaderboard || []);
-      }
-    } else if (targetTab === "deliberation") {
-      const r = await fetch(`/api/tenants/${tenant.slug}/admin/deliberation`);
-      if (r.ok) {
-        const d = await r.json();
-        setDeliberation(d);
-        if (d.leaderboard?.length > 0 && !firstId) {
-          const w1 = d.leaderboard.find((x: { awardRank: string | null }) => x.awardRank === "1st");
-          const w2 = d.leaderboard.find((x: { awardRank: string | null }) => x.awardRank === "2nd");
-          const w3 = d.leaderboard.find((x: { awardRank: string | null }) => x.awardRank === "3rd");
-          if (w1) setFirstId(w1.applicationId);
-          if (w2) setSecondId(w2.applicationId);
-          if (w3) setThirdId(w3.applicationId);
+  const syncLeaderboardDerivedState = useCallback((rows: LeaderboardRow[]) => {
+    const finalists = sortByPitchOrder(
+      rows.filter((r) => r.status === "finalist")
+    );
+    setPitchOrderIds(finalists.map((f) => f.id));
+
+    const alts = rows.filter((r) => r.status === "alternate");
+    setAltOrderDrafts(
+      Object.fromEntries(
+        alts.map((a) => [a.id, a.alternateOrder ? String(a.alternateOrder) : ""])
+      )
+    );
+  }, []);
+
+  const loadData = useCallback(
+    async (targetTab: TabKey) => {
+      setError(null);
+      if (targetTab === "applications") {
+        const r = await fetch(`/api/tenants/${tenant.slug}/admin/applications`);
+        if (r.ok) {
+          const d = await r.json();
+          setApps(d.applications || []);
         }
-        if (d.peoplesChoice?.rows?.length > 0 && !pcId) {
-          const leader = d.peoplesChoice.rows.find((x: { isLeader: boolean }) => x.isLeader);
-          if (leader) setPcId(leader.applicationId);
+      } else if (targetTab === "screening") {
+        const [rRoster, rBoard] = await Promise.all([
+          fetch(`/api/tenants/${tenant.slug}/admin/roster`),
+          fetch(`/api/tenants/${tenant.slug}/admin/screening/leaderboard`),
+        ]);
+        if (rRoster.ok) {
+          const d = await rRoster.json();
+          setRoster(d.roster || []);
+        }
+        if (rBoard.ok) {
+          const d = await rBoard.json();
+          const rows: LeaderboardRow[] = d.leaderboard || [];
+          setLeaderboard(rows);
+          syncLeaderboardDerivedState(rows);
+        }
+      } else if (targetTab === "deliberation") {
+        const r = await fetch(`/api/tenants/${tenant.slug}/admin/deliberation`);
+        if (r.ok) {
+          const d = await r.json();
+          setDeliberation(d);
+          if (d.leaderboard?.length > 0 && !firstId) {
+            const w1 = d.leaderboard.find(
+              (x: { awardRank: string | null }) => x.awardRank === "1st"
+            );
+            const w2 = d.leaderboard.find(
+              (x: { awardRank: string | null }) => x.awardRank === "2nd"
+            );
+            const w3 = d.leaderboard.find(
+              (x: { awardRank: string | null }) => x.awardRank === "3rd"
+            );
+            if (w1) setFirstId(w1.applicationId);
+            if (w2) setSecondId(w2.applicationId);
+            if (w3) setThirdId(w3.applicationId);
+          }
+          if (d.peoplesChoice?.rows?.length > 0 && !pcId) {
+            const leader = d.peoplesChoice.rows.find(
+              (x: { isLeader: boolean }) => x.isLeader
+            );
+            if (leader) setPcId(leader.applicationId);
+          }
+        }
+      } else if (targetTab === "settings") {
+        const r = await fetch(`/api/tenants/${tenant.slug}/admin/messages`);
+        if (r.ok) {
+          const d = await r.json();
+          setLogs(d.logs || []);
         }
       }
-    } else if (targetTab === "settings") {
-      const r = await fetch(`/api/tenants/${tenant.slug}/admin/messages`);
-      if (r.ok) {
-        const d = await r.json();
-        setLogs(d.logs || []);
-      }
-    }
-  }, [tenant.slug, firstId, pcId]);
+    },
+    [tenant.slug, firstId, pcId, syncLeaderboardDerivedState]
+  );
 
   useEffect(() => {
     loadData(tab);
   }, [tab, loadData]);
 
-  async function patchCycle(updates: Record<string, unknown>, message: string) {
+  async function patchCycle(
+    updates: Record<string, unknown>,
+    message: string,
+    targetCycleId?: string
+  ) {
     setBusy(true);
     setNotice(null);
     setError(null);
+    const id = targetCycleId ?? cycle.id;
     const r = await fetch(`/api/tenants/${tenant.slug}/admin/cycles`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cycleId: cycle.id, ...updates }),
+      body: JSON.stringify({ cycleId: id, ...updates }),
     });
     const d = await r.json();
     setBusy(false);
@@ -235,7 +307,17 @@ export function AdminConsoleClient({
       setError(d.error || "Update failed.");
       return;
     }
-    setCycle(d.cycle);
+    const updated: AdminCycleData = d.cycle;
+    if (updated.isActive || updated.id === cycle.id) {
+      setCycle(updated);
+    }
+    setCyclesList((prev) =>
+      prev.map((c) => {
+        if (c.id === updated.id) return updated;
+        if (updated.isActive) return { ...c, isActive: false };
+        return c;
+      })
+    );
     setNotice(message);
     router.refresh();
   }
@@ -268,6 +350,64 @@ export function AdminConsoleClient({
     loadData("screening");
   }
 
+  async function togglePanelistActive(member: RosterMember) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(`/api/tenants/${tenant.slug}/admin/roster`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: member.id, isActive: !member.isActive }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    if (!r.ok) {
+      setError(d.error || "Could not update panelist.");
+      return;
+    }
+    setRoster((prev) =>
+      prev.map((m) => (m.id === member.id ? d.member : m))
+    );
+    setNotice(
+      d.member.isActive
+        ? `Reactivated ${member.displayName || member.invitedEmail}.`
+        : `Deactivated ${member.displayName || member.invitedEmail}.`
+    );
+  }
+
+  async function removePanelist(member: RosterMember) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(
+      `/api/tenants/${tenant.slug}/admin/roster?id=${encodeURIComponent(member.id)}`,
+      { method: "DELETE" }
+    );
+    const d = await r.json();
+    setBusy(false);
+    setConfirmAction(null);
+    if (!r.ok) {
+      setError(d.error || "Could not remove panelist.");
+      return;
+    }
+    setRoster((prev) => prev.filter((m) => m.id !== member.id));
+    setNotice(`Removed ${member.displayName || member.invitedEmail} from roster.`);
+  }
+
+  async function copyInviteLink(member: RosterMember) {
+    if (!member.inviteToken) return;
+    const url = `${window.location.origin}/invite/${member.inviteToken}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInviteId(member.id);
+      setTimeout(() => {
+        setCopiedInviteId((curr) => (curr === member.id ? null : curr));
+      }, 2500);
+    } catch {
+      setNotice(`Invite link: ${url}`);
+    }
+  }
+
   async function runAutoAssign() {
     setBusy(true);
     setNotice(null);
@@ -295,7 +435,8 @@ export function AdminConsoleClient({
   async function setAppStatus(
     applicationId: string,
     status: "finalist" | "alternate" | "not_selected" | "withdrawn",
-    notify = false
+    notify = false,
+    alternateOrder?: number | null
   ) {
     setBusy(true);
     setNotice(null);
@@ -307,6 +448,7 @@ export function AdminConsoleClient({
         action: "set_status",
         applicationId,
         status,
+        ...(alternateOrder !== undefined ? { alternateOrder } : {}),
         notify,
       }),
     });
@@ -316,7 +458,56 @@ export function AdminConsoleClient({
       setError(d.error || "Status update failed.");
       return;
     }
-    setNotice(`Updated status to ${status}${notify ? " (email sent)" : ""}.`);
+    setNotice(
+      `Updated status to ${status}${
+        alternateOrder ? ` (#${alternateOrder})` : ""
+      }${notify ? " (email sent)" : ""}.`
+    );
+    loadData("screening");
+  }
+
+  async function savePitchOrder() {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(`/api/tenants/${tenant.slug}/admin/finalists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set_pitch_order",
+        order: pitchOrderIds,
+      }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    if (!r.ok) {
+      setError(d.error || "Could not save pitch order.");
+      return;
+    }
+    setNotice("Saved finalist pitch order.");
+    loadData("screening");
+  }
+
+  async function executePromoteAlternate(app: LeaderboardRow) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(`/api/tenants/${tenant.slug}/admin/finalists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "promote_alternate",
+        alternateApplicationId: app.id,
+      }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    setConfirmAction(null);
+    if (!r.ok) {
+      setError(d.error || "Could not promote alternate.");
+      return;
+    }
+    setNotice(`Promoted "${app.businessName}" to Finalist (notification email sent).`);
     loadData("screening");
   }
 
@@ -391,8 +582,13 @@ export function AdminConsoleClient({
       body: JSON.stringify({
         year: y,
         slug: String(y),
-        title: newTitle,
-        makeActive: false,
+        title: newTitle.trim(),
+        venue: newVenue.trim(),
+        opensAt: localDatetimeToIso(newOpensAt),
+        deadlineAt: localDatetimeToIso(newDeadlineAt),
+        finalistsAnnouncedAt: localDatetimeToIso(newAnnouncedAt),
+        finalEventAt: localDatetimeToIso(newFinalAt),
+        makeActive: newMakeActive,
       }),
     });
     const d = await r.json();
@@ -401,7 +597,27 @@ export function AdminConsoleClient({
       setError(d.error || "Could not create cycle.");
       return;
     }
-    setNotice(`Created ${y} cycle draft.`);
+    const created: AdminCycleData = d.cycle;
+    setCyclesList((prev) => {
+      const updatedPrev = created.isActive
+        ? prev.map((c) => ({ ...c, isActive: false }))
+        : prev;
+      return [created, ...updatedPrev].sort((a, b) => b.year - a.year);
+    });
+    if (created.isActive) {
+      setCycle(created);
+    }
+    setNewYear(String(y + 1));
+    setNewOpensAt("");
+    setNewDeadlineAt("");
+    setNewAnnouncedAt("");
+    setNewFinalAt("");
+    setNewMakeActive(false);
+    setNotice(
+      created.isActive
+        ? `Created and activated ${y} cycle.`
+        : `Created ${y} cycle draft.`
+    );
     router.refresh();
   }
 
@@ -416,6 +632,16 @@ export function AdminConsoleClient({
       a.college.toLowerCase().includes(q)
     );
   });
+
+  const finalistById = new Map(
+    leaderboard.filter((r) => r.status === "finalist").map((r) => [r.id, r])
+  );
+  const orderedFinalists = pitchOrderIds
+    .map((id) => finalistById.get(id))
+    .filter((r): r is LeaderboardRow => Boolean(r));
+  const orderedAlternates = sortAlternatesByOrder(
+    leaderboard.filter((r) => r.status === "alternate")
+  );
 
   const tabs: { key: TabKey; label: string }[] = [
     { key: "overview", label: "Overview & Cycle" },
@@ -462,104 +688,259 @@ export function AdminConsoleClient({
       </div>
 
       {error && (
-        <div style={{ background: "#fee2e2", border: "2px solid #dc2626", color: "#991b1b", padding: 12, fontSize: 14 }}>
+        <div role="alert" style={{ background: "#fee2e2", border: "2px solid #dc2626", color: "#991b1b", padding: 12, fontSize: 14 }}>
           {error}
         </div>
       )}
       {notice && (
-        <div style={{ background: "var(--sage-soft)", border: "2px solid var(--green)", color: "var(--green-deep)", padding: 12, fontSize: 14, fontWeight: 700 }}>
+        <div role="status" style={{ background: "var(--sage-soft)", border: "2px solid var(--green)", color: "var(--green-deep)", padding: 12, fontSize: 14, fontWeight: 700 }}>
           {notice}
         </div>
       )}
 
       {/* TAB 1: OVERVIEW */}
       {tab === "overview" && (
-        <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 22, alignItems: "start" }}>
-          <div className="portal-card" style={{ display: "grid", gap: 18 }}>
-            <h2 className="font-display" style={{ fontSize: 30, color: "var(--navy)", margin: 0 }}>
-              Active Cycle Controls ({cycle.year})
-            </h2>
-            <div>
-              <label className="portal-label">Competition Lifecycle Phase</label>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {["upcoming", "open", "screening", "mentoring", "final", "completed"].map((ph) => (
-                  <button
-                    key={ph}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => patchCycle({ phase: ph }, `Phase set to ${ph}.`)}
-                    className={cycle.phase === ph ? "cta-btn sm" : "cta-btn ghost sm"}
-                  >
-                    {ph}
-                  </button>
-                ))}
+        <div style={{ display: "grid", gap: 22 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr", gap: 22, alignItems: "start" }}>
+            <div className="portal-card" style={{ display: "grid", gap: 18 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <h2 className="font-display" style={{ fontSize: 30, color: "var(--navy)", margin: 0 }}>
+                  Active Cycle Controls ({cycle.year})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowCycleEditor((v) => !v)}
+                  className="cta-btn ghost sm"
+                >
+                  {showCycleEditor ? "Hide Cycle Editor" : "Edit Dates, Venue, Prizes & Agenda"}
+                </button>
               </div>
-            </div>
-            <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 14, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
-                <div className="portal-label" style={{ margin: 0 }}>Live People&apos;s Choice Ballot</div>
-                <div style={{ fontSize: 14, color: "var(--ink-2)" }}>
-                  Status:{" "}
-                  <strong>{cycle.peoplesChoiceOpen ? "OPEN for audience voting" : "Closed"}</strong>
+                <label className="portal-label">Competition Lifecycle Phase</label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {["upcoming", "open", "screening", "mentoring", "final", "completed"].map((ph) => (
+                    <button
+                      key={ph}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => patchCycle({ phase: ph }, `Phase set to ${ph}.`)}
+                      className={cycle.phase === ph ? "cta-btn sm" : "cta-btn ghost sm"}
+                    >
+                      {ph}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  patchCycle(
-                    { peoplesChoiceOpen: !cycle.peoplesChoiceOpen },
-                    !cycle.peoplesChoiceOpen
-                      ? "People's Choice voting is now OPEN!"
-                      : "People's Choice voting closed."
-                  )
-                }
-                className={cycle.peoplesChoiceOpen ? "cta-btn danger sm" : "cta-btn sm"}
+              <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 14, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div>
+                  <div className="portal-label" style={{ margin: 0 }}>Live People&apos;s Choice Ballot</div>
+                  <div style={{ fontSize: 14, color: "var(--ink-2)" }}>
+                    Status:{" "}
+                    <strong>{cycle.peoplesChoiceOpen ? "OPEN for audience voting" : "Closed"}</strong>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    patchCycle(
+                      { peoplesChoiceOpen: !cycle.peoplesChoiceOpen },
+                      !cycle.peoplesChoiceOpen
+                        ? "People's Choice voting is now OPEN!"
+                        : "People's Choice voting closed."
+                    )
+                  }
+                  className={cycle.peoplesChoiceOpen ? "cta-btn danger sm" : "cta-btn sm"}
+                >
+                  {cycle.peoplesChoiceOpen ? "Close Voting" : "Open Live Voting →"}
+                </button>
+              </div>
+
+              {/* All Cycles + Atomic Activate */}
+              <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 14, display: "grid", gap: 10 }}>
+                <div className="portal-label" style={{ margin: 0 }}>
+                  All Cycles ({cyclesList.length})
+                </div>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {cyclesList.map((c) => (
+                    <div
+                      key={c.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 10,
+                        padding: "8px 12px",
+                        border: "1px solid var(--rule)",
+                        background: c.id === cycle.id ? "var(--sage-soft)" : "#fff",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <strong>{c.year}</strong>
+                        <span style={{ fontSize: 13, color: "var(--ink-2)" }}>{c.title}</span>
+                        <span className={c.id === cycle.id ? "portal-badge green" : "portal-badge"}>
+                          {c.isActive ? "Active" : "Inactive"} · {c.phase}
+                        </span>
+                        {c.resultsPublished && (
+                          <span className="portal-badge navy">Published</span>
+                        )}
+                      </div>
+                      {c.id !== cycle.id && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            patchCycle(
+                              { isActive: true },
+                              `Activated ${c.year} cycle.`,
+                              c.id
+                            )
+                          }
+                          className="cta-btn ghost sm"
+                        >
+                          Activate Cycle
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Expanded Create Cycle Form */}
+              <form
+                onSubmit={createNewCycle}
+                style={{
+                  borderTop: "1px solid var(--rule)",
+                  paddingTop: 14,
+                  display: "grid",
+                  gap: 12,
+                }}
               >
-                {cycle.peoplesChoiceOpen ? "Close Voting" : "Open Live Voting →"}
-              </button>
-            </div>
-            <div style={{ borderTop: "1px solid var(--rule)", paddingTop: 14 }}>
-              <div className="portal-label">All Cycles ({allCycles.length})</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {allCycles.map((c) => (
-                  <span key={c.id} className={c.id === cycle.id ? "portal-badge green" : "portal-badge"}>
-                    {c.year} · {c.phase}
-                    {c.resultsPublished ? " (published)" : ""}
-                  </span>
-                ))}
-              </div>
+                <div className="portal-label" style={{ margin: 0 }}>
+                  Create New Competition Cycle
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "110px 1fr 1fr", gap: 10 }}>
+                  <div>
+                    <label className="portal-label">Year *</label>
+                    <input
+                      className="portal-input"
+                      type="number"
+                      min={2020}
+                      max={2100}
+                      value={newYear}
+                      onChange={(e) => setNewYear(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="portal-label">Cycle Title *</label>
+                    <input
+                      className="portal-input"
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="portal-label">Venue</label>
+                    <input
+                      className="portal-input"
+                      placeholder="Diablo Room · Pleasant Hill"
+                      value={newVenue}
+                      onChange={(e) => setNewVenue(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="portal-two-col">
+                  <div>
+                    <label className="portal-label">Opens At</label>
+                    <input
+                      type="datetime-local"
+                      className="portal-input"
+                      value={newOpensAt}
+                      onChange={(e) => setNewOpensAt(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="portal-label">Deadline At</label>
+                    <input
+                      type="datetime-local"
+                      className="portal-input"
+                      value={newDeadlineAt}
+                      onChange={(e) => setNewDeadlineAt(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="portal-label">Finalists Announced At</label>
+                    <input
+                      type="datetime-local"
+                      className="portal-input"
+                      value={newAnnouncedAt}
+                      onChange={(e) => setNewAnnouncedAt(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="portal-label">Final Event At</label>
+                    <input
+                      type="datetime-local"
+                      className="portal-input"
+                      value={newFinalAt}
+                      onChange={(e) => setNewFinalAt(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}>
+                    <input
+                      type="checkbox"
+                      checked={newMakeActive}
+                      onChange={(e) => setNewMakeActive(e.target.checked)}
+                    />
+                    Activate immediately (deactivates current active cycle)
+                  </label>
+                  <button type="submit" disabled={busy} className="cta-btn sm">
+                    Create Cycle
+                  </button>
+                </div>
+              </form>
             </div>
 
-            <form onSubmit={createNewCycle} style={{ borderTop: "1px solid var(--rule)", paddingTop: 14, display: "grid", gridTemplateColumns: "100px 1fr auto", gap: 10, alignItems: "end" }}>
-              <div>
-                <label className="portal-label">New Year</label>
-                <input className="portal-input" type="number" value={newYear} onChange={(e) => setNewYear(e.target.value)} required />
-              </div>
-              <div>
-                <label className="portal-label">Cycle Title</label>
-                <input className="portal-input" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} required />
-              </div>
-              <button type="submit" disabled={busy} className="cta-btn sm">
-                Create Cycle
-              </button>
-            </form>
+            <div className="portal-card-bone" style={{ textAlign: "center", display: "grid", gap: 12, justifyItems: "center" }}>
+              <div className="mono-tag">Project on Stage Screen</div>
+              <h3 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}>
+                People&apos;s Choice QR Code
+              </h3>
+              <img
+                src={`/api/tenants/${tenant.slug}/admin/vote-qr`}
+                alt="QR code for People's Choice ballot"
+                style={{ width: 220, height: 220, border: "2px solid var(--navy)", background: "#fff", padding: 8 }}
+              />
+              <Link href={`/${tenant.slug}/vote`} className="cta-btn ghost sm">
+                Open Ballot Page →
+              </Link>
+            </div>
           </div>
 
-          <div className="portal-card-bone" style={{ textAlign: "center", display: "grid", gap: 12, justifyItems: "center" }}>
-            <div className="mono-tag">Project on Stage Screen</div>
-            <h3 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}>
-              People&apos;s Choice QR Code
-            </h3>
-            <img
-              src={`/api/tenants/${tenant.slug}/admin/vote-qr`}
-              alt="QR code for People's Choice ballot"
-              style={{ width: 220, height: 220, border: "2px solid var(--navy)", background: "#fff", padding: 8 }}
+          {showCycleEditor && (
+            <AdminCycleEditor
+              tenantSlug={tenant.slug}
+              cycle={cycle}
+              onSaved={(updated, message) => {
+                setCycle(updated);
+                setCyclesList((prev) =>
+                  prev.map((c) => (c.id === updated.id ? updated : c))
+                );
+                setError(null);
+                setNotice(message);
+                router.refresh();
+              }}
+              onError={(msg) => {
+                setNotice(null);
+                setError(msg);
+              }}
             />
-            <Link href={`/${tenant.slug}/vote`} className="cta-btn ghost sm">
-              Open Ballot Page →
-            </Link>
-          </div>
+          )}
         </div>
       )}
 
@@ -588,14 +969,26 @@ export function AdminConsoleClient({
                   <th style={{ padding: "10px 8px" }}>College</th>
                   <th style={{ padding: "10px 8px" }}>Deck</th>
                   <th style={{ padding: "10px 8px" }}>Status</th>
+                  <th style={{ padding: "10px 8px" }}>Details</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredApps.map((a) => (
-                  <tr key={a.id} style={{ borderBottom: "1px solid var(--rule)" }}>
+                  <tr
+                    key={a.id}
+                    onClick={() => setInspectAppId(a.id)}
+                    style={{ borderBottom: "1px solid var(--rule)", cursor: "pointer" }}
+                  >
                     <td style={{ padding: "10px 8px" }}>
                       <div style={{ fontWeight: 700, color: "var(--navy)" }}>{a.businessName}</div>
-                      <div style={{ fontSize: 12, color: "var(--ink-3)" }}>{a.members.length} member(s)</div>
+                      <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                        {a.members.length} member(s)
+                        {a.deadlineOverrideUntil && (
+                          <span className="portal-badge amber" style={{ marginLeft: 6 }}>
+                            Extended
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td style={{ padding: "10px 8px" }}>
                       <div>{a.leadName}</div>
@@ -608,7 +1001,7 @@ export function AdminConsoleClient({
                       </span>
                     </td>
                     <td style={{ padding: "10px 8px" }}>{a.college}</td>
-                    <td style={{ padding: "10px 8px" }}>
+                    <td style={{ padding: "10px 8px" }} onClick={(e) => e.stopPropagation()}>
                       {a.initialDeckUrl ? (
                         <a href={a.initialDeckUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--green)", fontWeight: 700 }}>
                           {a.initialDeckSlideCount ?? "?"} slides
@@ -618,9 +1011,20 @@ export function AdminConsoleClient({
                       )}
                     </td>
                     <td style={{ padding: "10px 8px" }}>
-                      <span className={a.status === "finalist" ? "portal-badge green" : "portal-badge"}>
-                        {a.status}
+                      <span className={a.status === "finalist" ? "portal-badge green" : a.status === "withdrawn" ? "portal-badge red" : "portal-badge"}>
+                        {a.status === "alternate" && a.alternateOrder
+                          ? `alt #${a.alternateOrder}`
+                          : a.status}
                       </span>
+                    </td>
+                    <td style={{ padding: "10px 8px" }} onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => setInspectAppId(a.id)}
+                        className="cta-btn ghost sm"
+                      >
+                        <Eye size={13} /> Inspect
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -681,16 +1085,73 @@ export function AdminConsoleClient({
               </div>
               <div style={{ display: "grid", gap: 8 }}>
                 {roster.map((m) => (
-                  <div key={m.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, border: "1px solid var(--rule)", fontSize: 14 }}>
+                  <div
+                    key={m.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      flexWrap: "wrap",
+                      padding: 10,
+                      border: "1px solid var(--rule)",
+                      opacity: m.isActive ? 1 : 0.65,
+                      fontSize: 14,
+                    }}
+                  >
                     <div>
                       <strong>{m.displayName || m.invitedEmail}</strong>{" "}
                       <span className="portal-badge">{m.role}</span>
-                      {m.isStandIn && <span className="portal-badge amber" style={{ marginLeft: 4 }}>Stand-in</span>}
-                      <div style={{ fontSize: 12, color: "var(--ink-3)" }}>{m.invitedEmail}</div>
+                      {m.isStandIn && (
+                        <span className="portal-badge amber" style={{ marginLeft: 4 }}>
+                          Stand-in
+                        </span>
+                      )}
+                      {!m.isActive && (
+                        <span className="portal-badge red" style={{ marginLeft: 4 }}>
+                          Inactive
+                        </span>
+                      )}
+                      <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                        {m.invitedEmail} · {m.acceptedAt ? "Accepted" : "Pending invite"}
+                      </div>
                     </div>
-                    <span className={m.acceptedAt ? "portal-badge green" : "portal-badge amber"}>
-                      {m.acceptedAt ? "Ready" : "Pending"}
-                    </span>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      {m.inviteToken && !m.acceptedAt && (
+                        <button
+                          type="button"
+                          onClick={() => copyInviteLink(m)}
+                          className="cta-btn ghost sm"
+                        >
+                          {copiedInviteId === m.id ? (
+                            <>
+                              <Check size={12} /> Copied!
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={12} /> Copy Invite Link
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => togglePanelistActive(m)}
+                        className="cta-btn ghost sm"
+                      >
+                        {m.isActive ? "Deactivate" : "Reactivate"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Remove ${m.displayName || m.invitedEmail}`}
+                        onClick={() => setConfirmAction({ kind: "remove_panelist", member: m })}
+                        className="cta-btn danger sm"
+                      >
+                        <Trash2 size={12} /> Remove
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -738,8 +1199,10 @@ export function AdminConsoleClient({
                         )}
                       </td>
                       <td style={{ padding: "10px 8px" }}>
-                        <span className={row.status === "finalist" ? "portal-badge green" : "portal-badge"}>
-                          {row.status}
+                        <span className={row.status === "finalist" ? "portal-badge green" : row.status === "alternate" ? "portal-badge amber" : "portal-badge"}>
+                          {row.status === "alternate" && row.alternateOrder
+                            ? `alternate #${row.alternateOrder}`
+                            : row.status}
                         </span>
                       </td>
                       <td style={{ padding: "10px 8px" }}>
@@ -755,7 +1218,14 @@ export function AdminConsoleClient({
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => setAppStatus(row.id, "alternate", true)}
+                            onClick={() =>
+                              setAppStatus(
+                                row.id,
+                                "alternate",
+                                true,
+                                row.alternateOrder ?? nextAlternateOrder(orderedAlternates)
+                              )
+                            }
                             className="cta-btn ghost sm"
                           >
                             Alt
@@ -774,6 +1244,161 @@ export function AdminConsoleClient({
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Finalist Pitch Order & Ordered Alternates Management */}
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
+            <div className="portal-card" style={{ display: "grid", gap: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <h3 className="font-display" style={{ fontSize: 26, color: "var(--navy)", margin: 0 }}>
+                  Finalist Pitch Order ({orderedFinalists.length})
+                </h3>
+                {orderedFinalists.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={savePitchOrder}
+                    className="cta-btn sm"
+                  >
+                    Save Pitch Order
+                  </button>
+                )}
+              </div>
+              {orderedFinalists.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 14, color: "var(--ink-3)" }}>
+                  Promote finalists above to arrange their live stage pitch order.
+                </p>
+              ) : (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {orderedFinalists.map((f, idx) => (
+                    <div
+                      key={f.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 10,
+                        padding: "8px 12px",
+                        border: "1px solid var(--rule)",
+                        background: "var(--bone)",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="portal-badge green">#{idx + 1}</span>
+                        <div>
+                          <strong style={{ color: "var(--navy)" }}>{f.businessName}</strong>
+                          <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                            {f.leadName} · {f.college}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          aria-label={`Move ${f.businessName} up`}
+                          onClick={() =>
+                            setPitchOrderIds((ids) => reorderPitchOrder(ids, idx, "up"))
+                          }
+                          className="cta-btn ghost sm"
+                        >
+                          <ArrowUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === orderedFinalists.length - 1}
+                          aria-label={`Move ${f.businessName} down`}
+                          onClick={() =>
+                            setPitchOrderIds((ids) => reorderPitchOrder(ids, idx, "down"))
+                          }
+                          className="cta-btn ghost sm"
+                        >
+                          <ArrowDown size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="portal-card-bone" style={{ display: "grid", gap: 12 }}>
+              <h3 className="font-display" style={{ fontSize: 26, color: "var(--navy)", margin: 0 }}>
+                Ordered Alternates ({orderedAlternates.length})
+              </h3>
+              {orderedAlternates.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 14, color: "var(--ink-3)" }}>
+                  Mark entries as <strong>Alt</strong> on the leaderboard to build your standby waitlist.
+                </p>
+              ) : (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {orderedAlternates.map((alt) => (
+                    <div
+                      key={alt.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        padding: "10px 12px",
+                        border: "1px solid var(--rule)",
+                        background: "#fff",
+                      }}
+                    >
+                      <div>
+                        <strong style={{ color: "var(--navy)" }}>{alt.businessName}</strong>
+                        <div style={{ fontSize: 12, color: "var(--ink-3)" }}>
+                          {alt.leadName} · {alt.college}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <label style={{ fontSize: 12, color: "var(--ink-3)" }}>Order #</label>
+                        <input
+                          type="number"
+                          min={1}
+                          className="portal-input"
+                          style={{ width: 64, padding: "6px 8px" }}
+                          value={altOrderDrafts[alt.id] ?? ""}
+                          onChange={(e) =>
+                            setAltOrderDrafts((prev) => ({
+                              ...prev,
+                              [alt.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            const num = Number(altOrderDrafts[alt.id]);
+                            setAppStatus(
+                              alt.id,
+                              "alternate",
+                              false,
+                              Number.isInteger(num) && num >= 1 ? num : null
+                            );
+                          }}
+                          className="cta-btn ghost sm"
+                        >
+                          Save #
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            setConfirmAction({ kind: "promote_alternate", app: alt })
+                          }
+                          className="cta-btn sm"
+                        >
+                          Promote Alternate
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -853,7 +1478,7 @@ export function AdminConsoleClient({
                       <span>{r.votes} ({r.percentage}%)</span>
                     </div>
                     <div style={{ height: 6, background: "var(--bone)", marginTop: 6 }}>
-                      <div style={{ height: "100%", width: `${r.percentage}%`, background: "var(--green)" }} />
+                      <div style={{ height: 100, maxHeight: "100%", width: `${r.percentage}%`, background: "var(--green)" }} />
                     </div>
                   </div>
                 ))}
@@ -868,7 +1493,7 @@ export function AdminConsoleClient({
               </h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 16 }}>
                 <div>
-                  <label className="portal-label">1st Place ($1,000)</label>
+                  <label className="portal-label">1st Place</label>
                   <select className="portal-select" value={firstId} onChange={(e) => setFirstId(e.target.value)}>
                     <option value="">Select...</option>
                     {deliberation.leaderboard.map((r) => (
@@ -877,7 +1502,7 @@ export function AdminConsoleClient({
                   </select>
                 </div>
                 <div>
-                  <label className="portal-label">2nd Place ($500)</label>
+                  <label className="portal-label">2nd Place</label>
                   <select className="portal-select" value={secondId} onChange={(e) => setSecondId(e.target.value)}>
                     <option value="">Select...</option>
                     {deliberation.leaderboard.map((r) => (
@@ -886,7 +1511,7 @@ export function AdminConsoleClient({
                   </select>
                 </div>
                 <div>
-                  <label className="portal-label">3rd Place ($250)</label>
+                  <label className="portal-label">3rd Place</label>
                   <select className="portal-select" value={thirdId} onChange={(e) => setThirdId(e.target.value)}>
                     <option value="">Select...</option>
                     {deliberation.leaderboard.map((r) => (
@@ -895,7 +1520,7 @@ export function AdminConsoleClient({
                   </select>
                 </div>
                 <div>
-                  <label className="portal-label">People&apos;s Choice ($50)</label>
+                  <label className="portal-label">People&apos;s Choice</label>
                   <select className="portal-select" value={pcId} onChange={(e) => setPcId(e.target.value)}>
                     <option value="">Select...</option>
                     {deliberation.leaderboard.map((r) => (
@@ -978,6 +1603,97 @@ export function AdminConsoleClient({
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Application Detail Drawer */}
+      {inspectAppId && (
+        <AdminApplicationDrawer
+          tenantSlug={tenant.slug}
+          applicationId={inspectAppId}
+          onClose={() => setInspectAppId(null)}
+          onOverrideUpdated={(appId, deadlineOverrideUntil) => {
+            setApps((prev) =>
+              prev.map((a) =>
+                a.id === appId ? { ...a, deadlineOverrideUntil } : a
+              )
+            );
+          }}
+        />
+      )}
+
+      {/* Confirmation Dialog for Remove Panelist / Promote Alternate */}
+      {confirmAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 120,
+            background: "rgba(14, 29, 44, 0.65)",
+            display: "grid",
+            placeItems: "center",
+            padding: 20,
+          }}
+        >
+          <div className="portal-card" style={{ maxWidth: 460, width: "100%", display: "grid", gap: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#991b1b" }}>
+              <AlertTriangle size={22} />
+              <h2 className="font-display" style={{ fontSize: 28, margin: 0, color: "var(--navy)" }}>
+                {confirmAction.kind === "remove_panelist"
+                  ? "Remove Panelist?"
+                  : "Promote Alternate to Finalist?"}
+              </h2>
+            </div>
+            <p style={{ margin: 0, fontSize: 15, color: "var(--ink-2)" }}>
+              {confirmAction.kind === "remove_panelist" ? (
+                <>
+                  Remove{" "}
+                  <strong>
+                    {confirmAction.member.displayName || confirmAction.member.invitedEmail}
+                  </strong>{" "}
+                  ({confirmAction.member.role}) from this cycle&apos;s roster?
+                </>
+              ) : (
+                <>
+                  Promote <strong>{confirmAction.app.businessName}</strong> from
+                  the standby waitlist to Finalist? This immediately notifies the
+                  lead applicant by email.
+                </>
+              )}
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirmAction(null)}
+                className="cta-btn ghost sm"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  confirmAction.kind === "remove_panelist"
+                    ? removePanelist(confirmAction.member)
+                    : executePromoteAlternate(confirmAction.app)
+                }
+                className={
+                  confirmAction.kind === "remove_panelist"
+                    ? "cta-btn danger sm"
+                    : "cta-btn sm"
+                }
+              >
+                {busy
+                  ? "Working..."
+                  : confirmAction.kind === "remove_panelist"
+                  ? "Yes, Remove"
+                  : "Yes, Promote & Notify"}
+              </button>
+            </div>
           </div>
         </div>
       )}
