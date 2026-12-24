@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Plus, Trash2, Upload } from "lucide-react";
 import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
+import { uploadDeck } from "@/lib/upload-deck";
 import {
   DESCRIPTION_MAX_LENGTH,
   RATIONALE_MAX_LENGTH,
@@ -159,6 +160,7 @@ export function ApplicationFormClient({
 
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [failedDeck, setFailedDeck] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -319,6 +321,7 @@ export function ApplicationFormClient({
     setError(null);
     setStatusMsg(null);
     clearFieldError("deck");
+    setFailedDeck(null);
 
     if (!businessName.trim()) {
       setFieldErrors((prev) => ({
@@ -339,35 +342,20 @@ export function ApplicationFormClient({
     }
 
     setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("kind", "initial");
-      fd.append("file", file);
-      const res = await fetch(
-        `/api/tenants/${tenantSlug}/applications/${currentId}/deck`,
-        { method: "POST", body: fd }
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        setFieldErrors((prev) => ({
-          ...prev,
-          deck: data.error || "Deck upload rejected.",
-        }));
-        setError(data.error || "Deck upload rejected.");
-        return;
-      }
-      setDeckUrl(data.url);
-      setDeckFilename(data.filename);
-      setDeckSlides(data.slideCount);
-      clearFieldError("deck");
-      setStatusMsg(
-        `Deck uploaded: ${data.filename} (${data.slideCount} / ${cycle.maxSlides} slides ✓)`
-      );
-    } catch {
-      setError("Network error during PDF upload.");
-    } finally {
-      setUploading(false);
+    const result = await uploadDeck(tenantSlug, currentId, "initial", file);
+    setUploading(false);
+    if (!result.ok) {
+      setFailedDeck(result.canRetry ? file : null);
+      setFieldErrors((prev) => ({ ...prev, deck: result.error }));
+      setError(result.error);
+      return;
     }
+    setDeckUrl(result.url);
+    setDeckFilename(result.filename);
+    setDeckSlides(result.slideCount);
+    setStatusMsg(
+      `Deck uploaded: ${result.filename} (${result.slideCount} / ${cycle.maxSlides} slides ✓)`
+    );
   }
 
   if (!phoneVerified) {
@@ -666,7 +654,7 @@ export function ApplicationFormClient({
               <Upload size={22} color="var(--green)" />
               <span>
                 {uploading
-                  ? "Checking slide count & uploading..."
+                  ? "Uploading & checking slide count..."
                   : deckUrl
                   ? "Replace PDF Pitch Deck"
                   : "Upload PDF Pitch Deck *"}
@@ -680,6 +668,8 @@ export function ApplicationFormClient({
               disabled={uploading}
               onChange={(e) => {
                 const file = e.target.files?.[0];
+                // Cleared so that choosing the same file again starts a new upload.
+                e.target.value = "";
                 if (file) handleDeckUpload(file);
               }}
             />
@@ -718,6 +708,16 @@ export function ApplicationFormClient({
             )}
             {fieldErrors.deck && (
               <div className="field-error-text">{fieldErrors.deck}</div>
+            )}
+            {failedDeck && !uploading && (
+              <button
+                type="button"
+                className="cta-btn ghost sm"
+                style={{ marginTop: 10 }}
+                onClick={() => handleDeckUpload(failedDeck)}
+              >
+                Try {failedDeck.name} again
+              </button>
             )}
           </div>
           <div>

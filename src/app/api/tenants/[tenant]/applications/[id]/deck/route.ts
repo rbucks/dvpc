@@ -1,190 +1,109 @@
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, cycles } from "@/db/schema";
-import { lockApplication } from "@/lib/application-lock";
-import {
-  getCaller,
-  getCurrentUser,
-  getTenantBySlug,
-  isDeadlineOpenForCycle,
-  isFinalistActionLocked,
-  isPhoneVerifiedForTenant,
-} from "@/lib/session";
-import { MAX_PDF_BYTES, validatePdfDeck } from "@/lib/domain/pdf";
+import { deckUploads } from "@/db/schema";
 import { whileSignedIn } from "@/lib/access";
-import { readForm } from "@/lib/request-body";
-import { hideDraftAwards } from "@/lib/domain/results";
-import { StorageError, uploadPdfFile } from "@/lib/storage";
+import {
+  findOwnApplication,
+  incomingPath,
+  lockForUpload,
+  refuseUpload,
+  storageFailed,
+} from "@/lib/deck-uploads";
+import { MAX_PDF_BYTES } from "@/lib/domain/deck-size";
+import { readFile, readJson } from "@/lib/request-body";
+import { getCaller } from "@/lib/session";
+import { createUploadLink, receiveLocalUpload, usesLocalFiles } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
-/** Room for the other form fields and the boundaries around the file. */
-const FORM_OVERHEAD_BYTES = 64 * 1024;
+type Context = { params: Promise<{ tenant: string; id: string }> };
 
-/** Why this deck cannot be uploaded now, or null if it can. */
-function refuseUpload(
-  kind: "initial" | "final",
-  app: typeof applications.$inferSelect,
-  cycle: typeof cycles.$inferSelect
-): NextResponse | null {
-  if (kind === "initial") {
-    if (!isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)) {
-      return NextResponse.json(
-        { error: "The deadline for initial deck uploads has passed." },
-        { status: 403 }
-      );
-    }
-  } else {
-    if (app.status !== "finalist") {
-      return NextResponse.json(
-        { error: "Final-draft decks can only be uploaded by finalists." },
-        { status: 403 }
-      );
-    }
-    if (isFinalistActionLocked(cycle.phase)) {
-      return NextResponse.json(
-        {
-          error:
-            "Final-draft deck uploads are locked once the live final begins.",
-        },
-        { status: 403 }
-      );
-    }
-  }
-  return null;
-}
+/** How long the browser has to send the file and ask for it to be attached. */
+const UPLOAD_MINUTES = 15;
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ tenant: string; id: string }> }
-) {
-  // Do not take a file this large from someone who is not signed in. This is only a first
-  // check: the one that counts comes after the upload has arrived.
-  if (!(await getCurrentUser())) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  const formData = await readForm(req, MAX_PDF_BYTES + FORM_OVERHEAD_BYTES);
+/** Step 1 of an upload (see deck-uploads.ts): gives permission to send one deck. */
+export async function POST(req: NextRequest, context: Context) {
+  const body = (await readJson(req)) as { kind?: unknown; filename?: unknown } | null;
   const caller = await getCaller();
   if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { user } = caller;
 
   const { tenant: slug, id } = await context.params;
-  const tenant = await getTenantBySlug(slug);
-  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+  const found = await findOwnApplication(caller, slug, id);
+  if (found instanceof NextResponse) return found;
+  const { tenant, app, cycle } = found;
 
-  if (!isPhoneVerifiedForTenant(user, tenant)) {
+  // A page opened before this version sends the file itself here, which is not accepted.
+  const kind = body?.kind;
+  if (kind !== "initial" && kind !== "final") {
     return NextResponse.json(
-      {
-        error: "Verify your phone number before uploading a pitch deck.",
-        code: "PHONE_VERIFICATION_REQUIRED",
-      },
-      { status: 403 }
-    );
-  }
-
-  const [app] = await db
-    .select()
-    .from(applications)
-    .where(and(eq(applications.id, id), eq(applications.tenantId, tenant.id)))
-    .limit(1);
-
-  if (!app) return NextResponse.json({ error: "Application not found" }, { status: 404 });
-  if (app.leadUserId !== user.id) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const [cycle] = await db
-    .select()
-    .from(cycles)
-    .where(eq(cycles.id, app.cycleId))
-    .limit(1);
-  if (!cycle) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
-
-  if (!formData) {
-    return NextResponse.json(
-      { error: "The upload is incomplete or larger than 20 MB. Please try again." },
+      { error: "Please reload the page and upload your deck again." },
       { status: 400 }
     );
   }
-  const kind = formData.get("kind") === "final" ? "final" : "initial";
-  const file = formData.get("file");
-
-  if (!(file instanceof File)) {
-    return NextResponse.json({ error: "Missing PDF file." }, { status: 400 });
-  }
-
   const refused = refuseUpload(kind, app, cycle);
   if (refused) return refused;
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const validation = await validatePdfDeck(buffer, cycle.maxSlides);
-  if (!validation.ok) {
-    return NextResponse.json(
-      { error: validation.error, pageCount: validation.pageCount },
-      { status: 400 }
-    );
-  }
-
-  const safeFilename = (file.name || "pitch-deck.pdf").replace(
-    /[^a-zA-Z0-9._-]/g,
-    "_"
-  );
-  const key = `${tenant.slug}/${cycle.slug}/${app.id}-${kind}-${Date.now()}.pdf`;
-  let uploaded: Awaited<ReturnType<typeof uploadPdfFile>>;
+  const name = typeof body?.filename === "string" && body.filename ? body.filename : "pitch-deck.pdf";
+  const upload: typeof deckUploads.$inferSelect = {
+    id: randomUUID(),
+    applicationId: app.id,
+    kind,
+    userId: caller.user.id,
+    filename: name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-200),
+    expiresAt: new Date(Date.now() + UPLOAD_MINUTES * 60_000),
+  };
+  let link: string | null;
   try {
-    uploaded = await uploadPdfFile({ key, buffer, contentType: "application/pdf" });
+    link = await createUploadLink(incomingPath(upload), upload.expiresAt);
   } catch (error) {
-    if (!(error instanceof StorageError)) throw error;
-    console.error(`[storage] ${error.message}`);
-    return NextResponse.json(
-      {
-        error:
-          "We couldn't save your deck just now. Your entry hasn't changed. Please try again later, or contact the organizers if it keeps happening.",
-        code: "STORAGE_UNAVAILABLE",
-      },
-      { status: 503 }
-    );
+    return storageFailed(error);
   }
 
-  const updates =
-    kind === "initial"
-      ? {
-          initialDeckUrl: uploaded.url,
-          initialDeckFilename: safeFilename,
-          initialDeckSlideCount: validation.pageCount,
-          updatedAt: new Date(),
-        }
-      : {
-          finalDeckUrl: uploaded.url,
-          finalDeckFilename: safeFilename,
-          finalDeckSlideCount: validation.pageCount,
-          updatedAt: new Date(),
-        };
-
-  // The upload takes time, so check again before attaching the file.
-  const result = await whileSignedIn(caller, async (tx) => {
-    const locked = await lockApplication(tx, tenant.id, app.id);
-    if (!locked) {
-      return NextResponse.json({ error: "Application not found" }, { status: 404 });
-    }
-    const refusedNow = refuseUpload(kind, locked.app, locked.cycle);
-    if (refusedNow) return refusedNow;
-    const [updated] = await tx
-      .update(applications)
-      .set(updates)
-      .where(eq(applications.id, app.id))
-      .returning();
-    return hideDraftAwards(updated, locked.cycle.resultsPublished);
+  const refusedNow = await whileSignedIn(caller, async (tx) => {
+    const locked = await lockForUpload(tx, caller, tenant.id, app.id, kind);
+    if (locked instanceof NextResponse) return locked;
+    await tx
+      .insert(deckUploads)
+      .values(upload)
+      .onConflictDoUpdate({ target: [deckUploads.applicationId, deckUploads.kind], set: upload });
+    return null;
   });
-  if (result instanceof NextResponse) return result;
+  if (refusedNow) return refusedNow;
 
   return NextResponse.json({
-    ok: true,
-    url: uploaded.url,
-    filename: safeFilename,
-    slideCount: validation.pageCount,
-    maxSlides: cycle.maxSlides,
-    application: result,
+    uploadId: upload.id,
+    uploadUrl:
+      link ?? `/api/tenants/${tenant.slug}/applications/${app.id}/deck?upload=${upload.id}`,
   });
+}
+
+/**
+ * Step 2, only in local development without a store: receives the file that a deployment
+ * sends straight to storage. Everywhere else it does not exist and reads nothing.
+ */
+export async function PUT(req: NextRequest, context: Context) {
+  if (!usesLocalFiles()) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const file = await readFile(req, MAX_PDF_BYTES);
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { id } = await context.params;
+  const [upload] = await db
+    .select()
+    .from(deckUploads)
+    .where(
+      and(
+        eq(deckUploads.id, req.nextUrl.searchParams.get("upload") ?? ""),
+        eq(deckUploads.applicationId, id),
+        eq(deckUploads.userId, caller.user.id),
+        gt(deckUploads.expiresAt, new Date())
+      )
+    );
+  if (!upload) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!file) return NextResponse.json({ error: "The file is too large." }, { status: 413 });
+  const saved = await receiveLocalUpload(incomingPath(upload), file);
+  return saved
+    ? NextResponse.json({ ok: true })
+    : NextResponse.json({ error: "This file already exists." }, { status: 409 });
 }

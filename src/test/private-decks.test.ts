@@ -2,10 +2,8 @@ import fs from "fs/promises";
 import path from "path";
 import { put } from "@vercel/blob";
 import { NextRequest } from "next/server";
-import { PDFDocument } from "pdf-lib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as download } from "@/app/api/uploads/[...key]/route";
-import { POST as uploadDeck } from "@/app/api/tenants/[tenant]/applications/[id]/deck/route";
 import { GET as getApp, PATCH as patchApp } from "@/app/api/tenants/[tenant]/applications/[id]/route";
 import { GET as myApps } from "@/app/api/tenants/[tenant]/applications/route";
 import { GET as adminApps } from "@/app/api/tenants/[tenant]/admin/applications/route";
@@ -19,15 +17,16 @@ import DashboardPage from "@/app/[tenant]/dashboard/page";
 import JudgePage from "@/app/[tenant]/judge/page";
 import ScreenPage from "@/app/[tenant]/screen/page";
 import {
-  deployed, files, requests, resetFakeBlob, setStore, startFakeBlob, stopFakeBlob, STORE, TOKEN,
+  deployed, files, linkTo, requests, resetFakeBlob, setStore, startFakeBlob, stopFakeBlob, STORE, TOKEN,
 } from "./fake-blob";
 import {
   actAs, BASE, call, db, eq, makeApp, makeCycle, makeRole, makeTenant, renderedText, s, testState, verifiedUser,
 } from "./helpers";
+import { finish, makePdf, sendDeck, uploadDeck, type Kind } from "./upload-steps";
 
 type User = Awaited<ReturnType<typeof verifiedUser>>;
-type Kind = "initial" | "final";
-const RAW = /blob\.vercel-storage\.com|vercel_blob_rw|SuperSecret/;
+const RAW = /blob\.vercel-storage\.com|vercel_blob_rw|SuperSecret|vercel-blob-(delegation|signature)/;
+const CHECK = linkTo("store-check.txt");
 const UPLOADS = path.resolve(".local-uploads");
 let n = 0;
 let slug: string;
@@ -39,9 +38,7 @@ let logs: string[];
 
 beforeAll(async () => {
   await startFakeBlob();
-  const doc = await PDFDocument.create();
-  doc.addPage();
-  pdf = new Uint8Array(await doc.save());
+  pdf = await makePdf();
 });
 afterAll(async () => {
   await stopFakeBlob();
@@ -100,12 +97,9 @@ const setStatus = (status: "draft" | "finalist" | "under_review") =>
     .update(s.applications)
     .set({ status, submittedAt: status === "draft" ? null : new Date() })
     .where(eq(s.applications.id, app.id));
-function upload(kind: Kind) {
-  const form = new FormData();
-  form.set("kind", kind);
-  form.set("file", new File([pdf], "deck.pdf", { type: "application/pdf" }));
-  return call(uploadDeck, who.owner, { tenant: slug, id: app.id }, { method: "POST", form });
-}
+const upload = (kind: Kind) => uploadDeck(who.owner, { tenant: slug, id: app.id }, kind, pdf);
+/** The decks in the store, without the file the app saves to see what kind of store it is. */
+const decks = () => [...files.keys()].filter((link) => link !== CHECK);
 async function open(user: User | null, url: string, headers: Record<string, string> = {}) {
   actAs(user);
   const key = new URL(url, BASE).pathname.replace(/^\/api\/uploads\//, "").split("/");
@@ -170,10 +164,11 @@ describe("a deck in production", () => {
 
   it("is stored privately, so its raw link alone opens nothing", async () => {
     await bothDecks();
-    expect([...files.keys()]).toHaveLength(2);
+    expect(decks()).toHaveLength(2);
     for (const link of files.keys()) expect(link).toContain(`${STORE}.private.blob.vercel-storage.com/`);
     const uploads = requests.filter((r) => r.method === "PUT");
-    expect(uploads.map((r) => r.headers["x-vercel-blob-access"])).toEqual(["private", "private"]);
+    expect(uploads.length).toBeGreaterThan(0);
+    for (const r of uploads) expect(r.headers["x-vercel-blob-access"]).toBe("private");
     await expect(fs.access(path.join(UPLOADS, slug))).rejects.toThrow();
   });
 
@@ -187,7 +182,9 @@ describe("a deck in production", () => {
     const res = await upload("initial");
     expect(res.status).toBe(200);
     expect((await open(who.owner, res.json.url)).status).toBe(200);
-    expect(requests.every((r) => r.headers.authorization?.startsWith("Bearer e30."))).toBe(true);
+    const fromTheApp = requests.filter((r) => !r.path.includes("vercel-blob-signature"));
+    expect(requests.length - fromTheApp.length).toBe(1);
+    expect(fromTheApp.every((r) => r.headers.authorization?.startsWith("Bearer e30."))).toBe(true);
   });
 
   it("has headers that keep it out of every cache and stop content sniffing", async () => {
@@ -312,13 +309,14 @@ describe("storage that is not set up correctly", () => {
     ["down", () => { deployed(); setStore("down"); }, /not available/i],
   ];
   for (const kind of ["initial", "final"] as const) {
-    it.each(cases)(`fails a ${kind} upload and changes nothing: %s`, async (_name, arrange, advice) => {
+    it.each(cases)(`fails a ${kind} upload before the browser sends anything: %s`, async (_name, arrange, advice) => {
       if (kind === "final") await setStatus("finalist");
       const before = await row();
       arrange();
       const res = await upload(kind).catch((e) => ({ status: "crashed", json: null, text: String(e) }));
       expect(await row()).toEqual(before);
       expect([...files.keys()]).toEqual([]);
+      expect(requests.filter((r) => r.path.includes("vercel-blob-signature"))).toEqual([]);
       await expect(fs.access(path.join(UPLOADS, slug))).rejects.toThrow();
       expect(res.status).toBe(503);
       expect(res.json).toEqual({
@@ -329,6 +327,23 @@ describe("storage that is not set up correctly", () => {
       expect(logs.join("\n")).not.toMatch(RAW);
     });
   }
+
+  it.each(["down", "denied", "public-refuses", "public-accepts"] as const)(
+    "a store that becomes %s before the deck is attached changes nothing", async (mode) => {
+      deployed();
+      const params = { tenant: slug, id: app.id };
+      const before = await row();
+      const uploadId = await sendDeck(who.owner, params, "initial", pdf);
+      setStore(mode);
+      const res = await finish(who.owner, params, uploadId);
+      expect([res.status, res.json.code]).toEqual([503, "STORAGE_UNAVAILABLE"]);
+      expect(await row()).toEqual(before);
+      expect([...files.keys()].filter((link) => link.includes(".public."))).toEqual([]);
+      expect(logs.join("\n")).not.toMatch(RAW);
+      setStore("private");
+      expect((await finish(who.owner, params, uploadId)).status).toBe(200);
+    }
+  );
 
   it("fails a download with a plain message, and only for people allowed to see the deck", async () => {
     deployed();

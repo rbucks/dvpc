@@ -154,6 +154,8 @@ export interface CallOptions {
   search?: string;
   cookie?: string;
   form?: FormData;
+  /** Bytes sent as they are, like a file. */
+  raw?: Uint8Array<ArrayBuffer>;
 }
 
 /** Calls a route handler as the given user and returns status plus parsed JSON. */
@@ -233,7 +235,7 @@ async function send<P>(
   const req = new NextRequest(`${BASE}/api/test${opts.search ?? ""}`, {
     method: opts.method ?? (hasBody || opts.form ? "POST" : "GET"),
     headers: hasBody ? { "content-type": "application/json" } : undefined,
-    body: hasBody ? JSON.stringify(opts.body) : opts.form,
+    body: hasBody ? JSON.stringify(opts.body) : (opts.form ?? opts.raw),
   });
   const res = await handler(req, { params: Promise.resolve(params) });
   const text = await res.text();

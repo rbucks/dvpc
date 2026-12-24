@@ -1,0 +1,142 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, eq, gt } from "drizzle-orm";
+import { db } from "@/db";
+import { applications, deckUploads } from "@/db/schema";
+import { whileSignedIn } from "@/lib/access";
+import {
+  findOwnApplication,
+  incomingPath,
+  lockForUpload,
+  refuseUpload,
+  storageFailed,
+} from "@/lib/deck-uploads";
+import { MAX_PDF_BYTES, validatePdfDeck } from "@/lib/domain/pdf";
+import { hideDraftAwards } from "@/lib/domain/results";
+import { readJson } from "@/lib/request-body";
+import { getCaller } from "@/lib/session";
+import { deleteUnused, readAtMost, uploadPdfFile } from "@/lib/storage";
+
+export const runtime = "nodejs";
+
+const uploadIsOver = () =>
+  NextResponse.json(
+    { error: "This upload has expired or was replaced by a newer one. Please choose your deck again." },
+    { status: 409 }
+  );
+
+/** Step 3 of an upload (see deck-uploads.ts): checks the stored file and attaches it. */
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ tenant: string; id: string }> }
+) {
+  const body = (await readJson(req)) as { uploadId?: unknown } | null;
+  const caller = await getCaller();
+  if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug, id } = await context.params;
+  const found = await findOwnApplication(caller, slug, id);
+  if (found instanceof NextResponse) return found;
+  const { tenant, app, cycle } = found;
+
+  const [upload] = await db
+    .select()
+    .from(deckUploads)
+    .where(
+      and(
+        eq(deckUploads.id, typeof body?.uploadId === "string" ? body.uploadId : ""),
+        eq(deckUploads.applicationId, app.id),
+        eq(deckUploads.userId, caller.user.id),
+        gt(deckUploads.expiresAt, new Date())
+      )
+    );
+  if (!upload) return uploadIsOver();
+  const { kind } = upload;
+  const thisUpload = eq(deckUploads.id, upload.id);
+  const incoming = incomingPath(upload);
+
+  /** Ends the upload without attaching it. */
+  const discard = async (answer: NextResponse) => {
+    await db.delete(deckUploads).where(thisUpload);
+    await deleteUnused(incoming);
+    return answer;
+  };
+
+  const refused = refuseUpload(kind, app, cycle);
+  if (refused) return discard(refused);
+
+  let file: Buffer | null;
+  try {
+    // One byte more than allowed is enough to see that a file is too large.
+    file = await readAtMost(incoming, MAX_PDF_BYTES + 1);
+  } catch (error) {
+    return storageFailed(error);
+  }
+  if (!file) {
+    return NextResponse.json(
+      { error: "Your deck didn't arrive. Please try again." },
+      { status: 409 }
+    );
+  }
+  const validation = await validatePdfDeck(file, cycle.maxSlides);
+  if (!validation.ok) {
+    return discard(
+      NextResponse.json(
+        { error: validation.error, pageCount: validation.pageCount },
+        { status: 400 }
+      )
+    );
+  }
+
+  // Save the bytes that were just checked, not the stored file: that one could be replaced
+  // for as long as its upload link works.
+  let saved: Awaited<ReturnType<typeof uploadPdfFile>>;
+  try {
+    saved = await uploadPdfFile({
+      key: `${tenant.slug}/${cycle.slug}/${app.id}-${kind}-${upload.id}.pdf`,
+      buffer: file,
+    });
+  } catch (error) {
+    return storageFailed(error);
+  }
+
+  const result = await whileSignedIn(caller, async (tx) => {
+    const locked = await lockForUpload(tx, caller, tenant.id, app.id, kind);
+    // Deleting the permission uses it up, so only one request can ever attach this file.
+    const [permission] = await tx.delete(deckUploads).where(thisUpload).returning();
+    if (locked instanceof NextResponse) return locked;
+    if (!permission) return uploadIsOver();
+    const [updated] = await tx
+      .update(applications)
+      .set({
+        ...(kind === "initial"
+          ? {
+              initialDeckUrl: saved.url,
+              initialDeckFilename: upload.filename,
+              initialDeckSlideCount: validation.pageCount,
+            }
+          : {
+              finalDeckUrl: saved.url,
+              finalDeckFilename: upload.filename,
+              finalDeckSlideCount: validation.pageCount,
+            }),
+        updatedAt: new Date(),
+      })
+      .where(eq(applications.id, app.id))
+      .returning();
+    return hideDraftAwards(updated, locked.cycle.resultsPublished);
+  });
+  await deleteUnused(incoming);
+  if (result instanceof NextResponse) {
+    await deleteUnused(saved.url.replace("/api/uploads/", ""));
+    return result;
+  }
+
+  return NextResponse.json({
+    ok: true,
+    url: saved.url,
+    filename: upload.filename,
+    slideCount: validation.pageCount,
+    maxSlides: cycle.maxSlides,
+    application: result,
+  });
+}

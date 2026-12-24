@@ -1,15 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { PDFDocument } from "pdf-lib";
-import { File } from "buffer";
 import fs from "fs/promises";
 import path from "path";
 import {
   actAs, call, db, eq, findProps, makeApp, makeCycle, makeRole, makeTenant, s, verifiedUser,
 } from "./helpers";
+import { makePdf, uploadDeck } from "./upload-steps";
 import { LOCAL_UPLOAD_ROOT } from "@/lib/storage";
 import { GET as listApps } from "@/app/api/tenants/[tenant]/applications/route";
 import * as appRoute from "@/app/api/tenants/[tenant]/applications/[id]/route";
-import { POST as uploadDeck } from "@/app/api/tenants/[tenant]/applications/[id]/deck/route";
 import { POST as saveResults } from "@/app/api/tenants/[tenant]/admin/results/route";
 import DashboardPage from "@/app/[tenant]/dashboard/page";
 
@@ -28,15 +26,6 @@ beforeAll(async () => {
   app = await makeApp(cycle, lead.id, { status: "finalist" });
 });
 
-async function pdfForm() {
-  const doc = await PDFDocument.create();
-  doc.addPage();
-  const form = new FormData();
-  form.set("kind", "final");
-  form.set("file", new File([Buffer.from(await doc.save())], "deck.pdf") as unknown as Blob);
-  return form;
-}
-
 type Award = { awardRank: unknown; isPeoplesChoiceWinner: unknown };
 
 /** Every response that sends an applicant their own application. */
@@ -47,7 +36,7 @@ async function applicantViews(): Promise<Record<string, Award>> {
   const patch = (body: unknown) => call(appRoute.PATCH, lead, one, { method: "PATCH", body });
   const video = await patch({ youtubeVideoUrl: "https://youtu.be/x" });
   const confirm = await patch({ finalistAction: "confirm" });
-  const deck = await call(uploadDeck, lead, one, { form: await pdfForm() });
+  const deck = await uploadDeck(lead, one, "final", await makePdf());
   await fs.rm(path.join(LOCAL_UPLOAD_ROOT, "awards"), { recursive: true, force: true });
   actAs(lead);
   const page = findProps(

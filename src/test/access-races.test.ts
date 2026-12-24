@@ -1,8 +1,6 @@
-import { File } from "buffer";
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
-import { PDFDocument } from "pdf-lib";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as profile from "@/app/api/account/profile/route";
 import * as accept from "@/app/api/invites/[token]/accept/route";
@@ -19,6 +17,7 @@ import * as settings from "@/app/api/tenants/[tenant]/admin/settings/route";
 import * as appsRoute from "@/app/api/tenants/[tenant]/applications/route";
 import * as appRoute from "@/app/api/tenants/[tenant]/applications/[id]/route";
 import * as deck from "@/app/api/tenants/[tenant]/applications/[id]/deck/route";
+import * as deckFinish from "@/app/api/tenants/[tenant]/applications/[id]/deck/finish/route";
 import * as judging from "@/app/api/tenants/[tenant]/judging/[applicationId]/route";
 import * as screening from "@/app/api/tenants/[tenant]/screening/[assignmentId]/route";
 import * as recuse from "@/app/api/tenants/[tenant]/screening/[assignmentId]/recuse/route";
@@ -28,23 +27,24 @@ import {
   call, db, eq, hold, makeApp, makeCycle, makeRole, makeTenant, ownerPaths, s, signUp,
   verifiedUser, type CallOptions,
 } from "./helpers";
+import { makePdf, removeIncoming, sendDeck } from "./upload-steps";
 
 type User = { id: string; email: string; cookie: string };
 type Role = "admin" | "judge" | "screener";
 let n = 0;
-let pdf: Buffer;
+let pdf: Uint8Array<ArrayBuffer>;
 
 beforeAll(async () => {
-  const doc = await PDFDocument.create();
-  doc.addPage();
-  pdf = Buffer.from(await doc.save());
+  pdf = await makePdf();
 });
 afterEach(() => vi.restoreAllMocks());
 const slugs: string[] = [];
+const drafts: string[] = [];
 afterAll(async () => {
   for (const slug of slugs) {
     await fsp.rm(path.join(LOCAL_UPLOAD_ROOT, slug), { recursive: true, force: true });
   }
+  for (const id of drafts) await removeIncoming(id);
 });
 
 /** A school with an organizer, an entry, and one person who is about to lose access. */
@@ -70,6 +70,7 @@ async function world(kind: Role | "super" | "account") {
   const lead = kind === "account" ? person : await verifiedUser(`lead${n}@student.edu`);
   const app = await makeApp(cycle, lead.id, { status: "finalist" });
   const draft = await makeApp(cycle, lead.id);
+  drafts.push(draft.id);
   const submitted = await makeApp(cycle, lead.id, { status: "submitted" });
   const withdrawn = await makeApp(cycle, lead.id, { status: "withdrawn" });
   const screener = await verifiedUser(`other${n}@school.edu`);
@@ -266,18 +267,24 @@ const cases: Record<string, Case> = {
   },
   [`${T}/applications/[id]/deck POST`]: {
     who: "account",
-    request: (w) => {
-      const form = new FormData();
-      form.set("kind", "initial");
-      form.set("file", new File([pdf], "deck.pdf") as unknown as Blob);
-      return { handler: deck.POST, params: { id: w.draft.id }, form };
-    },
+    request: (w) => ({
+      handler: deck.POST, params: { id: w.draft.id }, body: { kind: "initial", filename: "deck.pdf" },
+    }),
+  },
+  [`${T}/applications/[id]/deck/finish POST`]: {
+    who: "account",
+    request: async (w) => ({
+      handler: deckFinish.POST,
+      params: { id: w.draft.id },
+      body: { uploadId: await sendDeck(w.person, { ...w.p, id: w.draft.id }, "initial", pdf) },
+    }),
   },
 };
 
 const TABLES = [
   s.user, s.phoneVerifications, s.tenants, s.tenantMemberships, s.cycles, s.cycleRoles,
   s.applications, s.applicationMembers, s.screeningAssignments, s.screeningScores, s.judgeScores,
+  s.deckUploads,
 ];
 /** Everything these routes can change, so a refused request can be shown to change nothing. */
 const contents = async () =>
@@ -328,7 +335,7 @@ describe("a request under way when its sender loses access changes nothing", () 
 });
 
 describe.each(Object.entries(ownerPaths))("when the owner takes an account back by %s", (_p, prepare) => {
-  it.each(["account/profile PATCH", `${T}/applications/[id] PATCH`, `${T}/applications/[id]/deck POST`])(
+  it.each(["account/profile PATCH", `${T}/applications/[id] PATCH`, `${T}/applications/[id]/deck POST`, `${T}/applications/[id]/deck/finish POST`])(
     "a held %s is refused and shows nothing",
     async (name) => {
       const w = await world("account");
@@ -405,16 +412,18 @@ describe("the list of routes", () => {
     const covered = new Set(Object.keys(cases).map((name) => name.split(",")[0]));
     // The auth library reads the body before it looks at the session; sign-in-race.test.ts
     // and phone-revocation.test.ts cover it. Anyone may vote, so no access can be lost.
-    const open = ["auth/[...all] POST", `${T}/vote POST`];
+    // Decks are sent to the app itself only in local development, which changes no rows;
+    // deck-uploads.test.ts covers it.
+    const open = ["auth/[...all] POST", `${T}/applications/[id]/deck PUT`, `${T}/vote POST`];
     expect(methods.filter((m) => !covered.has(m)).sort()).toEqual(open);
     expect(methods).toHaveLength(covered.size + open.length);
   });
 
   it("reads bodies only with the helpers that finish before the access check", () => {
     expect(files.filter((f) => /req\.(json|formData|text|arrayBuffer)\(/.test(source(f)))).toEqual([]);
-    for (const f of files.filter((f) => /\bread(Json|Form)\(/.test(source(f)))) {
+    for (const f of files.filter((f) => /\bread(Json|Form|File)\(/.test(source(f)))) {
       for (const handler of source(f).split("export async function ").slice(1)) {
-        const read = handler.search(/\bread(Json|Form)\(/);
+        const read = handler.search(/\bread(Json|Form|File)\(/);
         const check = handler.indexOf("getCaller()");
         if (read >= 0 && check >= 0) expect(read, f).toBeLessThan(check);
       }

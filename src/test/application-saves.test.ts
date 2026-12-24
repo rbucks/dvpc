@@ -1,12 +1,11 @@
 import { rm } from "fs/promises";
 import path from "path";
 import { Client } from "pg";
-import { PDFDocument } from "pdf-lib";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { DELETE, PATCH } from "@/app/api/tenants/[tenant]/applications/[id]/route";
-import { POST as uploadDeck } from "@/app/api/tenants/[tenant]/applications/[id]/deck/route";
 import { POST as createApp } from "@/app/api/tenants/[tenant]/applications/route";
 import { call, db, eq, makeApp, makeCycle, makeTenant, s, testState, verifiedUser } from "./helpers";
+import { finish, makePdf, sendDeck, start, uploadDeck } from "./upload-steps";
 
 type User = Awaited<ReturnType<typeof verifiedUser>>;
 let n = 0;
@@ -20,11 +19,7 @@ beforeEach(async () => {
   const tenant = await makeTenant(slug);
   cycle = await makeCycle(tenant.id);
   lead = await verifiedUser(`lead${n}@student.edu`);
-  if (!pdf) {
-    const doc = await PDFDocument.create();
-    doc.addPage();
-    pdf = new Uint8Array(await doc.save());
-  }
+  pdf ??= await makePdf();
 });
 afterAll(async () => {
   for (let i = 1; i <= n; i++) {
@@ -149,20 +144,24 @@ describe("a status change made while the applicant is saving", () => {
     expect((await row(app))?.status).toBe("submitted");
   });
 
-  it("stops a final deck upload when the entry is no longer a finalist", async () => {
+  it.each(deckSteps)("stops %s when the entry is no longer a finalist", async (_step, prepare) => {
     const app = await makeApp(cycle, lead.id, { status: "finalist" });
-    const res = await during(setStatus, [app.id, "withdrawn"], () => deck(app, "final"));
+    const step = await prepare(app, "final");
+    const res = await during(setStatus, [app.id, "withdrawn"], step);
     expect(res.status).toBe(403);
     expect((await row(app)).finalDeckUrl).toBeNull();
   });
 });
 
-function deck(app: App, kind: string) {
-  const form = new FormData();
-  form.set("kind", kind);
-  form.set("file", new File([pdf], "deck.pdf", { type: "application/pdf" }));
-  return call(uploadDeck, lead, params(app), { method: "POST", form });
-}
+const deck = (app: App, kind: "initial" | "final") => uploadDeck(lead, params(app), kind, pdf);
+/** Changes something during each step of an upload that checks the entry. */
+const deckSteps = [
+  ["asking to upload", async (app: App, kind: "initial" | "final") => () => start(lead, params(app), kind)],
+  ["attaching the file", async (app: App, kind: "initial" | "final") => {
+    const uploadId = await sendDeck(lead, params(app), kind, pdf);
+    return () => finish(lead, params(app), uploadId);
+  }],
+] as const;
 
 describe("a lock that lands while the applicant is saving", () => {
   it("stops an edit", async () => {
@@ -199,12 +198,14 @@ describe("a lock that lands while the applicant is saving", () => {
     ["initial", "submitted", "open", "screening"],
     ["final", "finalist", "mentoring", "final"],
   ] as const)("stops an %s deck upload", async (kind, status, from, to) => {
-    await db.update(s.cycles).set({ phase: from }).where(eq(s.cycles.id, cycle.id));
-    const app = await makeApp(cycle, lead.id, { status, submittedAt: new Date() });
-    const before = await row(app);
-    const res = await during(setPhase, [cycle.id, to], () => deck(app, kind));
-    expect(res.status).toBe(403);
-    expect(await row(app)).toEqual(before);
+    for (const [, prepare] of deckSteps) {
+      await db.update(s.cycles).set({ phase: from }).where(eq(s.cycles.id, cycle.id));
+      const app = await makeApp(cycle, lead.id, { status, submittedAt: new Date() });
+      const before = await row(app);
+      const res = await during(setPhase, [cycle.id, to], await prepare(app, kind));
+      expect(res.status).toBe(403);
+      expect(await row(app)).toEqual(before);
+    }
   });
 });
 

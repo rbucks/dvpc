@@ -18,6 +18,7 @@ import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { isFinalistActionLocked } from "@/lib/domain/cycle";
 import { canWithdrawApplication } from "@/lib/domain/application";
+import { uploadDeck } from "@/lib/upload-deck";
 
 interface AppSummary {
   id: string;
@@ -100,6 +101,11 @@ export function ApplicantDashboardClient({
   );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [failedDeck, setFailedDeck] = useState<{
+    appId: string;
+    error: string;
+    retry: File | null;
+  } | null>(null);
   const [showSubmittedBanner, setShowSubmittedBanner] = useState(justSubmitted);
 
   // Confirmation modal state for withdrawals and draft deletions
@@ -203,17 +209,13 @@ export function ApplicantDashboardClient({
     setBusyId(appId);
     setFeedback(null);
     setErrorMsg(null);
-    const fd = new FormData();
-    fd.append("kind", "final");
-    fd.append("file", file);
-    const r = await fetch(
-      `/api/tenants/${tenantSlug}/applications/${appId}/deck`,
-      { method: "POST", body: fd }
-    );
-    const data = await r.json();
+    setFailedDeck(null);
+    setFeedback("Uploading your final deck. Please keep this page open.");
+    const result = await uploadDeck(tenantSlug, appId, "final", file);
     setBusyId(null);
-    if (!r.ok) {
-      setErrorMsg(data.error || "Upload failed.");
+    if (!result.ok) {
+      setFeedback(null);
+      setFailedDeck({ appId, error: result.error, retry: result.canRetry ? file : null });
       return;
     }
     setApps((prev) =>
@@ -221,13 +223,13 @@ export function ApplicantDashboardClient({
         a.id === appId
           ? {
               ...a,
-              finalDeckUrl: data.url,
-              finalDeckSlideCount: data.slideCount,
+              finalDeckUrl: result.url,
+              finalDeckSlideCount: result.slideCount,
             }
           : a
       )
     );
-    setFeedback(`Final deck uploaded (${data.slideCount} slides).`);
+    setFeedback(`Final deck uploaded (${result.slideCount} slides).`);
   }
 
   async function saveYoutube(appId: string) {
@@ -844,11 +846,29 @@ export function ApplicantDashboardClient({
                             <input
                               type="file"
                               accept="application/pdf"
+                              disabled={busyId === app.id}
                               onChange={(e) => {
                                 const file = e.target.files?.[0];
+                                // Cleared so that choosing the same file again starts a new upload.
+                                e.target.value = "";
                                 if (file) uploadFinalDeck(app.id, file);
                               }}
                             />
+                            {failedDeck?.appId === app.id && (
+                              <div role="alert" style={{ marginTop: 8 }}>
+                                <div className="field-error-text">{failedDeck.error}</div>
+                                {failedDeck.retry && (
+                                  <button
+                                    type="button"
+                                    className="cta-btn ghost sm"
+                                    style={{ marginTop: 8 }}
+                                    onClick={() => uploadFinalDeck(app.id, failedDeck.retry!)}
+                                  >
+                                    Try {failedDeck.retry.name} again
+                                  </button>
+                                )}
+                              </div>
+                            )}
                             {app.finalDeckUrl && (
                               <div style={{ marginTop: 8, fontSize: 13 }}>
                                 <a
