@@ -10,6 +10,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { areFinalistsPublic } from "@/lib/domain/cycle";
 import { PortalNav } from "@/components/PortalNav";
 import { VoteBallotClient } from "@/components/VoteBallotClient";
 
@@ -40,7 +41,8 @@ export default async function VotePage({
     ? await getTenantUserRoles(user, tenant.id, cycle?.id)
     : undefined;
 
-  const finalistRows = cycle
+  const finalistsPublic = cycle ? areFinalistsPublic(cycle) : false;
+  const finalistRows = cycle && finalistsPublic
     ? await db
         .select({
           id: applications.id,
@@ -111,7 +113,7 @@ export default async function VotePage({
         tenantSlug={tenant.slug}
         tenantName={tenant.name}
         cycleYear={cycle?.year ?? new Date().getFullYear()}
-        open={Boolean(cycle?.peoplesChoiceOpen)}
+        open={Boolean(cycle?.peoplesChoiceOpen && finalistsPublic)}
         finalists={finalists}
         initialVotedId={initialVotedId}
       />

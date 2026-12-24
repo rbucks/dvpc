@@ -11,6 +11,7 @@ import {
 } from "@/lib/session";
 import { themeToCssVars } from "@/components/TenantThemeStyle";
 import { GalleryLightbox } from "@/components/GalleryLightbox";
+import { areFinalistsPublic } from "@/lib/domain/cycle";
 import { getRubricMaxPoints } from "@/lib/domain/rubric";
 import {
   buildLivePublishedEntries,
@@ -63,7 +64,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
   const showCurrentFinalists = Boolean(
     activeCycle &&
       !activeCycle.resultsPublished &&
-      (activeCycle.phase === "mentoring" || activeCycle.phase === "final")
+      areFinalistsPublic(activeCycle)
   );
 
   let currentFinalists: {

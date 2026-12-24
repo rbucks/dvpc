@@ -6,6 +6,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, applicationMembers, audienceVotes } from "@/db/schema";
 import { getActiveCycleForTenant, getTenantBySlug } from "@/lib/session";
+import { areFinalistsPublic } from "@/lib/domain/cycle";
 import { newId } from "@/lib/id";
 
 export const runtime = "nodejs";
@@ -54,6 +55,15 @@ export async function GET(
   const cycle = await getActiveCycleForTenant(tenant.id);
   if (!cycle) {
     return NextResponse.json({ open: false, finalists: [], votedApplicationId: null });
+  }
+  if (!areFinalistsPublic(cycle)) {
+    return NextResponse.json({
+      open: false,
+      cycleYear: cycle.year,
+      cycleTitle: cycle.title,
+      finalists: [],
+      votedApplicationId: null,
+    });
   }
 
   const finalistRows = await db
@@ -127,7 +137,7 @@ export async function POST(
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const cycle = await getActiveCycleForTenant(tenant.id);
-  if (!cycle || !cycle.peoplesChoiceOpen) {
+  if (!cycle || !cycle.peoplesChoiceOpen || !areFinalistsPublic(cycle)) {
     return NextResponse.json(
       { error: "People's Choice voting is not open right now." },
       { status: 403 }

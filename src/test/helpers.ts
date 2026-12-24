@@ -247,3 +247,13 @@ export async function makeApp(
 }
 
 export { db, s, eq };
+
+/** All text and prop values in a server-rendered tree, i.e. what the browser is sent. */
+export function renderedText(node: unknown, seen = new Set<unknown>()): string {
+  if (typeof node === "string" || typeof node === "number") return `${node}\n`;
+  if (!node || typeof node !== "object" || seen.has(node)) return "";
+  seen.add(node);
+  if (Array.isArray(node)) return node.map((x) => renderedText(x, seen)).join("");
+  const source = "props" in node ? (node as { props: object }).props : node;
+  return Object.values(source ?? {}).map((v) => renderedText(v, seen)).join("");
+}
