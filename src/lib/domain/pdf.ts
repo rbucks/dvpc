@@ -1,6 +1,7 @@
 import { PDFDocument } from "pdf-lib";
+import { MAX_PDF_BYTES } from "@/lib/domain/deck-size";
 
-export const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
+export { MAX_PDF_BYTES };
 
 export type PdfValidationResult =
   | { ok: true; pageCount: number }

@@ -51,6 +51,9 @@ export async function readJson(req: Request): Promise<unknown> {
   }
 }
 
+/** The file sent as the body, or null if it is larger than `limit` or cannot be read. */
+export const readFile = readBytes;
+
 /** The form sent, or null if it is not a valid form or is larger than `limit` bytes. */
 export async function readForm(req: Request, limit: number): Promise<FormData | null> {
   const bytes = await readBytes(req, limit);

@@ -6,11 +6,14 @@ import {
   BlobStoreSuspendedError,
   del,
   get,
+  issueSignedToken,
+  presignUrl,
   put,
 } from "@vercel/blob";
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { MAX_PDF_BYTES } from "@/lib/domain/deck-size";
 import { validateUploadKeySegments } from "@/lib/domain/uploads";
 
 /*
@@ -18,6 +21,10 @@ import { validateUploadKeySegments } from "@/lib/domain/uploads";
  * where a file's own link opens nothing. In local development without a store they are kept
  * in .local-uploads. Either way the only link we save or show is /api/uploads/..., which
  * checks who is asking on every request. Setup is described in RUNBOOK.md.
+ *
+ * A browser sends a new deck straight to the store, under incoming/. Nothing there is ever
+ * attached to an entry: the server reads the file, checks it, and saves the bytes it
+ * checked under a new name that no browser had permission to write.
  */
 
 export const LOCAL_UPLOAD_ROOT = path.resolve(process.cwd(), ".local-uploads");
@@ -90,6 +97,91 @@ function sanitizeKey(key: string): string {
     .join("/");
 }
 
+type Credentials = NonNullable<ReturnType<typeof storeCredentials>>;
+
+/** Saves a file, and throws if the store turns out not to be private. */
+async function putPrivate(
+  pathname: string,
+  body: Buffer,
+  credentials: Credentials,
+  options: { contentType: string; allowOverwrite?: boolean }
+) {
+  const saved = await put(pathname, body, {
+    ...credentials,
+    ...options,
+    access: "private",
+    addRandomSuffix: false,
+    cacheControlMaxAge: 60,
+  });
+  // Vercel documents no error for a private upload to a public store, so check the result.
+  if (!PRIVATE_STORE_HOST.test(new URL(saved.url).hostname)) {
+    const removed = await del(saved.url, credentials).then(() => true, () => false);
+    throw new StorageError(
+      `The connected Blob store is public, so a deck was refused. ${
+        removed ? "The uploaded copy was deleted." : "The uploaded copy could NOT be deleted: delete it in the Vercel dashboard."
+      } ${SET_UP_STORE}`
+    );
+  }
+}
+
+/**
+ * Returns a link with which a browser can send one PDF straight to `pathname`, or null when
+ * local files are used. The store enforces the limits below: they are signed into the link.
+ * It cannot be used to read, delete or replace anything. A file that is never attached is
+ * deleted by the store itself after a day or two.
+ */
+export async function createUploadLink(pathname: string, validUntil: Date): Promise<string | null> {
+  const credentials = storeCredentials();
+  if (!credentials) return null;
+  const limits = {
+    pathname,
+    validUntil: validUntil.getTime(),
+    allowedContentTypes: ["application/pdf"],
+    maximumSizeInBytes: MAX_PDF_BYTES,
+  };
+  try {
+    // A public store must be noticed before a browser sends it a deck. A link does not say
+    // which kind of store it is for, so save a small file of our own first.
+    await putPrivate("store-check.txt", Buffer.from("This store is private."), credentials, {
+      contentType: "text/plain",
+      allowOverwrite: true,
+    });
+    const token = await issueSignedToken({ ...credentials, ...limits, operations: ["put"] });
+    const { presignedUrl } = await presignUrl(token, {
+      ...limits,
+      operation: "put",
+      access: "private",
+      addRandomSuffix: false,
+      allowOverwrite: false,
+      ttlDays: 1,
+    });
+    return presignedUrl;
+  } catch (error) {
+    throw describeFailure("prepare the upload of", error);
+  }
+}
+
+/** True on a developer's machine without a store, where the app itself receives decks. */
+export function usesLocalFiles(): boolean {
+  return (
+    localFilesAllowed() && !process.env.BLOB_STORE_ID && !process.env.BLOB_READ_WRITE_TOKEN
+  );
+}
+
+/** Local development only: does the store's part. Returns false if the file already exists. */
+export async function receiveLocalUpload(pathname: string, bytes: Uint8Array): Promise<boolean> {
+  if (!usesLocalFiles()) throw new Error("Local files are not used here");
+  const dest = path.join(LOCAL_UPLOAD_ROOT, sanitizeKey(pathname));
+  await fs.mkdir(path.dirname(dest), { recursive: true });
+  return fs.writeFile(dest, bytes, { flag: "wx" }).then(
+    () => true,
+    (error) => {
+      if (error.code === "EEXIST") return false;
+      throw error;
+    }
+  );
+}
+
 /** Saves a deck and returns its app link. Throws StorageError if it was not saved privately. */
 export async function uploadPdfFile(params: {
   key: string;
@@ -102,22 +194,9 @@ export async function uploadPdfFile(params: {
   if (credentials) {
     const pathname = `${crypto.randomBytes(12).toString("hex")}/${safeKey}`;
     try {
-      const saved = await put(pathname, params.buffer, {
-        ...credentials,
-        access: "private",
+      await putPrivate(pathname, params.buffer, credentials, {
         contentType: params.contentType || "application/pdf",
-        addRandomSuffix: false,
-        cacheControlMaxAge: 60,
       });
-      // Vercel documents no error for a private upload to a public store, so check the result.
-      if (!PRIVATE_STORE_HOST.test(new URL(saved.url).hostname)) {
-        const removed = await del(saved.url, credentials).then(() => true, () => false);
-        throw new StorageError(
-          `The connected Blob store is public, so a deck was refused. ${
-            removed ? "The uploaded copy was deleted." : "The uploaded copy could NOT be deleted: delete it in the Vercel dashboard."
-          } ${SET_UP_STORE}`
-        );
-      }
     } catch (error) {
       throw describeFailure("save", error);
     }
@@ -161,5 +240,41 @@ export async function readUpload(
     return new Uint8Array(await fs.readFile(path.resolve(LOCAL_UPLOAD_ROOT, checked.normalizedKey)));
   } catch {
     return null;
+  }
+}
+
+/**
+ * Reads a file a browser sent, stopping after `limit` bytes however large it is or claims
+ * to be. Returns null if there is none. Throws StorageError if storage is missing or fails.
+ */
+export async function readAtMost(pathname: string, limit: number): Promise<Buffer | null> {
+  const file = await readUpload(pathname.split("/"));
+  if (!file) return null;
+  if (file instanceof Uint8Array) return Buffer.from(file.subarray(0, limit));
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = file.getReader();
+  try {
+    while (size < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+    }
+    await reader.cancel();
+  } catch (error) {
+    throw describeFailure("read", error);
+  }
+  return Buffer.concat(chunks).subarray(0, limit);
+}
+
+/** Deletes a file that no entry uses. A failure is logged, because nobody can act on it. */
+export async function deleteUnused(pathname: string): Promise<void> {
+  try {
+    const credentials = storeCredentials();
+    if (credentials) await del(pathname, credentials);
+    else await fs.rm(path.join(LOCAL_UPLOAD_ROOT, sanitizeKey(pathname)), { force: true });
+  } catch (error) {
+    console.error(`[storage] ${describeFailure("delete", error).message}`);
   }
 }
