@@ -3,6 +3,7 @@ import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, applicationMembers, cycles } from "@/db/schema";
+import { lockApplication } from "@/lib/application-lock";
 import {
   getCurrentUser,
   getTenantBySlug,
@@ -116,14 +117,14 @@ export async function PATCH(
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
-  const [app] = await db
-    .select()
+  const [owned] = await db
+    .select({ leadUserId: applications.leadUserId })
     .from(applications)
     .where(and(eq(applications.id, id), eq(applications.tenantId, tenant.id)))
     .limit(1);
 
-  if (!app) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (app.leadUserId !== user.id) {
+  if (!owned) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (owned.leadUserId !== user.id) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -137,13 +138,6 @@ export async function PATCH(
     );
   }
 
-  const [cycle] = await db
-    .select()
-    .from(cycles)
-    .where(eq(cycles.id, app.cycleId))
-    .limit(1);
-  if (!cycle) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
-
   const rawBody = await req.json().catch(() => null);
   const parseResult = patchSchema.safeParse(rawBody);
   if (!parseResult.success) {
@@ -152,205 +146,221 @@ export async function PATCH(
   }
   const parsed = parseResult.data;
 
-  // Safe withdrawal for submitted, under_review, alternate, and finalist entries
-  if (parsed.action === "withdraw" || parsed.finalistAction === "withdraw") {
-    const check = canWithdrawApplication(app.status, cycle.phase, true);
-    if (!check.ok) {
-      return NextResponse.json(
-        { error: check.error },
-        { status: check.statusCode ?? 400 }
-      );
-    }
-    const now = new Date();
-    const [updated] = await db
-      .update(applications)
-      .set({
-        status: "withdrawn",
-        finalistConfirmed:
-          app.status === "finalist" ? false : app.finalistConfirmed,
-        updatedAt: now,
-      })
-      .where(eq(applications.id, app.id))
-      .returning();
-    return NextResponse.json({
-      application: hideDraftAwards(updated, cycle.resultsPublished),
-    });
-  }
+  const result = await db.transaction(async (tx) => {
+    const locked = await lockApplication(tx, tenant.id, id);
+    if (!locked) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const { app, cycle } = locked;
 
-  // Finalist-only attendance confirmation
-  if (parsed.finalistAction === "confirm") {
-    if (app.status !== "finalist") {
-      return NextResponse.json(
-        { error: "Finalist confirmation is only available for selected finalists." },
-        { status: 400 }
-      );
+    // Safe withdrawal for submitted, under_review, alternate, and finalist entries
+    if (parsed.action === "withdraw" || parsed.finalistAction === "withdraw") {
+      const check = canWithdrawApplication(app.status, cycle.phase, true);
+      if (!check.ok) {
+        return NextResponse.json(
+          { error: check.error },
+          { status: check.statusCode ?? 400 }
+        );
+      }
+      const now = new Date();
+      const [updated] = await tx
+        .update(applications)
+        .set({
+          status: "withdrawn",
+          finalistConfirmed:
+            app.status === "finalist" ? false : app.finalistConfirmed,
+          updatedAt: now,
+        })
+        .where(eq(applications.id, app.id))
+        .returning();
+      return NextResponse.json({
+        application: hideDraftAwards(updated, cycle.resultsPublished),
+      });
     }
-    if (isFinalistActionLocked(cycle.phase)) {
+
+    // Finalist-only attendance confirmation
+    if (parsed.finalistAction === "confirm") {
+      if (app.status !== "finalist") {
+        return NextResponse.json(
+          { error: "Finalist confirmation is only available for selected finalists." },
+          { status: 400 }
+        );
+      }
+      if (isFinalistActionLocked(cycle.phase)) {
+        return NextResponse.json(
+          {
+            error:
+              "Finalist attendance confirmations and withdrawals are locked once the live final begins.",
+          },
+          { status: 403 }
+        );
+      }
+      const now = new Date();
+      const [updated] = await tx
+        .update(applications)
+        .set({
+          finalistConfirmed: true,
+          finalistConfirmedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(applications.id, app.id))
+        .returning();
+      return NextResponse.json({
+        application: hideDraftAwards(updated, cycle.resultsPublished),
+      });
+    }
+
+    // Finalist optional 1-min YouTube video link
+    if (app.status === "finalist" && parsed.youtubeVideoUrl !== undefined) {
+      if (isFinalistActionLocked(cycle.phase)) {
+        return NextResponse.json(
+          {
+            error:
+              "Finalist video links are locked once the live final begins.",
+          },
+          { status: 403 }
+        );
+      }
+      const cleaned = parsed.youtubeVideoUrl?.trim() || null;
+      if (cleaned) {
+        try {
+          const u = new URL(cleaned);
+          if (!["http:", "https:"].includes(u.protocol)) throw new Error("bad");
+        } catch {
+          return NextResponse.json(
+            { error: "YouTube URL must be a valid https:// link." },
+            { status: 400 }
+          );
+        }
+      }
+      const [updated] = await tx
+        .update(applications)
+        .set({ youtubeVideoUrl: cleaned, updatedAt: new Date() })
+        .where(eq(applications.id, app.id))
+        .returning();
+      return NextResponse.json({
+        application: hideDraftAwards(updated, cycle.resultsPublished),
+      });
+    }
+
+    // Pre-deadline editing/submitting
+    if (app.status !== "draft" && app.status !== "submitted") {
       return NextResponse.json(
-        {
-          error:
-            "Finalist attendance confirmations and withdrawals are locked once the live final begins.",
-        },
+        { error: `Entries with status "${app.status}" can no longer be edited.` },
         { status: 403 }
       );
     }
-    const now = new Date();
-    const [updated] = await db
-      .update(applications)
-      .set({
-        finalistConfirmed: true,
-        finalistConfirmedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(applications.id, app.id))
-      .returning();
-    return NextResponse.json({
-      application: hideDraftAwards(updated, cycle.resultsPublished),
-    });
-  }
 
-  // Finalist optional 1-min YouTube video link
-  if (app.status === "finalist" && parsed.youtubeVideoUrl !== undefined) {
-    if (isFinalistActionLocked(cycle.phase)) {
+    if (!isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)) {
       return NextResponse.json(
-        {
-          error:
-            "Finalist video links are locked once the live final begins.",
-        },
+        { error: "The application deadline has passed." },
         { status: 403 }
       );
     }
-    const cleaned = parsed.youtubeVideoUrl?.trim() || null;
-    if (cleaned) {
+
+    if (parsed.externalDeckUrl) {
       try {
-        const u = new URL(cleaned);
+        const u = new URL(parsed.externalDeckUrl);
         if (!["http:", "https:"].includes(u.protocol)) throw new Error("bad");
       } catch {
         return NextResponse.json(
-          { error: "YouTube URL must be a valid https:// link." },
+          {
+            error: "External deck link must start with https:// or http://",
+            fieldErrors: {
+              externalDeckUrl:
+                "External deck link must start with https:// or http://",
+            },
+          },
           { status: 400 }
         );
       }
     }
-    const [updated] = await db
+
+    const nextState = {
+      businessName: parsed.businessName?.trim() ?? app.businessName,
+      summary: parsed.summary?.trim() ?? app.summary,
+      ideaDescription: parsed.ideaDescription?.trim() ?? app.ideaDescription,
+      rationale: parsed.rationale?.trim() ?? app.rationale,
+      college: parsed.college?.trim() ?? app.college,
+      enrollmentType: parsed.enrollmentType ?? app.enrollmentType,
+      courseEnrolledConfirmed:
+        parsed.courseEnrolledConfirmed ?? app.courseEnrolledConfirmed,
+      isExistingBusiness: parsed.isExistingBusiness ?? app.isExistingBusiness,
+      underRevenueCapConfirmed:
+        parsed.underRevenueCapConfirmed ?? app.underRevenueCapConfirmed,
+      isRepeatEntrant: parsed.isRepeatEntrant ?? app.isRepeatEntrant,
+      newConceptConfirmed: parsed.newConceptConfirmed ?? app.newConceptConfirmed,
+      ipAgreementConfirmed: parsed.ipAgreementConfirmed ?? app.ipAgreementConfirmed,
+      externalDeckUrl:
+        parsed.externalDeckUrl !== undefined
+          ? parsed.externalDeckUrl?.trim() || null
+          : app.externalDeckUrl,
+    };
+
+    const willSubmit = parsed.submit === true || app.status === "submitted";
+    if (willSubmit) {
+      const check = validateApplicationSubmission({
+        ...nextState,
+        initialDeckUrl: app.initialDeckUrl,
+        maxSlides: cycle.maxSlides,
+        existingBusinessCapUsd: cycle.existingBusinessCapUsd,
+      });
+      if (!check.ok) {
+        return NextResponse.json(
+          { error: check.error, fieldErrors: check.fieldErrors },
+          { status: 400 }
+        );
+      }
+    }
+
+    const wasSubmitted = Boolean(app.submittedAt);
+    const now = new Date();
+    const [updated] = await tx
       .update(applications)
-      .set({ youtubeVideoUrl: cleaned, updatedAt: new Date() })
+      .set({
+        ...nextState,
+        status: willSubmit ? "submitted" : "draft",
+        submittedAt: willSubmit && !wasSubmitted ? now : app.submittedAt,
+        updatedAt: now,
+      })
       .where(eq(applications.id, app.id))
       .returning();
-    return NextResponse.json({
-      application: hideDraftAwards(updated, cycle.resultsPublished),
-    });
-  }
 
-  // Pre-deadline editing/submitting
-  if (app.status !== "draft" && app.status !== "submitted") {
-    return NextResponse.json(
-      { error: `Entries with status "${app.status}" can no longer be edited.` },
-      { status: 403 }
-    );
-  }
-
-  if (!isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)) {
-    return NextResponse.json(
-      { error: "The application deadline has passed." },
-      { status: 403 }
-    );
-  }
-
-  if (parsed.externalDeckUrl) {
-    try {
-      const u = new URL(parsed.externalDeckUrl);
-      if (!["http:", "https:"].includes(u.protocol)) throw new Error("bad");
-    } catch {
-      return NextResponse.json(
-        {
-          error: "External deck link must start with https:// or http://",
-          fieldErrors: {
-            externalDeckUrl:
-              "External deck link must start with https:// or http://",
-          },
-        },
-        { status: 400 }
-      );
+    if (parsed.members) {
+      await tx
+        .delete(applicationMembers)
+        .where(eq(applicationMembers.applicationId, app.id));
+      const list = parsed.members.slice(0, cycle.maxTeamSize);
+      if (list.length > 0) {
+        const hasLead = list.some((m) => m.isLead);
+        await tx.insert(applicationMembers).values(
+          list.map((m, i) => ({
+            id: newId("mem"),
+            applicationId: app.id,
+            fullName: m.fullName.trim(),
+            email: m.email.toLowerCase().trim(),
+            college: m.college?.trim() || nextState.college,
+            isLead: hasLead ? Boolean(m.isLead) : i === 0,
+          }))
+        );
+      }
     }
-  }
 
-  const nextState = {
-    businessName: parsed.businessName?.trim() ?? app.businessName,
-    summary: parsed.summary?.trim() ?? app.summary,
-    ideaDescription: parsed.ideaDescription?.trim() ?? app.ideaDescription,
-    rationale: parsed.rationale?.trim() ?? app.rationale,
-    college: parsed.college?.trim() ?? app.college,
-    enrollmentType: parsed.enrollmentType ?? app.enrollmentType,
-    courseEnrolledConfirmed:
-      parsed.courseEnrolledConfirmed ?? app.courseEnrolledConfirmed,
-    isExistingBusiness: parsed.isExistingBusiness ?? app.isExistingBusiness,
-    underRevenueCapConfirmed:
-      parsed.underRevenueCapConfirmed ?? app.underRevenueCapConfirmed,
-    isRepeatEntrant: parsed.isRepeatEntrant ?? app.isRepeatEntrant,
-    newConceptConfirmed: parsed.newConceptConfirmed ?? app.newConceptConfirmed,
-    ipAgreementConfirmed: parsed.ipAgreementConfirmed ?? app.ipAgreementConfirmed,
-    externalDeckUrl:
-      parsed.externalDeckUrl !== undefined
-        ? parsed.externalDeckUrl?.trim() || null
-        : app.externalDeckUrl,
-  };
-
-  const willSubmit = parsed.submit === true || app.status === "submitted";
-  if (willSubmit) {
-    const check = validateApplicationSubmission({
-      ...nextState,
-      initialDeckUrl: app.initialDeckUrl,
-      maxSlides: cycle.maxSlides,
-      existingBusinessCapUsd: cycle.existingBusinessCapUsd,
-    });
-    if (!check.ok) {
-      return NextResponse.json(
-        { error: check.error, fieldErrors: check.fieldErrors },
-        { status: 400 }
-      );
-    }
-  }
-
-  const wasSubmitted = Boolean(app.submittedAt);
-  const now = new Date();
-  const [updated] = await db
-    .update(applications)
-    .set({
-      ...nextState,
-      status: willSubmit ? "submitted" : "draft",
-      submittedAt: willSubmit && !wasSubmitted ? now : app.submittedAt,
-      updatedAt: now,
-    })
-    .where(eq(applications.id, app.id))
-    .returning();
-
-  if (parsed.members) {
-    await db
-      .delete(applicationMembers)
+    const members = await tx
+      .select()
+      .from(applicationMembers)
       .where(eq(applicationMembers.applicationId, app.id));
-    const list = parsed.members.slice(0, cycle.maxTeamSize);
-    if (list.length > 0) {
-      const hasLead = list.some((m) => m.isLead);
-      await db.insert(applicationMembers).values(
-        list.map((m, i) => ({
-          id: newId("mem"),
-          applicationId: app.id,
-          fullName: m.fullName.trim(),
-          email: m.email.toLowerCase().trim(),
-          college: m.college?.trim() || nextState.college,
-          isLead: hasLead ? Boolean(m.isLead) : i === 0,
-        }))
-      );
-    }
-  }
 
-  const members = await db
-    .select()
-    .from(applicationMembers)
-    .where(eq(applicationMembers.applicationId, app.id));
+    return {
+      updated,
+      members,
+      cycle,
+      now,
+      firstSubmission: parsed.submit === true && !wasSubmitted,
+    };
+  });
+  if (result instanceof NextResponse) return result;
+  const { updated, members, cycle, now } = result;
 
-  if (parsed.submit === true && !wasSubmitted) {
+  if (result.firstSubmission) {
     const nextMilestoneLabel = cycle.finalistsAnnouncedAt
       ? "Finalists Announced"
       : cycle.finalEventAt
@@ -405,25 +415,20 @@ export async function DELETE(
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
-  const [app] = await db
-    .select()
-    .from(applications)
-    .where(and(eq(applications.id, id), eq(applications.tenantId, tenant.id)))
-    .limit(1);
+  return db.transaction(async (tx) => {
+    const locked = await lockApplication(tx, tenant.id, id);
+    if (!locked) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const { app } = locked;
 
-  if (!app) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const check = canDeleteApplication(app.status, app.leadUserId === user.id);
+    if (!check.ok) {
+      return NextResponse.json(
+        { error: check.error },
+        { status: check.statusCode ?? 400 }
+      );
+    }
 
-  const check = canDeleteApplication(app.status, app.leadUserId === user.id);
-  if (!check.ok) {
-    return NextResponse.json(
-      { error: check.error },
-      { status: check.statusCode ?? 400 }
-    );
-  }
-
-  await db
-    .delete(applications)
-    .where(and(eq(applications.id, app.id), eq(applications.leadUserId, user.id)));
-
-  return NextResponse.json({ ok: true, deletedId: app.id });
+    await tx.delete(applications).where(eq(applications.id, app.id));
+    return NextResponse.json({ ok: true, deletedId: app.id });
+  });
 }

@@ -209,56 +209,80 @@ export async function POST(
     }
   }
 
-  const appId = newId("app");
-  const [created] = await db
-    .insert(applications)
-    .values({
-      id: appId,
-      tenantId: tenant.id,
-      cycleId: activeCycle.id,
-      leadUserId: user.id,
-      businessName: parsed.businessName.trim(),
-      summary: parsed.summary.trim(),
-      ideaDescription: parsed.ideaDescription.trim(),
-      rationale: parsed.rationale.trim(),
-      college: parsed.college.trim(),
-      enrollmentType: parsed.enrollmentType,
-      courseEnrolledConfirmed: parsed.courseEnrolledConfirmed,
-      isExistingBusiness: parsed.isExistingBusiness,
-      underRevenueCapConfirmed: parsed.underRevenueCapConfirmed,
-      isRepeatEntrant: parsed.isRepeatEntrant,
-      newConceptConfirmed: parsed.newConceptConfirmed,
-      ipAgreementConfirmed: parsed.ipAgreementConfirmed,
-      externalDeckUrl: parsed.externalDeckUrl?.trim() || null,
-      status: "draft",
-      submittedAt: null,
-    })
-    .returning();
+  const created = await db.transaction(async (tx) => {
+    // Hold the cycle so it cannot close between this check and the insert.
+    const [cycle] = await tx
+      .select()
+      .from(cycles)
+      .where(eq(cycles.id, activeCycle.id))
+      .for("share");
+    if (
+      !cycle ||
+      cycle.isActive !== activeCycle.isActive ||
+      !isDeadlineOpenForCycle(cycle)
+    ) {
+      return null;
+    }
 
-  const teamList =
-    parsed.members.length > 0
-      ? parsed.members.slice(0, activeCycle.maxTeamSize)
-      : [
-          {
-            fullName: user.name,
-            email: user.email,
-            college: parsed.college,
-            isLead: true,
-          },
-        ];
+    const appId = newId("app");
+    const [created] = await tx
+      .insert(applications)
+      .values({
+        id: appId,
+        tenantId: tenant.id,
+        cycleId: activeCycle.id,
+        leadUserId: user.id,
+        businessName: parsed.businessName.trim(),
+        summary: parsed.summary.trim(),
+        ideaDescription: parsed.ideaDescription.trim(),
+        rationale: parsed.rationale.trim(),
+        college: parsed.college.trim(),
+        enrollmentType: parsed.enrollmentType,
+        courseEnrolledConfirmed: parsed.courseEnrolledConfirmed,
+        isExistingBusiness: parsed.isExistingBusiness,
+        underRevenueCapConfirmed: parsed.underRevenueCapConfirmed,
+        isRepeatEntrant: parsed.isRepeatEntrant,
+        newConceptConfirmed: parsed.newConceptConfirmed,
+        ipAgreementConfirmed: parsed.ipAgreementConfirmed,
+        externalDeckUrl: parsed.externalDeckUrl?.trim() || null,
+        status: "draft",
+        submittedAt: null,
+      })
+      .returning();
 
-  // Ensure lead is always flagged
-  const hasLead = teamList.some((m) => m.isLead);
-  await db.insert(applicationMembers).values(
-    teamList.map((m, idx) => ({
-      id: newId("mem"),
-      applicationId: appId,
-      fullName: m.fullName.trim(),
-      email: m.email.toLowerCase().trim(),
-      college: m.college?.trim() || parsed.college.trim(),
-      isLead: hasLead ? Boolean(m.isLead) : idx === 0,
-    }))
-  );
+    const teamList =
+      parsed.members.length > 0
+        ? parsed.members.slice(0, activeCycle.maxTeamSize)
+        : [
+            {
+              fullName: user.name,
+              email: user.email,
+              college: parsed.college,
+              isLead: true,
+            },
+          ];
+
+    // Ensure lead is always flagged
+    const hasLead = teamList.some((m) => m.isLead);
+    await tx.insert(applicationMembers).values(
+      teamList.map((m, idx) => ({
+        id: newId("mem"),
+        applicationId: appId,
+        fullName: m.fullName.trim(),
+        email: m.email.toLowerCase().trim(),
+        college: m.college?.trim() || parsed.college.trim(),
+        isLead: hasLead ? Boolean(m.isLead) : idx === 0,
+      }))
+    );
+
+    return created;
+  });
+  if (!created) {
+    return NextResponse.json(
+      { error: "Applications are currently closed for this cycle." },
+      { status: 403 }
+    );
+  }
 
   return NextResponse.json({ application: created }, { status: 201 });
 }

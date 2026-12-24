@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, cycles } from "@/db/schema";
+import { lockApplication } from "@/lib/application-lock";
 import {
   getCurrentUser,
   getTenantBySlug,
@@ -14,6 +15,39 @@ import { hideDraftAwards } from "@/lib/domain/results";
 import { uploadPdfFile } from "@/lib/storage";
 
 export const runtime = "nodejs";
+
+/** Why this deck cannot be uploaded now, or null if it can. */
+function refuseUpload(
+  kind: "initial" | "final",
+  app: typeof applications.$inferSelect,
+  cycle: typeof cycles.$inferSelect
+): NextResponse | null {
+  if (kind === "initial") {
+    if (!isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)) {
+      return NextResponse.json(
+        { error: "The deadline for initial deck uploads has passed." },
+        { status: 403 }
+      );
+    }
+  } else {
+    if (app.status !== "finalist") {
+      return NextResponse.json(
+        { error: "Final-draft decks can only be uploaded by finalists." },
+        { status: 403 }
+      );
+    }
+    if (isFinalistActionLocked(cycle.phase)) {
+      return NextResponse.json(
+        {
+          error:
+            "Final-draft deck uploads are locked once the live final begins.",
+        },
+        { status: 403 }
+      );
+    }
+  }
+  return null;
+}
 
 export async function POST(
   req: NextRequest,
@@ -62,30 +96,8 @@ export async function POST(
     return NextResponse.json({ error: "Missing PDF file." }, { status: 400 });
   }
 
-  if (kind === "initial") {
-    if (!isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)) {
-      return NextResponse.json(
-        { error: "The deadline for initial deck uploads has passed." },
-        { status: 403 }
-      );
-    }
-  } else {
-    if (app.status !== "finalist") {
-      return NextResponse.json(
-        { error: "Final-draft decks can only be uploaded by finalists." },
-        { status: 403 }
-      );
-    }
-    if (isFinalistActionLocked(cycle.phase)) {
-      return NextResponse.json(
-        {
-          error:
-            "Final-draft deck uploads are locked once the live final begins.",
-        },
-        { status: 403 }
-      );
-    }
-  }
+  const refused = refuseUpload(kind, app, cycle);
+  if (refused) return refused;
 
   const buffer = Buffer.from(await file.arrayBuffer());
   const validation = await validatePdfDeck(buffer, cycle.maxSlides);
@@ -122,11 +134,22 @@ export async function POST(
           updatedAt: new Date(),
         };
 
-  const [updated] = await db
-    .update(applications)
-    .set(updates)
-    .where(eq(applications.id, app.id))
-    .returning();
+  // The upload takes time, so check again before attaching the file.
+  const result = await db.transaction(async (tx) => {
+    const locked = await lockApplication(tx, tenant.id, app.id);
+    if (!locked) {
+      return NextResponse.json({ error: "Application not found" }, { status: 404 });
+    }
+    const refusedNow = refuseUpload(kind, locked.app, locked.cycle);
+    if (refusedNow) return refusedNow;
+    const [updated] = await tx
+      .update(applications)
+      .set(updates)
+      .where(eq(applications.id, app.id))
+      .returning();
+    return hideDraftAwards(updated, locked.cycle.resultsPublished);
+  });
+  if (result instanceof NextResponse) return result;
 
   return NextResponse.json({
     ok: true,
@@ -134,6 +157,6 @@ export async function POST(
     filename: safeFilename,
     slideCount: validation.pageCount,
     maxSlides: cycle.maxSlides,
-    application: hideDraftAwards(updated, cycle.resultsPublished),
+    application: result,
   });
 }
