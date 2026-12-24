@@ -72,6 +72,8 @@ export interface DeckAccessInput {
   isAssignedScreener: boolean;
   isActiveScreener: boolean;
   isActiveJudge: boolean;
+  /** The person stepped back from this entry, as a screener or a judge. */
+  hasRecused: boolean;
   deckKind: "initial" | "final";
   application: {
     leadUserId: string;
@@ -87,6 +89,7 @@ export interface DeckAccessInput {
  *  - tenant admin or platform super-admin for the application's tenant
  *  - a screener assigned to that application (or active screener in the cycle for initial decks)
  *  - an active judge in the cycle for a finalist's final deck (or initial deck fallback when no final deck exists)
+ * A screener or judge who recused themselves from the application cannot open its decks.
  */
 export function canAccessApplicationDeck(input: DeckAccessInput): boolean {
   const {
@@ -97,6 +100,7 @@ export function canAccessApplicationDeck(input: DeckAccessInput): boolean {
     isAssignedScreener,
     isActiveScreener,
     isActiveJudge,
+    hasRecused,
     deckKind,
     application,
   } = input;
@@ -107,6 +111,10 @@ export function canAccessApplicationDeck(input: DeckAccessInput): boolean {
 
   if (isSuperAdmin || isTenantAdmin || isCycleAdmin) {
     return true;
+  }
+
+  if (hasRecused) {
+    return false;
   }
 
   if (deckKind === "initial") {

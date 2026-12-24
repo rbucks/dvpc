@@ -13,6 +13,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { recusedEntries, withoutDecks } from "@/lib/recusals";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { PortalNav } from "@/components/PortalNav";
 import { ScreenerWorkspaceClient } from "@/components/ScreenerWorkspaceClient";
@@ -104,6 +105,7 @@ export default async function ScreenerPage({
         )
     : [];
 
+  const recused = cycle ? await recusedEntries(user.id, cycle.id) : new Set<string>();
   const enriched = await Promise.all(
     rows.map(async (r) => {
       const members = await db
@@ -119,7 +121,10 @@ export default async function ScreenerPage({
         assignmentId: r.assignment.id,
         status: r.assignment.status,
         recusalReason: r.assignment.recusalReason,
-        application: { ...r.application, members },
+        application: {
+          ...(recused.has(r.application.id) ? withoutDecks(r.application) : r.application),
+          members,
+        },
         myScore: r.myScore
           ? {
               scores: r.myScore.scores,

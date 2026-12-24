@@ -13,6 +13,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { recusedEntries, withoutDecks } from "@/lib/recusals";
 
 export const runtime = "nodejs";
 
@@ -78,6 +79,7 @@ export async function GET(
       )
     );
 
+  const recused = await recusedEntries(user.id, cycle.id);
   const enriched = await Promise.all(
     rows.map(async (r) => {
       const members = await db
@@ -94,7 +96,10 @@ export async function GET(
         status: r.assignment.status,
         recusalReason: r.assignment.recusalReason,
         assignedAt: r.assignment.assignedAt,
-        application: { ...r.application, members },
+        application: {
+          ...(recused.has(r.application.id) ? withoutDecks(r.application) : r.application),
+          members,
+        },
         myScore: r.myScore,
       };
     })

@@ -133,7 +133,13 @@ export function ScreenerWorkspaceClient({
     setItems((prev) =>
       prev.map((it) =>
         it.assignmentId === selected.assignmentId
-          ? { ...it, status: "recused", recusalReason: recuseReason, myScore: null }
+          ? {
+              ...it,
+              status: "recused",
+              recusalReason: recuseReason,
+              myScore: null,
+              application: { ...it.application, initialDeckUrl: null, externalDeckUrl: null },
+            }
           : it
       )
     );
@@ -285,7 +291,9 @@ export function ScreenerWorkspaceClient({
                 />
               ) : (
                 <div style={{ padding: 20, background: "var(--bone)", border: "1px solid var(--rule)", fontSize: 14 }}>
-                  No PDF uploaded; check external link above.
+                  {selected.status === "recused"
+                    ? "You recused yourself from this entry, so its deck is not shown."
+                    : "No PDF is available. If there is an external link, it is above."}
                 </div>
               )}
             </div>

@@ -13,6 +13,8 @@ interface FinalistItem {
   pitchOrder: number;
   deckUrl: string | null;
   externalDeckUrl: string | null;
+  /** They recused themselves from this team, as a screener or as a judge. */
+  deckHidden: boolean;
   youtubeVideoUrl: string | null;
   members: { fullName: string; college: string; isLead: boolean }[];
   /** Set if this judge recused themselves from the team. */
@@ -131,7 +133,14 @@ export function JudgeScoringClient({
     setFinalists((prev) =>
       prev.map((f) =>
         f.id === selected.id
-          ? { ...f, recusalReason: reason.trim(), myScore: null }
+          ? {
+              ...f,
+              recusalReason: reason.trim(),
+              myScore: null,
+              deckUrl: null,
+              externalDeckUrl: null,
+              deckHidden: true,
+            }
           : f
       )
     );
@@ -282,6 +291,7 @@ export function JudgeScoringClient({
                       Final Deck <ExternalLink size={13} />
                     </a>
                   )}
+                  {selected.deckHidden && <span>You recused yourself, so the deck is not shown.</span>}
                   {selected.youtubeVideoUrl && (
                     <a
                       href={selected.youtubeVideoUrl}

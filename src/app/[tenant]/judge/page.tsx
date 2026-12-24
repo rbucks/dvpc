@@ -8,6 +8,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { recusedEntries, withoutDecks } from "@/lib/recusals";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { PortalNav } from "@/components/PortalNav";
 import { JudgeScoringClient } from "@/components/JudgeScoringClient";
@@ -63,7 +64,7 @@ export default async function JudgePage({
     );
   }
 
-  // STRICTLY ISOLATED FROM ROUND 1: zero screening queries
+  // STRICTLY ISOLATED FROM ROUND 1: no screening results
   const finalistRows = cycle
     ? await db
         .select({
@@ -109,6 +110,8 @@ export default async function JudgePage({
     : [];
   const recusalMap = new Map(recusals.map((r) => [r.applicationId, r.reason]));
 
+  // Only which teams they stepped back from, so that no screening result is read here.
+  const recused = cycle ? await recusedEntries(user.id, cycle.id) : new Set<string>();
   const finalists = await Promise.all(
     finalistRows.map(async (f, i) => {
       const members = await db
@@ -119,6 +122,7 @@ export default async function JudgePage({
         })
         .from(applicationMembers)
         .where(eq(applicationMembers.applicationId, f.id));
+      const decks = recused.has(f.id) ? withoutDecks(f) : f;
       const ms = scoreMap.get(f.id);
       return {
         id: f.id,
@@ -126,8 +130,9 @@ export default async function JudgePage({
         summary: f.summary,
         college: f.college,
         pitchOrder: f.pitchOrder ?? i + 1,
-        deckUrl: f.finalDeckUrl || f.initialDeckUrl || null,
-        externalDeckUrl: f.externalDeckUrl,
+        deckUrl: decks.finalDeckUrl || decks.initialDeckUrl || null,
+        externalDeckUrl: decks.externalDeckUrl,
+        deckHidden: recused.has(f.id),
         youtubeVideoUrl: f.youtubeVideoUrl,
         members,
         recusalReason: recusalMap.get(f.id) ?? null,

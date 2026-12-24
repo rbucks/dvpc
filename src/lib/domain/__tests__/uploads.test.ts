@@ -48,6 +48,7 @@ describe("canAccessApplicationDeck", () => {
     isAssignedScreener: false,
     isActiveScreener: false,
     isActiveJudge: false,
+    hasRecused: false,
   };
 
   it("allows lead applicant and tenant/platform admins", () => {

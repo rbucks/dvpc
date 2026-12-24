@@ -8,12 +8,14 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { recusedEntries, withoutDecks } from "@/lib/recusals";
 
 export const runtime = "nodejs";
 
 /**
  * STRICTLY ISOLATED FROM ROUND 1:
- * This endpoint never queries screening_assignments or screening_scores.
+ * This endpoint never shows anything from screening. It only asks whether this judge had
+ * recused themselves from a team as a screener, to keep its deck from them.
  * All finalists start the live final at zero.
  */
 export async function GET(
@@ -78,6 +80,8 @@ export async function GET(
     .where(and(eq(judgeRecusals.cycleId, cycle.id), eq(judgeRecusals.judgeUserId, user.id)));
   const recusalMap = new Map(recusals.map((r) => [r.applicationId, r.reason]));
 
+  // Only which teams they stepped back from, so that no screening result is read here.
+  const recused = await recusedEntries(user.id, cycle.id);
   const finalists = await Promise.all(
     finalistRows.map(async (f, idx) => {
       const members = await db
@@ -88,6 +92,7 @@ export async function GET(
         })
         .from(applicationMembers)
         .where(eq(applicationMembers.applicationId, f.id));
+      const decks = recused.has(f.id) ? withoutDecks(f) : f;
 
       return {
         id: f.id,
@@ -95,8 +100,9 @@ export async function GET(
         summary: f.summary,
         college: f.college,
         pitchOrder: f.pitchOrder ?? idx + 1,
-        deckUrl: f.finalDeckUrl || f.initialDeckUrl || null,
-        externalDeckUrl: f.externalDeckUrl,
+        deckUrl: decks.finalDeckUrl || decks.initialDeckUrl || null,
+        externalDeckUrl: decks.externalDeckUrl,
+        deckHidden: recused.has(f.id),
         youtubeVideoUrl: f.youtubeVideoUrl,
         members,
         recusalReason: recusalMap.get(f.id) ?? null,

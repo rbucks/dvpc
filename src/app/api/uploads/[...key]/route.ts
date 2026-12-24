@@ -3,6 +3,7 @@ import { and, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, screeningAssignments } from "@/db/schema";
 import { LOCAL_UPLOAD_ROOT, StorageError, readUpload } from "@/lib/storage";
+import { recusedEntries } from "@/lib/recusals";
 import { getCurrentUser, getTenantUserRoles } from "@/lib/session";
 import {
   canAccessApplicationDeck,
@@ -88,6 +89,7 @@ export async function GET(
     isAssignedScreener: roles.isScreener && Boolean(assignment),
     isActiveScreener: roles.isScreener,
     isActiveJudge: roles.isJudge,
+    hasRecused: (await recusedEntries(user.id, app.cycleId)).has(app.id),
     deckKind,
     application: {
       leadUserId: app.leadUserId,
