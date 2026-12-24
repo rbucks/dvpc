@@ -83,13 +83,23 @@ DATABASE_URL="<neon-pooled-url>" pnpm db:migrate
 
 **`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
 
+**`0003_deck_uploads`** adds one empty table that holds permission to upload a deck until the upload is finished. Run it **before** deploying the code that uses it: without it, no deck can be uploaded. The older code ignores it. Existing entries and decks are not changed.
+
 *(Keep `DATABASE_URL` in Vercel Project Settings pointing at your Neon pooled URL and verify `pnpm test && pnpm typecheck && pnpm lint && pnpm build` pass before deploying.)*
 
 ---
 
 ## 5. Private Storage for Pitch Decks
 
-Uploaded decks are kept in a **private** Vercel Blob store. People open them only through the site (`/api/uploads/...`), which checks who is asking every time. On Vercel, both production and preview deployments need a private store. If it is missing or public, uploads fail with a plain message and nothing is saved anywhere else.
+Uploaded decks are kept in a **private** Vercel Blob store. People open them only through the site (`/api/uploads/...`), which checks who is asking every time. On Vercel, both production and preview deployments need a private store. If it is missing or public, uploads fail with a plain message before the browser sends the deck, and nothing is saved anywhere else.
+
+Decks can be up to 20 MB. Vercel does not accept a request that large by default, so the browser sends the file straight to the store, with a link that works for 15 minutes, for one new PDF. The site then reads the stored file, checks it, saves the checked copy under a new name and attaches that. Until then the entry keeps its earlier deck.
+
+In the store you will see:
+
+- `store-check.txt`: a tiny file the site saves before each upload, to be sure the store is private. Leave it.
+- `incoming/`: files that are not attached to any entry. The site deletes them once they are attached or refused. If someone closes the page halfway, Vercel deletes the file by itself after a day or two. Never link to these files.
+- Everything else: attached decks, and older ones that have since been replaced.
 
 **Set up (once, before launch):**
 
@@ -100,12 +110,17 @@ Uploaded decks are kept in a **private** Vercel Blob store. People open them onl
 
 **Check that decks are private:**
 
-1. On the deployed site, upload a test deck as an applicant and open it from the dashboard. It should open.
+1. On the deployed site, upload a test deck **between 4.5 and 20 MB** as an applicant (a small one does not test the limit that matters). It should say the deck was uploaded, with the right number of slides. Open it from the dashboard and scroll to the last slide. Do the same with a finalist's final deck. No local test can show that the real store accepts uploads from a browser, so do not skip this.
 2. In Vercel, open the store, find the file and copy its URL. The host must end in `.private.blob.vercel-storage.com`.
 3. Open that URL in a private browser window, or run `curl -I '<url>'`. It must be refused (403). If the PDF opens, stop and do not launch.
 4. Open the deck's own site link (`/api/uploads/...`) in the private window. It must say `Unauthorized`.
 
-**If uploads or decks fail:** look for `[storage]` in the Vercel runtime logs. The line says what to fix.
+5. In the store, check that `incoming/` holds nothing from this test.
+6. Upload a PDF with too many slides. It must be refused with a message, and the earlier deck must still open.
+
+**If uploads or decks fail:** look for `[storage]` in the Vercel runtime logs. The line says what to fix. If the page says the deck didn't upload and there is no such line, the browser could not reach the store: open the browser's developer tools, repeat the upload and look at the failed `PUT` request to `vercel.com`. A school network or a browser extension can block it. The address of that request is a working upload link for 15 minutes, so do not paste it anywhere.
+
+**Slow connections:** an upload must finish within 15 minutes. A deck being opened must arrive within the site's function time limit (300 seconds by default on Vercel), which for 20 MB means about 0.6 Mbit/s.
 
 **Decks uploaded before this change:** they were saved with a public link. The site no longer shows or opens those links, so the entry looks as if it has no deck and the team must upload it again. The public link itself still opens for anyone who has it until you delete the file. Find these entries with:
 
