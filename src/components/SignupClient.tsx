@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUp } from "@/lib/auth-client";
+import { MAX_NAME_LENGTH } from "@/lib/domain/names";
 import type { TenantTheme } from "@/lib/domain/tenant";
 import { themeToCssVars } from "@/components/TenantThemeStyle";
 
@@ -165,6 +166,7 @@ export function SignupClient({
                 id="name"
                 type="text"
                 required
+                maxLength={MAX_NAME_LENGTH}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="portal-input"

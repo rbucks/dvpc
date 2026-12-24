@@ -138,7 +138,7 @@ describe("formatSubmissionReceiptEmail", () => {
     expect(email.text).toContain("Alex Rivera (Lead)");
     expect(email.text).toContain("Sam Patel");
     expect(email.text).toContain("Finalists Announced");
-    expect(email.html).toContain("app_xyz123");
-    expect(email.html).toContain("https://www.4cdpitch.com/4cd/dashboard");
+    expect(String(email.html)).toContain("app_xyz123");
+    expect(String(email.html)).toContain("https://www.4cdpitch.com/4cd/dashboard");
   });
 });

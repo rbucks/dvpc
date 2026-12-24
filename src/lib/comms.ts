@@ -2,6 +2,7 @@ import { Resend } from "resend";
 import { db } from "@/db";
 import { communicationLogs } from "@/db/schema";
 import { newId } from "@/lib/id";
+import type { Html } from "@/lib/domain/email-html";
 import { redactLinks } from "@/lib/domain/message-log";
 
 /** The only way to write to communication_logs. Stored text never keeps a live link. */
@@ -21,7 +22,7 @@ interface SendEmailParams {
   tenantId?: string | null;
   to: string;
   subject: string;
-  html: string;
+  html: Html;
   text: string;
   /** The provider delivers only one email per key, however often it is asked. */
   idempotencyKey?: string;
@@ -54,7 +55,7 @@ export async function sendEmail(params: SendEmailParams): Promise<{
           from,
           to: params.to,
           subject: params.subject,
-          html: params.html,
+          html: params.html.toString(),
           text: params.text,
         },
         params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : undefined

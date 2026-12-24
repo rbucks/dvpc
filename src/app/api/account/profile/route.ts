@@ -3,13 +3,14 @@ import { z } from "zod";
 import { eq } from "drizzle-orm";
 import { user as userTable } from "@/db/schema";
 import { whileSignedIn } from "@/lib/access";
+import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
 import { readJson } from "@/lib/request-body";
 import { getCaller } from "@/lib/session";
 
 export const runtime = "nodejs";
 
 const profileSchema = z.object({
-  name: z.string().min(1).max(120).optional(),
+  name: z.string().min(1).max(MAX_NAME_LENGTH).optional(),
   city: z.string().max(120).optional().nullable(),
   defaultCollege: z.string().max(160).optional().nullable(),
   enrollmentType: z
@@ -37,7 +38,11 @@ export async function PATCH(req: NextRequest) {
     updatedAt: new Date(),
   };
 
-  if (parsed.name !== undefined) updates.name = parsed.name.trim();
+  if (parsed.name !== undefined) {
+    const name = cleanName(parsed.name);
+    if (!name) return NextResponse.json({ error: "Please enter your name." }, { status: 400 });
+    updates.name = name;
+  }
   if (parsed.city !== undefined) updates.city = parsed.city?.trim() || null;
   if (parsed.defaultCollege !== undefined)
     updates.defaultCollege = parsed.defaultCollege?.trim() || null;

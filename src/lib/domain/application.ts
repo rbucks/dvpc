@@ -1,5 +1,6 @@
 import type { ApplicationStatus, CyclePhase } from "@/db/schema";
 import { isFinalistActionLocked } from "@/lib/domain/cycle";
+import { html, typed, type Html } from "@/lib/domain/email-html";
 
 export const SUMMARY_MAX_LENGTH = 400;
 export const DESCRIPTION_MAX_LENGTH = 8000;
@@ -201,23 +202,18 @@ function formatPtDateTime(d: Date): string {
   }).format(d)} PT`;
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 export function formatSubmissionReceiptEmail(
   input: SubmissionReceiptEmailInput
-): { subject: string; text: string; html: string } {
+): { subject: string; text: string; html: Html } {
+  const recipientName = typed(input.recipientName);
+  const businessName = typed(input.businessName);
+  const tenantName = typed(input.tenantName);
   const dashboardUrl = `${input.baseUrl}/${input.tenantSlug}/dashboard`;
   const submittedLabel = formatPtDateTime(input.submittedAt);
   const slideLabel =
     input.slideCount !== null
       ? `${input.slideCount} / ${input.maxSlides} slides${
-          input.deckFilename ? ` (${input.deckFilename})` : ""
+          input.deckFilename ? ` (${typed(input.deckFilename)})` : ""
         }`
       : "PDF attached";
 
@@ -225,23 +221,23 @@ export function formatSubmissionReceiptEmail(
     input.members.length > 0
       ? input.members.map(
           (m) =>
-            `${m.fullName}${m.isLead ? " (Lead)" : ""}${
-              m.college ? ` — ${m.college}` : ""
+            `${typed(m.fullName)}${m.isLead ? " (Lead)" : ""}${
+              m.college ? ` — ${typed(m.college)}` : ""
             }`
         )
-      : [input.recipientName];
+      : [recipientName];
 
   const milestoneLine =
     input.nextMilestoneDate && input.nextMilestoneLabel
       ? `${input.nextMilestoneLabel}: ${formatPtDateTime(input.nextMilestoneDate)}`
       : null;
 
-  const subject = `Application received: ${input.businessName} (${input.tenantShortName} ${input.cycleYear})`;
+  const subject = `Application received: ${businessName} (${typed(input.tenantShortName)} ${input.cycleYear})`;
 
   const textParts = [
-    `Hi ${input.recipientName},`,
+    `Hi ${recipientName},`,
     "",
-    `We received your application for "${input.businessName}" in the ${input.cycleYear} ${input.tenantName}.`,
+    `We received your application for "${businessName}" in the ${input.cycleYear} ${tenantName}.`,
     "",
     `Reference ID: ${input.applicationId}`,
     `Submitted: ${submittedLabel}`,
@@ -254,23 +250,23 @@ export function formatSubmissionReceiptEmail(
     "",
   ];
 
-  const html = `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0e1d2c">
+  const body = html`<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#0e1d2c">
     <h2 style="color:#1a3a6c;margin-top:0">Application Received</h2>
-    <p>Hi ${escapeHtml(input.recipientName)},</p>
-    <p>We received your application for <strong>${escapeHtml(input.businessName)}</strong> in the ${input.cycleYear} ${escapeHtml(input.tenantName)}.</p>
+    <p>Hi ${recipientName},</p>
+    <p>We received your application for <strong>${businessName}</strong> in the ${input.cycleYear} ${tenantName}.</p>
     <table style="width:100%;border-collapse:collapse;margin:18px 0;font-size:14px;background:#f3f1ea;border:1px solid #d5dbe4">
-      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Reference ID</td><td style="padding:8px 12px;font-family:monospace">${escapeHtml(input.applicationId)}</td></tr>
-      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Submitted</td><td style="padding:8px 12px">${escapeHtml(submittedLabel)}</td></tr>
-      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Pitch Deck</td><td style="padding:8px 12px">${escapeHtml(slideLabel)}</td></tr>
-      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c;vertical-align:top">Team</td><td style="padding:8px 12px">${memberLines.map((l) => escapeHtml(l)).join("<br/>")}</td></tr>
+      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Reference ID</td><td style="padding:8px 12px;font-family:monospace">${input.applicationId}</td></tr>
+      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Submitted</td><td style="padding:8px 12px">${submittedLabel}</td></tr>
+      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Pitch Deck</td><td style="padding:8px 12px">${slideLabel}</td></tr>
+      <tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c;vertical-align:top">Team</td><td style="padding:8px 12px">${memberLines.map((l) => html`${l}<br/>`)}</td></tr>
       ${
         milestoneLine
-          ? `<tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Next Milestone</td><td style="padding:8px 12px">${escapeHtml(milestoneLine)}</td></tr>`
+          ? html`<tr><td style="padding:8px 12px;font-weight:bold;color:#1a3a6c">Next Milestone</td><td style="padding:8px 12px">${milestoneLine}</td></tr>`
           : ""
       }
     </table>
-    <p style="margin:22px 0"><a href="${escapeHtml(dashboardUrl)}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">View Applicant Dashboard →</a></p>
+    <p style="margin:22px 0"><a href="${dashboardUrl}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">View Applicant Dashboard →</a></p>
   </div>`;
 
-  return { subject, text: textParts.join("\n"), html };
+  return { subject, text: textParts.join("\n"), html: body };
 }

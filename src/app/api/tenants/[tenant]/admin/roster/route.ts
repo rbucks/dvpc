@@ -14,6 +14,7 @@ import { whileSchoolAdmin } from "@/lib/access";
 import { newId, newToken } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
 import { sendEmail } from "@/lib/comms";
+import { html, oneLine, typed } from "@/lib/domain/email-html";
 import { grantTenantAdmin, revokeTenantAdmin } from "@/lib/tenant-admins";
 
 export const runtime = "nodejs";
@@ -102,7 +103,7 @@ export async function POST(
         cycleId: cycle.id,
         userId: existingUser?.id ?? null,
         invitedEmail: email,
-        displayName: parsed.displayName?.trim() || existingUser?.name || email,
+        displayName: oneLine(parsed.displayName ?? "") || existingUser?.name || email,
         titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
         role: parsed.role,
         isActive: true,
@@ -121,7 +122,7 @@ export async function POST(
             THEN ${cycleRoles.acceptedAt} ELSE excluded.accepted_at END`,
           isActive: true,
           isStandIn: parsed.isStandIn,
-          displayName: parsed.displayName?.trim() || existingUser?.name || email,
+          displayName: oneLine(parsed.displayName ?? "") || existingUser?.name || email,
           titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
           inviteToken,
         },
@@ -142,12 +143,14 @@ export async function POST(
       ? "Live Final Judge"
       : "Organizer / Admin";
 
+  const name = typed(created.displayName ?? email);
+  const school = typed(tenant.name);
   await sendEmail({
     tenantId: tenant.id,
     to: email,
-    subject: `You're invited as a ${roleLabel} — ${cycle.year} ${tenant.shortName}`,
-    text: `Hello ${created.displayName},\n\nYou have been invited as a ${roleLabel} for the ${cycle.year} ${tenant.name}.\n\nAccept your invite here:\n${inviteUrl}\n`,
-    html: `<p>Hello ${created.displayName},</p><p>You have been invited as a <strong>${roleLabel}</strong> for the ${cycle.year} ${tenant.name}.</p><p><a href="${inviteUrl}">Accept Invite →</a></p>`,
+    subject: `You're invited as a ${roleLabel} — ${cycle.year} ${typed(tenant.shortName)}`,
+    text: `Hello ${name},\n\nYou have been invited as a ${roleLabel} for the ${cycle.year} ${school}.\n\nAccept your invite here:\n${inviteUrl}\n`,
+    html: html`<p>Hello ${name},</p><p>You have been invited as a <strong>${roleLabel}</strong> for the ${cycle.year} ${school}.</p><p><a href="${inviteUrl}">Accept Invite →</a></p>`,
   });
 
   return NextResponse.json({ member: created, inviteUrl }, { status: 201 });

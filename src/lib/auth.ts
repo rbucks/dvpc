@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { magicLink } from "better-auth/plugins";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -10,6 +11,8 @@ import {
   withPasswordProof,
 } from "@/lib/auth-database";
 import { sendEmail } from "@/lib/comms";
+import { html } from "@/lib/domain/email-html";
+import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
 import { clearPhone, deletePhoneCodes, NO_PHONE } from "@/lib/phone-lock";
 import { trustedOriginsFor } from "@/lib/trusted-origins";
 
@@ -41,6 +44,23 @@ async function hasSessionFor(
   return current?.user.id === userId;
 }
 
+/** Sign-up and better-auth's own update route both take a name, so check both here. */
+function withCleanName<T extends { name?: string }>(data: T): T {
+  if (typeof data.name !== "string") return data;
+  const name = cleanName(data.name);
+  if (name === null) {
+    throw new APIError("BAD_REQUEST", {
+      message: `Please use a name of ${MAX_NAME_LENGTH} characters or fewer.`,
+    });
+  }
+  return { ...data, name };
+}
+
+/*
+ * None of the emails below contains the account's name. Anyone can sign up with someone
+ * else's address and then have these sent to it, with any text they like as the name.
+ */
+
 // Auth emails are logged with no school: anyone can request one for any address,
 // so nothing in the request may decide whose admins see that it was sent.
 const NO_TENANT = null;
@@ -54,13 +74,15 @@ export const auth = betterAuth({
       create: { before: async (_session, ctx) => mayCreateSession(ctx?.path) },
     },
     user: {
+      create: { before: async (data) => ({ data: withCleanName(data) }) },
       update: {
         // During a magic link the only account update is the one that marks an unverified
         // address as verified, after the plugin has deleted its passwords and sessions.
         // Clearing the number in that same update means the account is never verified
         // with someone else's number. The owner's session does not exist yet.
-        before: async (_data, ctx) =>
-          ctx?.path === MAGIC_LINK_PATH ? { data: NO_PHONE } : undefined,
+        before: async (data, ctx) => ({
+          data: ctx?.path === MAGIC_LINK_PATH ? NO_PHONE : withCleanName(data),
+        }),
         after: async (user, ctx) => {
           if (ctx?.path === MAGIC_LINK_PATH) await deletePhoneCodes(db, user.id);
         },
@@ -102,10 +124,10 @@ export const auth = betterAuth({
         tenantId: NO_TENANT,
         to: user.email,
         subject: "Reset your password — Pitch Competition Portal",
-        text: `Hi ${user.name || "there"},\n\nClick the link below to reset your password:\n\n${url}\n\nIf you didn't request a password reset, you can safely ignore this email.`,
-        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
+        text: `Hello,\n\nClick the link below to reset your password:\n\n${url}\n\nIf you didn't request a password reset, you can safely ignore this email.`,
+        html: html`<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
           <h2 style="color:#1a3a6c;margin-top:0">Reset your password</h2>
-          <p>Hi ${user.name || "there"},</p>
+          <p>Hello,</p>
           <p>Click the button below to choose a new password for your Pitch Competition Portal account.</p>
           <p style="margin:24px 0"><a href="${url}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">Reset Password →</a></p>
           <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
@@ -129,10 +151,10 @@ export const auth = betterAuth({
         tenantId: NO_TENANT,
         to: user.email,
         subject: "Verify your email — Pitch Competition Portal",
-        text: `Hi ${user.name || "there"},\n\nPlease verify your email address so application receipts and competition updates reach your inbox:\n\n${url}\n\nOpen this link in the browser you signed up with. If you open it anywhere else, we clear the password for your security, and you can set a new one with "Forgot password".\n`,
-        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
+        text: `Hello,\n\nPlease verify your email address so application receipts and competition updates reach your inbox:\n\n${url}\n\nOpen this link in the browser you signed up with. If you open it anywhere else, we clear the password for your security, and you can set a new one with "Forgot password".\n`,
+        html: html`<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
           <h2 style="color:#1a3a6c;margin-top:0">Verify your email address</h2>
-          <p>Hi ${user.name || "there"},</p>
+          <p>Hello,</p>
           <p>Confirm your email address so application receipts and finalist announcements reach your inbox.</p>
           <p style="margin:24px 0"><a href="${url}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">Verify Email →</a></p>
           <p style="font-size:13px;color:#6b7787">Open this link in the browser you signed up with. If you open it anywhere else, we clear the password for your security, and you can set a new one with "Forgot password".</p>
@@ -202,7 +224,7 @@ export const auth = betterAuth({
           to: email,
           subject: "Your sign-in link — Pitch Competition Portal",
           text: `Click the link below to sign in (valid for 15 minutes):\n\n${url}\n\nIf you didn't request this link, you can safely ignore this email.`,
-          html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
+          html: html`<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
             <h2 style="color:#1a3a6c;margin-top:0">Sign in to the Pitch Competition Portal</h2>
             <p>Click the button below to sign in. This link expires in 15 minutes.</p>
             <p style="margin:24px 0"><a href="${url}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">Sign in →</a></p>
