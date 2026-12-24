@@ -19,6 +19,7 @@ import {
   computeScreeningLeaderboard,
   countsTowardReviews,
 } from "@/lib/domain/screening";
+import { decisionEmailState } from "@/lib/domain/decision-email";
 
 export const runtime = "nodejs";
 
@@ -47,6 +48,7 @@ export async function GET(
       status: applications.status,
       pitchOrder: applications.pitchOrder,
       alternateOrder: applications.alternateOrder,
+      decisionEmail: applications.decisionEmail,
       leadName: userTable.name,
       leadEmail: userTable.email,
       leadPhone: userTable.phoneNumber,
@@ -100,7 +102,7 @@ export async function GET(
   const activeIds = new Set(activeScreeners.flatMap((r) => r.userId ?? []));
 
   const inputApps = await Promise.all(
-    appRows.map(async (a) => {
+    appRows.map(async ({ decisionEmail, ...a }) => {
       const mems = await db
         .select()
         .from(applicationMembers)
@@ -128,6 +130,7 @@ export async function GET(
 
       return {
         ...a,
+        emailState: decisionEmailState({ status: a.status, decisionEmail }),
         teamEmails: mems.map((m) => m.email),
         teamNames: mems.map((m) => m.fullName),
         submittedScores,

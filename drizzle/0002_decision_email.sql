@@ -1,0 +1,1 @@
+ALTER TABLE "applications" ADD COLUMN "decision_email" jsonb;

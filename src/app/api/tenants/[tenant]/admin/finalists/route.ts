@@ -1,19 +1,33 @@
+import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, user as userTable } from "@/db/schema";
+import {
+  applications,
+  user as userTable,
+  type DecisionEmail,
+} from "@/db/schema";
+import { whileAllowed } from "@/lib/access";
 import {
   getActiveCycleForTenant,
   getCaller,
   getTenantBySlug,
   getTenantUserRoles,
+  type CycleRow,
+  type TenantRow,
 } from "@/lib/session";
-import { whileAllowed } from "@/lib/access";
 import { lockApplications } from "@/lib/application-lock";
+import { sendEmail } from "@/lib/comms";
+import {
+  decisionEmailContent,
+  decisionEmailState,
+  startDecisionEmail,
+  type DecisionEmailState,
+} from "@/lib/domain/decision-email";
+import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
 import type { Tx } from "@/lib/tenant-admins";
-import { sendEmail } from "@/lib/comms";
 
 export const runtime = "nodejs";
 
@@ -32,6 +46,12 @@ const actionSchema = z.discriminatedUnion("action", [
     alternateApplicationId: z.string().min(1).optional(),
   }),
   z.object({
+    action: z.literal("resend_email"),
+    applicationId: z.string().min(1),
+    /** Send even though the last try may have arrived. */
+    evenIfUnknown: z.boolean().optional().default(false),
+  }),
+  z.object({
     action: z.literal("set_pitch_order"),
     order: z.array(z.string().min(1)),
   }),
@@ -47,28 +67,85 @@ function byAlternateOrder(a: Application, b: Application) {
   );
 }
 
-function withdrawnResponse(app: Application) {
-  return NextResponse.json(
-    {
-      error: `"${app.businessName}" has withdrawn, so its status can't be changed. Nothing was saved and no email was sent.`,
-      code: "APPLICATION_WITHDRAWN",
-    },
-    { status: 409 }
+const refuse = (status: number, error: string, code?: string) =>
+  NextResponse.json({ error, ...(code ? { code } : {}) }, { status });
+
+const notFound = () => refuse(404, "Application not found");
+
+const withdrawnResponse = (app: Application) =>
+  refuse(
+    409,
+    `"${app.businessName}" has withdrawn, so its status can't be changed. Nothing was saved and no email was sent.`,
+    "APPLICATION_WITHDRAWN"
   );
+
+async function lockOne(tx: Tx, cycleId: string, id: string): Promise<Application | undefined> {
+  return (await lockApplications(tx, cycleId, eq(applications.id, id)))[0];
 }
 
 /**
- * The lead to email about a saved status, or undefined if the entry no longer has that
- * status. A team can withdraw between the save and the email.
+ * Sends the email recorded on a saved entry and saves how it went. Returns null if there
+ * was nothing left to announce, because the entry changed between the save and the email.
  */
-async function leadToNotify(app: Application) {
+async function sendDecisionEmail(
+  app: Application,
+  email: DecisionEmail,
+  tenant: TenantRow,
+  cycle: CycleRow
+): Promise<DecisionEmailState | null> {
+  const thisAttempt = and(
+    eq(applications.id, app.id),
+    eq(applications.status, app.status),
+    sql`${applications.decisionEmail}->>'attempt' = ${email.attempt}`
+  );
   const [lead] = await db
     .select({ email: userTable.email, name: userTable.name })
     .from(applications)
     .innerJoin(userTable, eq(userTable.id, applications.leadUserId))
-    .where(and(eq(applications.id, app.id), eq(applications.status, app.status)))
+    .where(thisAttempt)
     .limit(1);
-  return lead;
+  if (!lead) return null;
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const message = {
+    to: lead.email,
+    ...decisionEmailContent({
+      kind: email.kind,
+      leadName: lead.name,
+      businessName: app.businessName,
+      alternateOrder: app.alternateOrder,
+      year: cycle.year,
+      tenantName: tenant.name,
+      tenantShortName: tenant.shortName,
+      dashboardUrl: `${baseUrl}/${tenant.slug}/dashboard`,
+    }),
+  };
+  // The provider rejects a key it has seen with other text, so an email that has changed
+  // since the last try, such as a new alternate number, needs its own key.
+  const text = createHash("sha256").update(JSON.stringify(message)).digest("hex");
+  try {
+    const result = await sendEmail({
+      ...message,
+      tenantId: tenant.id,
+      idempotencyKey: `${email.key}-${text.slice(0, 16)}`,
+    });
+    const status = result.ok ? "sent" : result.mayHaveArrived ? "unknown" : "failed";
+    await db
+      .update(applications)
+      .set({ decisionEmail: { ...email, status } })
+      .where(thisAttempt);
+    return status;
+  } catch (error) {
+    // The status change is saved, so do not report the whole request as failed. The email
+    // may have gone out before the error, so do not call it failed either.
+    console.error("[finalists] The result of a decision email could not be saved.", error);
+    await db
+      .update(applications)
+      .set({ decisionEmail: { ...email, status: "unknown" } })
+      .where(thisAttempt)
+      .catch(() => undefined);
+    return "unknown";
+  }
 }
 
 export async function POST(
@@ -89,15 +166,11 @@ export async function POST(
   const roles = await getTenantUserRoles(caller.user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  let parsed: z.infer<typeof actionSchema>;
-  try {
-    parsed = actionSchema.parse(body);
-  } catch {
+  const parse = actionSchema.safeParse(body);
+  if (!parse.success) {
     return NextResponse.json({ error: "Invalid finalist action." }, { status: 400 });
   }
-
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-  const dashboardUrl = `${baseUrl}/${tenant.slug}/dashboard`;
+  const parsed = parse.data;
 
   const asOrganizer = <T>(write: (tx: Tx) => Promise<T>) =>
     whileAllowed(
@@ -106,85 +179,59 @@ export async function POST(
       (current) => current.isAdmin,
       write
     );
+  /** Sends the entry's new email, if there is one, after the change has been saved. */
+  const announce = async (saved: Application, isNew: boolean) => {
+    const email =
+      isNew && saved.decisionEmail
+        ? await sendDecisionEmail(saved, saved.decisionEmail, tenant, cycle)
+        : null;
+    return { email, emailed: email === "sent" };
+  };
 
   if (parsed.action === "set_status") {
     const { applicationId, status, alternateOrder, pitchOrder } = parsed;
     const result = await asOrganizer(async (tx) => {
-      const [app] = await lockApplications(
-        tx,
-        cycle.id,
-        eq(applications.id, applicationId)
-      );
-      if (!app) {
-        return NextResponse.json({ error: "Application not found" }, { status: 404 });
-      }
+      const app = await lockOne(tx, cycle.id, applicationId);
+      if (!app) return notFound();
       // Refuse every other status too: "not selected" would hide the withdrawal, and
       // the next click could then make the team a finalist.
       if (app.status === "withdrawn" && status !== "withdrawn") {
         return withdrawnResponse(app);
       }
+      const statusChanged = status !== app.status;
+      const changed =
+        statusChanged ||
+        (status === "alternate" &&
+          alternateOrder !== undefined &&
+          alternateOrder !== app.alternateOrder);
+      const emails =
+        parsed.notify &&
+        changed &&
+        (status === "finalist" || status === "alternate" || status === "not_selected");
       const [updated] = await tx
         .update(applications)
         .set({
           status,
           ...(alternateOrder !== undefined ? { alternateOrder } : {}),
           ...(pitchOrder !== undefined ? { pitchOrder } : {}),
+          ...(emails
+            ? { decisionEmail: startDecisionEmail(status, newId) }
+            : statusChanged
+              ? { decisionEmail: null }
+              : {}),
           updatedAt: new Date(),
         })
         .where(eq(applications.id, app.id))
         .returning();
-      const changed =
-        updated.status !== app.status ||
-        (status === "alternate" && updated.alternateOrder !== app.alternateOrder);
-      return { updated, changed };
+      return { updated, emails };
     });
     if (result instanceof NextResponse) return result;
-    const { updated, changed } = result;
-    let emailed = false;
-
-    if (
-      parsed.notify &&
-      changed &&
-      (parsed.status === "finalist" ||
-        parsed.status === "alternate" ||
-        parsed.status === "not_selected")
-    ) {
-      const lead = await leadToNotify(updated);
-
-      if (lead) {
-        emailed = true;
-        if (parsed.status === "finalist") {
-          await sendEmail({
-            tenantId: tenant.id,
-            to: lead.email,
-            subject: `Congratulations! ${updated.businessName} is a ${cycle.year} finalist`,
-            text: `Hi ${lead.name},\n\nCongratulations — "${updated.businessName}" has been selected as a finalist for the ${cycle.year} ${tenant.name}!\n\nPlease log in to confirm your participation, upload your final-draft deck, and add an optional 1-minute YouTube video:\n${dashboardUrl}\n`,
-            html: `<p>Hi ${lead.name},</p><p>Congratulations — <strong>${updated.businessName}</strong> has been selected as a finalist for the ${cycle.year} ${tenant.name}!</p><p><a href="${dashboardUrl}">Confirm in your dashboard →</a></p>`,
-          });
-        } else if (parsed.status === "alternate") {
-          const orderNote = updated.alternateOrder
-            ? ` (Alternate #${updated.alternateOrder})`
-            : "";
-          await sendEmail({
-            tenantId: tenant.id,
-            to: lead.email,
-            subject: `${updated.businessName} — ${cycle.year} Alternate Standby Status${orderNote}`,
-            text: `Hi ${lead.name},\n\nThank you for applying to the ${cycle.year} ${tenant.name}. "${updated.businessName}" has been selected as an official standby alternate${orderNote}.\n\nIf a finalist spot opens up before the live final, we will notify you right away so you can step onto the stage. You can view your status and any screener coaching feedback in your dashboard:\n${dashboardUrl}\n`,
-            html: `<p>Hi ${lead.name},</p><p>Thank you for applying to the ${cycle.year} ${tenant.name}. <strong>${updated.businessName}</strong> has been selected as an official standby alternate<strong>${orderNote}</strong>.</p><p>If a finalist spot opens up before the live final, we will notify you right away so you can step onto the stage.</p><p><a href="${dashboardUrl}">View status &amp; feedback in your dashboard →</a></p>`,
-          });
-        } else if (parsed.status === "not_selected") {
-          await sendEmail({
-            tenantId: tenant.id,
-            to: lead.email,
-            subject: `${cycle.year} ${tenant.shortName} Screening Update — ${updated.businessName}`,
-            text: `Hi ${lead.name},\n\nThank you for pitching "${updated.businessName}" in the ${cycle.year} ${tenant.name}. After Round 1 screening, your entry was not selected to advance to the live final this year.\n\nWe still invite you to attend the live final event, connect with founders and mentors, and review any screener coaching feedback posted in your applicant dashboard:\n${dashboardUrl}\n`,
-            html: `<p>Hi ${lead.name},</p><p>Thank you for pitching <strong>${updated.businessName}</strong> in the ${cycle.year} ${tenant.name}. After Round 1 screening, your entry was not selected to advance to the live final this year.</p><p>We still invite you to attend the live final event and review any screener coaching feedback posted in your applicant dashboard.</p><p><a href="${dashboardUrl}">View your applicant dashboard →</a></p>`,
-          });
-        }
-      }
-    }
-
-    return NextResponse.json({ ok: true, application: updated, emailed });
+    const { updated, emails } = result;
+    return NextResponse.json({
+      ok: true,
+      application: updated,
+      ...(await announce(updated, emails)),
+    });
   }
 
   if (parsed.action === "promote_alternate") {
@@ -209,59 +256,78 @@ export async function POST(
             .sort(byAlternateOrder)[0];
       if (!alternate) {
         return alternateApplicationId
-          ? NextResponse.json({ error: "Application not found" }, { status: 404 })
-          : NextResponse.json(
-              { error: "No alternates available to promote." },
-              { status: 400 }
-            );
+          ? notFound()
+          : refuse(400, "No alternates available to promote.");
       }
       if (alternate.status === "withdrawn" || alternate.id === withdrawnApplicationId) {
         return withdrawnResponse(alternate);
       }
+      const leaving = entries.find((e) => e.id === withdrawnApplicationId);
 
       const now = new Date();
-      if (withdrawnApplicationId) {
+      if (leaving) {
         await tx
           .update(applications)
           .set({ status: "withdrawn", finalistConfirmed: false, updatedAt: now })
-          .where(
-            and(
-              eq(applications.id, withdrawnApplicationId),
-              eq(applications.cycleId, cycle.id)
-            )
-          );
+          .where(eq(applications.id, leaving.id));
       }
+      const emails = alternate.status !== "finalist";
       const [promoted] = await tx
         .update(applications)
-        .set({ status: "finalist", updatedAt: now })
+        .set({
+          status: "finalist",
+          ...(emails ? { decisionEmail: startDecisionEmail("promoted", newId) } : {}),
+          updatedAt: now,
+        })
         .where(eq(applications.id, alternate.id))
         .returning();
-      return { promoted, changed: alternate.status !== "finalist" };
+      return { promoted, emails };
     });
     if (result instanceof NextResponse) return result;
-    const { promoted, changed } = result;
-    let emailed = false;
-
-    if (changed) {
-      const lead = await leadToNotify(promoted);
-
-      if (lead) {
-        emailed = true;
-        await sendEmail({
-          tenantId: tenant.id,
-          to: lead.email,
-          subject: `You're in! ${promoted.businessName} has been promoted to ${cycle.year} Finalist`,
-          text: `Hi ${lead.name},\n\nGreat news — a finalist spot opened up, and "${promoted.businessName}" has been promoted from the alternate list to a ${cycle.year} ${tenant.name} finalist!\n\nPlease log in promptly to confirm your attendance, upload your final-draft deck, and add an optional 1-minute YouTube video:\n${dashboardUrl}\n`,
-          html: `<p>Hi ${lead.name},</p><p>Great news — a finalist spot opened up, and <strong>${promoted.businessName}</strong> has been promoted from the alternate list to a ${cycle.year} ${tenant.name} finalist!</p><p><a href="${dashboardUrl}">Confirm your finalist spot now →</a></p>`,
-        });
-      }
-    }
-
-    return NextResponse.json({ ok: true, promoted, emailed });
+    const { promoted, emails } = result;
+    return NextResponse.json({ ok: true, promoted, ...(await announce(promoted, emails)) });
   }
 
-  // set_pitch_order
-  const refused = await asOrganizer(async (tx) => {
+  if (parsed.action === "resend_email") {
+    const { applicationId, evenIfUnknown } = parsed;
+    const result = await asOrganizer(async (tx) => {
+      const app = await lockOne(tx, cycle.id, applicationId);
+      if (!app) return notFound();
+      const last = app.decisionEmail;
+      const state = decisionEmailState(app);
+      if (!last || !state) {
+        return refuse(409, `There is no unsent email for "${app.businessName}".`);
+      }
+      if (state === "sent") {
+        return refuse(409, `The email to "${app.businessName}" was already sent.`, "EMAIL_ALREADY_SENT");
+      }
+      if (state === "sending") {
+        return refuse(409, `The email to "${app.businessName}" is being sent now.`, "EMAIL_SENDING");
+      }
+      if (state === "unknown" && !evenIfUnknown) {
+        return refuse(
+          409,
+          `The email to "${app.businessName}" may already have arrived. Check with the team before sending it again.`,
+          "EMAIL_UNCONFIRMED"
+        );
+      }
+      const [updated] = await tx
+        .update(applications)
+        .set({ decisionEmail: startDecisionEmail(last.kind, newId, last) })
+        .where(eq(applications.id, app.id))
+        .returning();
+      return updated;
+    });
+    if (result instanceof NextResponse) return result;
+    return NextResponse.json({
+      ok: true,
+      application: result,
+      ...(await announce(result, true)),
+    });
+  }
+
+  // set_pitch_order.
+  const saved = await asOrganizer(async (tx) => {
     await lockApplications(tx, cycle.id, inArray(applications.id, parsed.order));
     for (let i = 0; i < parsed.order.length; i++) {
       await tx
@@ -276,6 +342,5 @@ export async function POST(
     }
     return null;
   });
-
-  return refused ?? NextResponse.json({ ok: true });
+  return saved ?? NextResponse.json({ ok: true });
 }

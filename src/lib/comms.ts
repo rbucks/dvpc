@@ -23,12 +23,23 @@ interface SendEmailParams {
   subject: string;
   html: string;
   text: string;
+  /** The provider delivers only one email per key, however often it is asked. */
+  idempotencyKey?: string;
 }
+
+/** Errors after which the provider may still have accepted the email. */
+const UNCLEAR_ERRORS = new Set<string>([
+  "application_error",
+  "internal_server_error",
+  "concurrent_idempotent_requests",
+]);
 
 export async function sendEmail(params: SendEmailParams): Promise<{
   ok: boolean;
   provider: "resend" | "console";
   error?: string;
+  /** Set on errors after which the email may still arrive. */
+  mayHaveArrived?: boolean;
 }> {
   const apiKey = process.env.RESEND_API_KEY;
   const from =
@@ -38,13 +49,16 @@ export async function sendEmail(params: SendEmailParams): Promise<{
   if (apiKey) {
     try {
       const resend = new Resend(apiKey);
-      const result = await resend.emails.send({
-        from,
-        to: params.to,
-        subject: params.subject,
-        html: params.html,
-        text: params.text,
-      });
+      const result = await resend.emails.send(
+        {
+          from,
+          to: params.to,
+          subject: params.subject,
+          html: params.html,
+          text: params.text,
+        },
+        params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : undefined
+      );
 
       if (result.error) {
         await writeLog({
@@ -57,7 +71,12 @@ export async function sendEmail(params: SendEmailParams): Promise<{
           status: "failed",
           errorMessage: result.error.message,
         });
-        return { ok: false, provider: "resend", error: result.error.message };
+        return {
+          ok: false,
+          provider: "resend",
+          error: result.error.message,
+          mayHaveArrived: UNCLEAR_ERRORS.has(result.error.name),
+        };
       }
 
       await writeLog({
@@ -82,7 +101,7 @@ export async function sendEmail(params: SendEmailParams): Promise<{
         status: "failed",
         errorMessage: message,
       });
-      return { ok: false, provider: "resend", error: message };
+      return { ok: false, provider: "resend", error: message, mayHaveArrived: true };
     }
   }
 

@@ -7,7 +7,7 @@ import { POST as results } from "@/app/api/tenants/[tenant]/admin/results/route"
 import { GET as roster } from "@/app/api/tenants/[tenant]/admin/roster/route";
 import { GET as leaderboard } from "@/app/api/tenants/[tenant]/admin/screening/leaderboard/route";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
-import { call, db, eq, makeApp, makeCycle, makeRole, makeTenant, s, verifiedUser } from "./helpers";
+import { call, db, eq, makeApp, makeCycle, makeRole, makeTenant, s, testState, verifiedUser } from "./helpers";
 
 /*
  * Runs the real console component against the real routes, without a browser. These are
@@ -88,6 +88,7 @@ beforeEach(async () => {
       method, body: init.body && JSON.parse(init.body),
     }).then((r) => ({ ok: r.status < 400, json: async () => r.json }));
   });
+  testState.outbox.length = 0;
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -118,6 +119,8 @@ const text = (node: unknown): string =>
   : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
 const buttons = (within: unknown = render()) => [...elements(within)].filter((e) => e.type === "button");
 const dialog = () => [...elements(render())].find((e) => e.props.role === "dialog");
+const rowOf = (name: string) =>
+  [...elements(render())].find((e) => e.type === "tr" && text(e).includes(name) && buttons(e).length > 0);
 async function click(label: string, within?: unknown) {
   const button = buttons(within).find((b) => text(b).includes(label));
   if (!button) throw new Error(`no button "${label}" in: ${buttons(within).map(text).join(" | ")}`);
@@ -215,4 +218,34 @@ it("stops when another organizer has switched the cycle", async () => {
   await click("Publish Results");
   expect(dialog()).toBeUndefined();
   expect(text(render())).toContain("The active cycle has changed. Nothing was published.");
+});
+
+it("shows a failed finalist email and sends it again", async () => {
+  await makeApp(cycle, lead.id, { status: "under_review", businessName: "Newcomer" });
+  await settle();
+  await click("Screening & Roster");
+  testState.emailMode = "error";
+  await click("Promote Finalist", rowOf("Newcomer"));
+  expect(text(rowOf("Newcomer"))).toContain("Email failed");
+  expect(text(render())).toContain("The email could not be sent.");
+  testState.emailMode = "ok";
+  await click("Send Email Again", rowOf("Newcomer"));
+  expect(text(rowOf("Newcomer"))).toContain("Email sent");
+  expect(buttons(rowOf("Newcomer")).map(text)).not.toContain("Send Email Again");
+  expect(testState.outbox).toHaveLength(2);
+});
+
+it("asks before sending again when the email may have arrived", async () => {
+  await makeApp(cycle, lead.id, { status: "under_review", businessName: "Newcomer" });
+  await settle();
+  await click("Screening & Roster");
+  testState.emailMode = "throw";
+  await click("Promote Finalist", rowOf("Newcomer"));
+  expect(text(rowOf("Newcomer"))).toContain("Email not confirmed");
+  testState.emailMode = "ok";
+  await click("Send Email Again", rowOf("Newcomer"));
+  expect(testState.outbox).toHaveLength(1);
+  expect(text(dialog())).toContain("may already have arrived");
+  await click("Yes, Send Again", dialog());
+  expect(testState.outbox).toHaveLength(2);
 });

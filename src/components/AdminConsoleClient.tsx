@@ -36,6 +36,7 @@ import {
   teamInTwoPlaces,
   type AwardPicks,
 } from "@/lib/domain/award-picks";
+import type { DecisionEmailState } from "@/lib/domain/decision-email";
 import {
   AdminCycleEditor,
   type AdminCycleData,
@@ -98,6 +99,8 @@ interface LeaderboardRow {
   status: string;
   pitchOrder?: number | null;
   alternateOrder?: number | null;
+  /** The email about the current status, or null if none was sent. */
+  emailState: DecisionEmailState | null;
   reviewCount: number;
   assignedCount: number;
   averageScore: number | null;
@@ -145,6 +148,14 @@ const DIALOG = {
   remove_panelist: { title: "Remove Panelist?", confirm: "Yes, Remove" },
   promote_alternate: { title: "Promote Alternate to Finalist?", confirm: "Yes, Promote & Notify" },
   publish_results: { title: "Publish Results?", confirm: "Yes, Publish" },
+  resend_email: { title: "Send Email Again?", confirm: "Yes, Send Again" },
+};
+
+const EMAIL_STATE_LABELS: Record<DecisionEmailState, string> = {
+  sent: "Email sent",
+  sending: "Sending email…",
+  failed: "Email failed",
+  unknown: "Email not confirmed",
 };
 
 function localDatetimeToIso(raw: string): string | null {
@@ -191,6 +202,7 @@ export function AdminConsoleClient({
     | { kind: "remove_panelist"; member: RosterMember }
     | { kind: "promote_alternate"; app: LeaderboardRow }
     | { kind: "publish_results" }
+    | { kind: "resend_email"; app: LeaderboardRow }
     | null
   >(null);
 
@@ -465,7 +477,41 @@ export function AdminConsoleClient({
         alternateOrder ? ` (#${alternateOrder})` : ""
       }${d.emailed ? " (email sent)" : ""}.`
     );
-    loadData("screening");
+    await loadData("screening");
+    setError(emailProblem(d.email));
+  }
+
+  /** What to tell the organizer if a status was saved but its email did not go out. */
+  function emailProblem(email: DecisionEmailState | null): string | null {
+    if (email === "failed") {
+      return "The email could not be sent. Use Send Email Again in the leaderboard.";
+    }
+    if (email === "unknown") {
+      return "We could not confirm that the email was sent. Check with the team before sending it again.";
+    }
+    return null;
+  }
+
+  async function resendEmail(app: LeaderboardRow) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(`/api/tenants/${tenant.slug}/admin/finalists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "resend_email",
+        applicationId: app.id,
+        // An email that may have arrived is sent again only after the dialog.
+        evenIfUnknown: app.emailState === "unknown",
+      }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    setConfirmAction(null);
+    if (r.ok && d.emailed) setNotice(`Sent the email to "${app.businessName}".`);
+    await loadData("screening");
+    setError(r.ok ? emailProblem(d.email) : d.error || "Could not send the email.");
   }
 
   async function savePitchOrder() {
@@ -515,7 +561,8 @@ export function AdminConsoleClient({
         d.emailed ? " (notification email sent)" : ""
       }.`
     );
-    loadData("screening");
+    await loadData("screening");
+    setError(emailProblem(d.email));
   }
 
   /** Gets the current counts, then asks the organizer to confirm against them. */
@@ -677,6 +724,8 @@ export function AdminConsoleClient({
         return publishResults(true);
       case "promote_alternate":
         return executePromoteAlternate(confirmAction.app);
+      case "resend_email":
+        return resendEmail(confirmAction.app);
     }
   }
 
@@ -1263,9 +1312,28 @@ export function AdminConsoleClient({
                             ? `alternate #${row.alternateOrder}`
                             : row.status}
                         </span>
+                        {row.emailState && (
+                          <div style={{ fontSize: 12, marginTop: 4, color: row.emailState === "failed" ? "#991b1b" : row.emailState === "unknown" ? "#b45309" : "var(--ink-3)" }}>
+                            {EMAIL_STATE_LABELS[row.emailState]}
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: "10px 8px" }}>
                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          {(row.emailState === "failed" || row.emailState === "unknown") && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                row.emailState === "failed"
+                                  ? resendEmail(row)
+                                  : setConfirmAction({ kind: "resend_email", app: row })
+                              }
+                              className="cta-btn danger sm"
+                            >
+                              Send Email Again
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={busy}
@@ -1731,6 +1799,12 @@ export function AdminConsoleClient({
                     {confirmAction.member.displayName || confirmAction.member.invitedEmail}
                   </strong>{" "}
                   ({confirmAction.member.role}) from this cycle&apos;s roster?
+                </>
+              ) : confirmAction.kind === "resend_email" ? (
+                <>
+                  The last email to <strong>{confirmAction.app.businessName}</strong> may
+                  already have arrived. Check with {confirmAction.app.leadName} at{" "}
+                  {confirmAction.app.leadEmail} first. Send it again?
                 </>
               ) : (
                 <>

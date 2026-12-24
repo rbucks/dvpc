@@ -44,6 +44,19 @@ export type ApplicationStatus =
   | "not_selected"
   | "withdrawn";
 
+export type DecisionEmailKind = "finalist" | "promoted" | "alternate" | "not_selected";
+
+/** The last email about a team's finalist, alternate or not-selected status. */
+export interface DecisionEmail {
+  kind: DecisionEmailKind;
+  /** "failed" means it was certainly not delivered; "unknown" means it may have been. */
+  status: "sending" | "sent" | "failed" | "unknown";
+  /** When sending started (ISO date). */
+  at: string;
+  attempt: string;
+  key: string;
+}
+
 export type AwardRank = "1st" | "2nd" | "3rd" | "peoples_choice";
 
 export interface CyclePrize {
@@ -355,6 +368,7 @@ export const applications = pgTable(
     isPeoplesChoiceWinner: boolean("is_peoples_choice_winner")
       .notNull()
       .default(false),
+    decisionEmail: jsonb("decision_email").$type<DecisionEmail>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

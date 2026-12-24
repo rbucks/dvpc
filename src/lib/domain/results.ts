@@ -137,11 +137,18 @@ export function buildLivePublishedEntries(
 
 /**
  * Organizers save awards before the ceremony. Use this on every application sent to
- * its applicant so an award is present only once results are published.
+ * its applicant so an award is present only once results are published. It also leaves
+ * out the organizers' record of decision emails.
  */
 export function hideDraftAwards<
-  T extends { awardRank: string | null; isPeoplesChoiceWinner: boolean },
->(application: T, resultsPublished: boolean): T {
-  if (resultsPublished) return application;
-  return { ...application, awardRank: null, isPeoplesChoiceWinner: false };
+  T extends {
+    awardRank: string | null;
+    isPeoplesChoiceWinner: boolean;
+    decisionEmail?: unknown;
+  },
+>(application: T, resultsPublished: boolean): Omit<T, "decisionEmail"> {
+  const visible = { ...application };
+  delete visible.decisionEmail;
+  if (resultsPublished) return visible;
+  return { ...visible, awardRank: null, isPeoplesChoiceWinner: false };
 }
