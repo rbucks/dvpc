@@ -1,16 +1,21 @@
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, cycles } from "@/db/schema";
+import { applications, applicationMembers, cycles } from "@/db/schema";
 import {
   getActiveCycleForTenant,
   getCurrentUser,
   getTenantUserRoles,
+  isDeadlineOpenForCycle,
   type TenantRow,
 } from "@/lib/session";
 import { themeToCssVars } from "@/components/TenantThemeStyle";
 import { GalleryLightbox } from "@/components/GalleryLightbox";
 import { getRubricMaxPoints } from "@/lib/domain/rubric";
+import {
+  buildLivePublishedEntries,
+  formatFounderNames,
+} from "@/lib/domain/results";
 
 export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
   const [activeCycle, allCycles, user] = await Promise.all([
@@ -30,6 +35,77 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
   const content = tenant.marketingContent;
   const phase = activeCycle?.phase ?? "upcoming";
   const prefix = `/${tenant.slug}`;
+  const applicationsOpen = activeCycle
+    ? isDeadlineOpenForCycle(activeCycle)
+    : false;
+
+  // Helper to fetch member lists grouped by applicationId
+  async function loadMembersByAppIds(appIds: string[]) {
+    const map = new Map<string, { fullName: string; isLead: boolean }[]>();
+    if (appIds.length === 0) return map;
+    const rows = await db
+      .select({
+        applicationId: applicationMembers.applicationId,
+        fullName: applicationMembers.fullName,
+        isLead: applicationMembers.isLead,
+      })
+      .from(applicationMembers)
+      .where(inArray(applicationMembers.applicationId, appIds));
+    for (const r of rows) {
+      const list = map.get(r.applicationId) ?? [];
+      list.push({ fullName: r.fullName, isLead: r.isLead });
+      map.set(r.applicationId, list);
+    }
+    return map;
+  }
+
+  // Current Finalists showcase during mentoring & final phases (before results are published)
+  const showCurrentFinalists = Boolean(
+    activeCycle &&
+      !activeCycle.resultsPublished &&
+      (activeCycle.phase === "mentoring" || activeCycle.phase === "final")
+  );
+
+  let currentFinalists: {
+    id: string;
+    businessName: string;
+    summary: string;
+    college: string;
+    founders: string;
+    pitchOrder: number | null;
+    youtubeVideoUrl: string | null;
+  }[] = [];
+
+  if (showCurrentFinalists && activeCycle) {
+    const fRows = await db
+      .select({
+        id: applications.id,
+        businessName: applications.businessName,
+        summary: applications.summary,
+        college: applications.college,
+        pitchOrder: applications.pitchOrder,
+        youtubeVideoUrl: applications.youtubeVideoUrl,
+      })
+      .from(applications)
+      .where(
+        and(
+          eq(applications.cycleId, activeCycle.id),
+          eq(applications.status, "finalist")
+        )
+      )
+      .orderBy(asc(applications.pitchOrder), asc(applications.businessName));
+
+    const fMemberMap = await loadMembersByAppIds(fRows.map((f) => f.id));
+    currentFinalists = fRows.map((f) => ({
+      id: f.id,
+      businessName: f.businessName,
+      summary: f.summary,
+      college: f.college,
+      founders: formatFounderNames(fMemberMap.get(f.id) ?? []),
+      pitchOrder: f.pitchOrder,
+      youtubeVideoUrl: f.youtubeVideoUrl,
+    }));
+  }
 
   // Build results archive from DB cycles (published live cycles + historical archived entries)
   const archiveBlocks = await Promise.all(
@@ -46,6 +122,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
         }
         const liveRows = await db
           .select({
+            id: applications.id,
             businessName: applications.businessName,
             summary: applications.summary,
             college: applications.college,
@@ -59,54 +136,28 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
               eq(applications.status, "finalist")
             )
           );
-        const order = { "1st": 1, "2nd": 2, "3rd": 3 } as Record<string, number>;
-        liveRows.sort((a, b) => {
-          const aw = a.awardRank ? order[a.awardRank] ?? 4 : a.isPeoplesChoiceWinner ? 4 : 5;
-          const bw = b.awardRank ? order[b.awardRank] ?? 4 : b.isPeoplesChoiceWinner ? 4 : 5;
-          return aw !== bw ? aw - bw : a.businessName.localeCompare(b.businessName);
-        });
+        const memberMap = await loadMembersByAppIds(liveRows.map((r) => r.id));
         return {
           year: c.year,
           label: c.title,
           meta: c.finalMetaLine || c.venue,
-          entries: liveRows.map((r) => {
-            const awardKind =
-              r.awardRank === "1st"
-                ? ("winner-1" as const)
-                : r.awardRank === "2nd"
-                ? ("winner-2" as const)
-                : r.awardRank === "3rd"
-                ? ("winner-3" as const)
-                : r.isPeoplesChoiceWinner
-                ? ("winner-pc" as const)
-                : ("finalist" as const);
-            const badge =
-              r.awardRank === "1st"
-                ? "1st Place"
-                : r.awardRank === "2nd"
-                ? "2nd Place"
-                : r.awardRank === "3rd"
-                ? "3rd Place"
-                : r.isPeoplesChoiceWinner
-                ? "People's Choice"
-                : "Finalist";
-            return {
-              teamName: r.businessName,
-              badge,
-              awardKind,
-              description: r.summary,
-              founders: "",
-              collegeOrCity: r.college,
-            };
-          }),
+          entries: buildLivePublishedEntries(
+            liveRows.map((r) => ({
+              ...r,
+              members: memberMap.get(r.id) ?? [],
+            })),
+            c.prizes
+          ),
         };
       })
   );
 
   const primaryCta = activeCycle?.peoplesChoiceOpen
     ? { label: "Vote People's Choice →", href: `${prefix}/vote` }
-    : phase === "open"
+    : applicationsOpen
     ? { label: "Apply Now →", href: `${prefix}/apply` }
+    : currentFinalists.length > 0
+    ? { label: "Meet the Finalists", href: "#current-finalists" }
     : { label: "Results & Archive", href: "#finalists" };
 
   const screeningMax = getRubricMaxPoints(activeCycle?.screeningRubric ?? []);
@@ -197,10 +248,14 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                   Vote for People&apos;s Choice →
                 </Link>
               )}
-              {phase === "open" ? (
+              {applicationsOpen ? (
                 <Link href={`${prefix}/apply`} className="cta-btn lg">
                   Start Your Application →
                 </Link>
+              ) : currentFinalists.length > 0 ? (
+                <a href="#current-finalists" className="cta-btn lg">
+                  Meet the {activeCycle?.year} Finalists →
+                </a>
               ) : (
                 <a href="#finalists" className="cta-btn lg">
                   See the Winners
@@ -730,6 +785,68 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                   </tr>
                 </tfoot>
               </table>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* CURRENT FINALISTS SHOWCASE (mentoring / final before results published) */}
+      {showCurrentFinalists && activeCycle && currentFinalists.length > 0 && (
+        <section id="current-finalists" className="m-section">
+          <div className="wrap">
+            <div className="section-head">
+              <h2>
+                {activeCycle.year}{" "}
+                <span className="accent">Finalists</span>
+              </h2>
+            </div>
+            <div className="year-block" style={{ marginBottom: 0 }}>
+              <div className="year-head">
+                <div className="y">{activeCycle.year}</div>
+                <div className="label">
+                  {activeCycle.phase === "final"
+                    ? "Live Final Lineup"
+                    : "Selected Finalists"}
+                </div>
+                <div className="meta">
+                  {activeCycle.finalMetaLine || activeCycle.venue}
+                </div>
+              </div>
+              <div className="finalist-grid">
+                {currentFinalists.map((f) => (
+                  <div key={f.id} className="finalist">
+                    <div className="rank-badge">
+                      {f.pitchOrder ? `Pitch #${f.pitchOrder}` : "Finalist"}
+                    </div>
+                    <h4>{f.businessName}</h4>
+                    <p>{f.summary}</p>
+                    {f.youtubeVideoUrl && (
+                      <div style={{ marginTop: 8 }}>
+                        <a
+                          href={f.youtubeVideoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            color: "var(--green)",
+                            fontFamily: "var(--narrow)",
+                            fontWeight: 700,
+                            fontSize: 13,
+                            letterSpacing: "0.06em",
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          Watch 1-min video →
+                        </a>
+                      </div>
+                    )}
+                    {(f.founders || f.college) && (
+                      <div className="by">
+                        {[f.founders, f.college].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>

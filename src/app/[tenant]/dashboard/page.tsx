@@ -1,7 +1,12 @@
 import { redirect, notFound } from "next/navigation";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, cycles } from "@/db/schema";
+import {
+  applications,
+  cycles,
+  screeningAssignments,
+  screeningScores,
+} from "@/db/schema";
 import {
   getActiveCycleForTenant,
   getCurrentUser,
@@ -9,6 +14,7 @@ import {
   getTenantUserRoles,
   isDeadlineOpenForCycle,
 } from "@/lib/session";
+import { isScreenerFeedbackVisible } from "@/lib/domain/cycle";
 import { PortalNav } from "@/components/PortalNav";
 import { ApplicantDashboardClient } from "@/components/ApplicantDashboardClient";
 
@@ -16,16 +22,25 @@ export const dynamic = "force-dynamic";
 
 export default async function TenantDashboardPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ tenant: string }>;
+  searchParams: Promise<{
+    submitted?: string;
+    app?: string;
+    emailVerified?: string;
+  }>;
 }) {
   const { tenant: slug } = await params;
+  const sp = await searchParams;
   const tenant = await getTenantBySlug(slug);
   if (!tenant) notFound();
 
   const user = await getCurrentUser();
   if (!user) {
-    redirect(`/login?next=${encodeURIComponent(`/${slug}/dashboard`)}`);
+    redirect(
+      `/login?next=${encodeURIComponent(`/${slug}/dashboard`)}&tenant=${encodeURIComponent(slug)}`
+    );
   }
 
   const activeCycle = await getActiveCycleForTenant(tenant.id);
@@ -39,6 +54,7 @@ export default async function TenantDashboardPage({
       college: applications.college,
       status: applications.status,
       deadlineOverrideUntil: applications.deadlineOverrideUntil,
+      alternateOrder: applications.alternateOrder,
       cycleYear: cycles.year,
       cyclePhase: cycles.phase,
       cycleOpensAt: cycles.opensAt,
@@ -64,6 +80,39 @@ export default async function TenantDashboardPage({
     )
     .orderBy(desc(applications.updatedAt));
 
+  // Collect anonymized screener coaching feedback ONLY for cycles past screening
+  const feedbackEligibleIds = appRows
+    .filter((a) => isScreenerFeedbackVisible(a.cyclePhase))
+    .map((a) => a.id);
+
+  const feedbackByAppId = new Map<string, string[]>();
+  if (feedbackEligibleIds.length > 0) {
+    const scoreRows = await db
+      .select({
+        applicationId: screeningAssignments.applicationId,
+        applicantFeedback: screeningScores.applicantFeedback,
+      })
+      .from(screeningScores)
+      .innerJoin(
+        screeningAssignments,
+        eq(screeningScores.assignmentId, screeningAssignments.id)
+      )
+      .where(
+        and(
+          inArray(screeningAssignments.applicationId, feedbackEligibleIds),
+          eq(screeningScores.isDraft, false)
+        )
+      );
+
+    for (const row of scoreRows) {
+      const text = row.applicantFeedback?.trim();
+      if (!text) continue;
+      const list = feedbackByAppId.get(row.applicationId) ?? [];
+      list.push(text);
+      feedbackByAppId.set(row.applicationId, list);
+    }
+  }
+
   const activeCycleOpen = activeCycle
     ? isDeadlineOpenForCycle(activeCycle)
     : false;
@@ -74,6 +123,7 @@ export default async function TenantDashboardPage({
     summary: a.summary,
     college: a.college,
     status: a.status,
+    alternateOrder: a.alternateOrder,
     cycleYear: a.cycleYear,
     cyclePhase: a.cyclePhase,
     cycleMaxSlides: a.cycleMaxSlides,
@@ -96,6 +146,7 @@ export default async function TenantDashboardPage({
     pitchOrder: a.pitchOrder,
     awardRank: a.awardRank,
     isPeoplesChoiceWinner: a.isPeoplesChoiceWinner,
+    screenerFeedback: feedbackByAppId.get(a.id) ?? [],
   }));
 
   return (
@@ -113,6 +164,11 @@ export default async function TenantDashboardPage({
         tenantId={tenant.id}
         tenantSlug={tenant.slug}
         tenantName={tenant.name}
+        userEmail={user.email}
+        emailVerified={user.emailVerified}
+        emailJustVerified={sp.emailVerified === "1"}
+        justSubmitted={sp.submitted === "1"}
+        submittedAppId={sp.app ?? null}
         requirePhoneVerification={tenant.requirePhoneVerification}
         initialPhoneVerified={user.phoneNumberVerified}
         initialPhoneNumber={user.phoneNumber}

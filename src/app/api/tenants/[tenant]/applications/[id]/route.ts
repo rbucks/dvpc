@@ -13,22 +13,42 @@ import {
 } from "@/lib/session";
 import { newId } from "@/lib/id";
 import { sendEmail } from "@/lib/comms";
+import {
+  canDeleteApplication,
+  canWithdrawApplication,
+  formatSubmissionReceiptEmail,
+  validateApplicationSubmission,
+  zodIssuesToFieldErrors,
+} from "@/lib/domain/application";
 
 export const runtime = "nodejs";
 
 const memberSchema = z.object({
-  fullName: z.string().min(1).max(120),
-  email: z.string().email(),
+  fullName: z.string().min(1, "Team member name is required.").max(120),
+  email: z.string().email("Enter a valid email address."),
   college: z.string().max(160).optional().default(""),
   isLead: z.boolean().optional().default(false),
 });
 
 const patchSchema = z.object({
-  businessName: z.string().min(1).max(160).optional(),
-  summary: z.string().max(400).optional(),
-  ideaDescription: z.string().max(8000).optional(),
-  rationale: z.string().max(8000).optional(),
-  college: z.string().min(1).max(160).optional(),
+  businessName: z
+    .string()
+    .min(1, "Business or project name is required.")
+    .max(160, "Business name must be 160 characters or fewer.")
+    .optional(),
+  summary: z
+    .string()
+    .max(400, "Summary must be 400 characters or fewer.")
+    .optional(),
+  ideaDescription: z
+    .string()
+    .max(8000, "Description must be 8,000 characters or fewer.")
+    .optional(),
+  rationale: z
+    .string()
+    .max(8000, "Rationale must be 8,000 characters or fewer.")
+    .optional(),
+  college: z.string().min(1, "Select a primary college.").max(160).optional(),
   enrollmentType: z.enum(["credit", "dual_enrollment", "non_credit"]).optional(),
   courseEnrolledConfirmed: z.boolean().optional(),
   isExistingBusiness: z.boolean().optional(),
@@ -40,6 +60,7 @@ const patchSchema = z.object({
   youtubeVideoUrl: z.string().max(500).optional().nullable(),
   members: z.array(memberSchema).max(5).optional(),
   submit: z.boolean().optional(),
+  action: z.enum(["withdraw"]).optional(),
   finalistAction: z.enum(["confirm", "withdraw"]).optional(),
 });
 
@@ -119,18 +140,42 @@ export async function PATCH(
     .limit(1);
   if (!cycle) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
 
-  let parsed: z.infer<typeof patchSchema>;
-  try {
-    parsed = patchSchema.parse(await req.json());
-  } catch {
-    return NextResponse.json({ error: "Invalid update payload." }, { status: 400 });
+  const rawBody = await req.json().catch(() => null);
+  const parseResult = patchSchema.safeParse(rawBody);
+  if (!parseResult.success) {
+    const formatted = zodIssuesToFieldErrors(parseResult.error.issues);
+    return NextResponse.json(formatted, { status: 400 });
+  }
+  const parsed = parseResult.data;
+
+  // Safe withdrawal for submitted, under_review, alternate, and finalist entries
+  if (parsed.action === "withdraw" || parsed.finalistAction === "withdraw") {
+    const check = canWithdrawApplication(app.status, cycle.phase, true);
+    if (!check.ok) {
+      return NextResponse.json(
+        { error: check.error },
+        { status: check.statusCode ?? 400 }
+      );
+    }
+    const now = new Date();
+    const [updated] = await db
+      .update(applications)
+      .set({
+        status: "withdrawn",
+        finalistConfirmed:
+          app.status === "finalist" ? false : app.finalistConfirmed,
+        updatedAt: now,
+      })
+      .where(eq(applications.id, app.id))
+      .returning();
+    return NextResponse.json({ application: updated });
   }
 
-  // Finalist-only actions (confirm/withdraw or optional 1-min YouTube video)
-  if (parsed.finalistAction) {
-    if (app.status !== "finalist" && app.status !== "alternate") {
+  // Finalist-only attendance confirmation
+  if (parsed.finalistAction === "confirm") {
+    if (app.status !== "finalist") {
       return NextResponse.json(
-        { error: "Finalist actions are only available for selected finalists." },
+        { error: "Finalist confirmation is only available for selected finalists." },
         { status: 400 }
       );
     }
@@ -146,20 +191,17 @@ export async function PATCH(
     const now = new Date();
     const [updated] = await db
       .update(applications)
-      .set(
-        parsed.finalistAction === "confirm"
-          ? { finalistConfirmed: true, finalistConfirmedAt: now, updatedAt: now }
-          : {
-              finalistConfirmed: false,
-              status: "withdrawn",
-              updatedAt: now,
-            }
-      )
+      .set({
+        finalistConfirmed: true,
+        finalistConfirmedAt: now,
+        updatedAt: now,
+      })
       .where(eq(applications.id, app.id))
       .returning();
     return NextResponse.json({ application: updated });
   }
 
+  // Finalist optional 1-min YouTube video link
   if (app.status === "finalist" && parsed.youtubeVideoUrl !== undefined) {
     if (isFinalistActionLocked(cycle.phase)) {
       return NextResponse.json(
@@ -191,6 +233,13 @@ export async function PATCH(
   }
 
   // Pre-deadline editing/submitting
+  if (app.status !== "draft" && app.status !== "submitted") {
+    return NextResponse.json(
+      { error: `Entries with status "${app.status}" can no longer be edited.` },
+      { status: 403 }
+    );
+  }
+
   if (!isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)) {
     return NextResponse.json(
       { error: "The application deadline has passed." },
@@ -204,7 +253,13 @@ export async function PATCH(
       if (!["http:", "https:"].includes(u.protocol)) throw new Error("bad");
     } catch {
       return NextResponse.json(
-        { error: "External deck link must start with https:// or http://" },
+        {
+          error: "External deck link must start with https:// or http://",
+          fieldErrors: {
+            externalDeckUrl:
+              "External deck link must start with https:// or http://",
+          },
+        },
         { status: 400 }
       );
     }
@@ -232,44 +287,16 @@ export async function PATCH(
   };
 
   const willSubmit = parsed.submit === true || app.status === "submitted";
-  if (parsed.submit === true) {
-    if (!nextState.summary || !nextState.ideaDescription) {
+  if (willSubmit) {
+    const check = validateApplicationSubmission({
+      ...nextState,
+      initialDeckUrl: app.initialDeckUrl,
+      maxSlides: cycle.maxSlides,
+      existingBusinessCapUsd: cycle.existingBusinessCapUsd,
+    });
+    if (!check.ok) {
       return NextResponse.json(
-        { error: "Business summary and description are required to submit." },
-        { status: 400 }
-      );
-    }
-    if (!app.initialDeckUrl && !nextState.externalDeckUrl) {
-      return NextResponse.json(
-        {
-          error: `Please upload your PDF pitch deck (up to ${cycle.maxSlides} slides) or provide an external deck link before submitting.`,
-        },
-        { status: 400 }
-      );
-    }
-    if (!nextState.courseEnrolledConfirmed) {
-      return NextResponse.json(
-        { error: "Please confirm your active course enrollment." },
-        { status: 400 }
-      );
-    }
-    if (nextState.isExistingBusiness && !nextState.underRevenueCapConfirmed) {
-      return NextResponse.json(
-        {
-          error: `Existing businesses must confirm under $${cycle.existingBusinessCapUsd.toLocaleString()} in total assets or annual revenue.`,
-        },
-        { status: 400 }
-      );
-    }
-    if (nextState.isRepeatEntrant && !nextState.newConceptConfirmed) {
-      return NextResponse.json(
-        { error: "Repeat entrants must confirm this is a different concept." },
-        { status: 400 }
-      );
-    }
-    if (!nextState.ipAgreementConfirmed) {
-      return NextResponse.json(
-        { error: "Please accept the ownership & promotional-use terms." },
+        { error: check.error, fieldErrors: check.fieldErrors },
         { status: 400 }
       );
     }
@@ -308,20 +335,80 @@ export async function PATCH(
     }
   }
 
-  if (parsed.submit === true && !wasSubmitted) {
-    await sendEmail({
-      tenantId: tenant.id,
-      to: user.email,
-      subject: `Application received: ${updated.businessName} (${tenant.shortName})`,
-      text: `Hi ${user.name},\n\nYour application for "${updated.businessName}" has been submitted for the ${cycle.year} ${tenant.name}.\n\nView your status at ${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/${tenant.slug}/dashboard.\n`,
-      html: `<p>Hi ${user.name},</p><p>Your application for <strong>${updated.businessName}</strong> has been submitted for the ${cycle.year} ${tenant.name}.</p>`,
-    });
-  }
-
   const members = await db
     .select()
     .from(applicationMembers)
     .where(eq(applicationMembers.applicationId, app.id));
 
+  if (parsed.submit === true && !wasSubmitted) {
+    const nextMilestoneLabel = cycle.finalistsAnnouncedAt
+      ? "Finalists Announced"
+      : cycle.finalEventAt
+      ? "Live Pitch Final"
+      : null;
+    const nextMilestoneDate =
+      cycle.finalistsAnnouncedAt ?? cycle.finalEventAt ?? null;
+
+    const receipt = formatSubmissionReceiptEmail({
+      recipientName: user.name,
+      applicationId: updated.id,
+      businessName: updated.businessName,
+      tenantName: tenant.name,
+      tenantShortName: tenant.shortName,
+      tenantSlug: tenant.slug,
+      cycleYear: cycle.year,
+      submittedAt: updated.submittedAt ?? now,
+      slideCount: updated.initialDeckSlideCount,
+      maxSlides: cycle.maxSlides,
+      deckFilename: updated.initialDeckFilename,
+      members,
+      nextMilestoneLabel,
+      nextMilestoneDate,
+      baseUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+    });
+
+    await sendEmail({
+      tenantId: tenant.id,
+      to: user.email,
+      subject: receipt.subject,
+      text: receipt.text,
+      html: receipt.html,
+    });
+  }
+
   return NextResponse.json({ application: { ...updated, members } });
+}
+
+export async function DELETE(
+  _req: NextRequest,
+  context: { params: Promise<{ tenant: string; id: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { tenant: slug, id } = await context.params;
+  const tenant = await getTenantBySlug(slug);
+  if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
+
+  const [app] = await db
+    .select()
+    .from(applications)
+    .where(and(eq(applications.id, id), eq(applications.tenantId, tenant.id)))
+    .limit(1);
+
+  if (!app) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const check = canDeleteApplication(app.status, app.leadUserId === user.id);
+  if (!check.ok) {
+    return NextResponse.json(
+      { error: check.error },
+      { status: check.statusCode ?? 400 }
+    );
+  }
+
+  await db
+    .delete(applications)
+    .where(and(eq(applications.id, app.id), eq(applications.leadUserId, user.id)));
+
+  return NextResponse.json({ ok: true, deletedId: app.id });
 }

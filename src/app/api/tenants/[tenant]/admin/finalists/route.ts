@@ -20,7 +20,7 @@ const actionSchema = z.discriminatedUnion("action", [
     status: z.enum(["finalist", "alternate", "not_selected", "withdrawn", "under_review"]),
     alternateOrder: z.number().int().min(1).optional().nullable(),
     pitchOrder: z.number().int().min(1).optional().nullable(),
-    notify: z.boolean().optional().default(false),
+    notify: z.boolean().optional().default(true),
   }),
   z.object({
     action: z.literal("promote_alternate"),
@@ -58,6 +58,7 @@ export async function POST(
   }
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const dashboardUrl = `${baseUrl}/${tenant.slug}/dashboard`;
 
   if (parsed.action === "set_status") {
     const [updated] = await db
@@ -85,20 +86,47 @@ export async function POST(
       return NextResponse.json({ error: "Application not found" }, { status: 404 });
     }
 
-    if (parsed.notify && parsed.status === "finalist") {
+    if (
+      parsed.notify &&
+      (parsed.status === "finalist" ||
+        parsed.status === "alternate" ||
+        parsed.status === "not_selected")
+    ) {
       const [lead] = await db
         .select({ email: userTable.email, name: userTable.name })
         .from(userTable)
         .where(eq(userTable.id, updated.leadUserId))
         .limit(1);
+
       if (lead) {
-        await sendEmail({
-          tenantId: tenant.id,
-          to: lead.email,
-          subject: `Congratulations! ${updated.businessName} is a ${cycle.year} finalist`,
-          text: `Hi ${lead.name},\n\nCongratulations — "${updated.businessName}" has been selected as a finalist for the ${cycle.year} ${tenant.name}!\n\nPlease log in to confirm your participation, upload your final-draft deck, and add an optional 1-minute YouTube video:\n${baseUrl}/${tenant.slug}/dashboard\n`,
-          html: `<p>Hi ${lead.name},</p><p>Congratulations — <strong>${updated.businessName}</strong> has been selected as a finalist for the ${cycle.year} ${tenant.name}!</p><p><a href="${baseUrl}/${tenant.slug}/dashboard">Confirm in your dashboard →</a></p>`,
-        });
+        if (parsed.status === "finalist") {
+          await sendEmail({
+            tenantId: tenant.id,
+            to: lead.email,
+            subject: `Congratulations! ${updated.businessName} is a ${cycle.year} finalist`,
+            text: `Hi ${lead.name},\n\nCongratulations — "${updated.businessName}" has been selected as a finalist for the ${cycle.year} ${tenant.name}!\n\nPlease log in to confirm your participation, upload your final-draft deck, and add an optional 1-minute YouTube video:\n${dashboardUrl}\n`,
+            html: `<p>Hi ${lead.name},</p><p>Congratulations — <strong>${updated.businessName}</strong> has been selected as a finalist for the ${cycle.year} ${tenant.name}!</p><p><a href="${dashboardUrl}">Confirm in your dashboard →</a></p>`,
+          });
+        } else if (parsed.status === "alternate") {
+          const orderNote = updated.alternateOrder
+            ? ` (Alternate #${updated.alternateOrder})`
+            : "";
+          await sendEmail({
+            tenantId: tenant.id,
+            to: lead.email,
+            subject: `${updated.businessName} — ${cycle.year} Alternate Standby Status${orderNote}`,
+            text: `Hi ${lead.name},\n\nThank you for applying to the ${cycle.year} ${tenant.name}. "${updated.businessName}" has been selected as an official standby alternate${orderNote}.\n\nIf a finalist spot opens up before the live final, we will notify you right away so you can step onto the stage. You can view your status and any screener coaching feedback in your dashboard:\n${dashboardUrl}\n`,
+            html: `<p>Hi ${lead.name},</p><p>Thank you for applying to the ${cycle.year} ${tenant.name}. <strong>${updated.businessName}</strong> has been selected as an official standby alternate<strong>${orderNote}</strong>.</p><p>If a finalist spot opens up before the live final, we will notify you right away so you can step onto the stage.</p><p><a href="${dashboardUrl}">View status &amp; feedback in your dashboard →</a></p>`,
+          });
+        } else if (parsed.status === "not_selected") {
+          await sendEmail({
+            tenantId: tenant.id,
+            to: lead.email,
+            subject: `${cycle.year} ${tenant.shortName} Screening Update — ${updated.businessName}`,
+            text: `Hi ${lead.name},\n\nThank you for pitching "${updated.businessName}" in the ${cycle.year} ${tenant.name}. After Round 1 screening, your entry was not selected to advance to the live final this year.\n\nWe still invite you to attend the live final event, connect with founders and mentors, and review any screener coaching feedback posted in your applicant dashboard:\n${dashboardUrl}\n`,
+            html: `<p>Hi ${lead.name},</p><p>Thank you for pitching <strong>${updated.businessName}</strong> in the ${cycle.year} ${tenant.name}. After Round 1 screening, your entry was not selected to advance to the live final this year.</p><p>We still invite you to attend the live final event and review any screener coaching feedback posted in your applicant dashboard.</p><p><a href="${dashboardUrl}">View your applicant dashboard →</a></p>`,
+          });
+        }
       }
     }
 
@@ -152,6 +180,24 @@ export async function POST(
         and(eq(applications.id, altId), eq(applications.cycleId, cycle.id))
       )
       .returning();
+
+    if (promoted) {
+      const [lead] = await db
+        .select({ email: userTable.email, name: userTable.name })
+        .from(userTable)
+        .where(eq(userTable.id, promoted.leadUserId))
+        .limit(1);
+
+      if (lead) {
+        await sendEmail({
+          tenantId: tenant.id,
+          to: lead.email,
+          subject: `You're in! ${promoted.businessName} has been promoted to ${cycle.year} Finalist`,
+          text: `Hi ${lead.name},\n\nGreat news — a finalist spot opened up, and "${promoted.businessName}" has been promoted from the alternate list to a ${cycle.year} ${tenant.name} finalist!\n\nPlease log in promptly to confirm your attendance, upload your final-draft deck, and add an optional 1-minute YouTube video:\n${dashboardUrl}\n`,
+          html: `<p>Hi ${lead.name},</p><p>Great news — a finalist spot opened up, and <strong>${promoted.businessName}</strong> has been promoted from the alternate list to a ${cycle.year} ${tenant.name} finalist!</p><p><a href="${dashboardUrl}">Confirm your finalist spot now →</a></p>`,
+        });
+      }
+    }
 
     return NextResponse.json({ ok: true, promoted });
   }

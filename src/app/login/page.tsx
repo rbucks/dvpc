@@ -193,9 +193,28 @@ function LoginForm() {
 
               {mode === "password" && (
                 <div>
-                  <label htmlFor="password" className="portal-label">
-                    Password
-                  </label>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "baseline",
+                    }}
+                  >
+                    <label htmlFor="password" className="portal-label">
+                      Password
+                    </label>
+                    <Link
+                      href={`/forgot-password?${querySuffix}`}
+                      style={{
+                        fontSize: 13,
+                        color: "var(--green)",
+                        fontWeight: 700,
+                        textDecoration: "none",
+                      }}
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
                   <input
                     id="password"
                     type="password"

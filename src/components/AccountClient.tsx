@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
 import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 
 interface AccountClientProps {
   user: {
     id: string;
     name: string;
     email: string;
+    emailVerified: boolean;
     phoneNumber: string | null;
     phoneNumberVerified: boolean;
     city: string | null;
@@ -18,6 +20,7 @@ interface AccountClientProps {
     enrollmentType: string | null;
     isSuperAdmin: boolean;
   };
+  emailJustVerified?: boolean;
   applications: {
     id: string;
     businessName: string;
@@ -35,7 +38,12 @@ interface AccountClientProps {
   }[];
 }
 
-export function AccountClient({ user: initialUser, applications, roles }: AccountClientProps) {
+export function AccountClient({
+  user: initialUser,
+  emailJustVerified = false,
+  applications,
+  roles,
+}: AccountClientProps) {
   const router = useRouter();
   const [name, setName] = useState(initialUser.name);
   const [city, setCity] = useState(initialUser.city || "");
@@ -95,6 +103,13 @@ export function AccountClient({ user: initialUser, applications, roles }: Accoun
           )}
         </p>
       </div>
+
+      <EmailVerificationBanner
+        email={initialUser.email}
+        emailVerified={initialUser.emailVerified}
+        callbackURL="/account?emailVerified=1"
+        justVerified={emailJustVerified}
+      />
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, alignItems: "start" }}>
         <div className="portal-card">

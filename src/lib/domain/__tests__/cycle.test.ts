@@ -3,6 +3,7 @@ import {
   getCycleApplicationWindowStatus,
   isDeadlineOpenForCycle,
   isFinalistActionLocked,
+  isScreenerFeedbackVisible,
 } from "@/lib/domain/cycle";
 
 describe("isDeadlineOpenForCycle", () => {
@@ -80,5 +81,16 @@ describe("isFinalistActionLocked", () => {
     expect(isFinalistActionLocked("mentoring")).toBe(false);
     expect(isFinalistActionLocked("final")).toBe(true);
     expect(isFinalistActionLocked("completed")).toBe(true);
+  });
+});
+
+describe("isScreenerFeedbackVisible", () => {
+  it("exposes anonymized screener feedback only after screening completes", () => {
+    expect(isScreenerFeedbackVisible("upcoming")).toBe(false);
+    expect(isScreenerFeedbackVisible("open")).toBe(false);
+    expect(isScreenerFeedbackVisible("screening")).toBe(false);
+    expect(isScreenerFeedbackVisible("mentoring")).toBe(true);
+    expect(isScreenerFeedbackVisible("final")).toBe(true);
+    expect(isScreenerFeedbackVisible("completed")).toBe(true);
   });
 });

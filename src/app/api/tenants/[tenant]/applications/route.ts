@@ -11,23 +11,41 @@ import {
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
 import { newId } from "@/lib/id";
-import { sendEmail } from "@/lib/comms";
+import {
+  validateApplicationSubmission,
+  zodIssuesToFieldErrors,
+} from "@/lib/domain/application";
 
 export const runtime = "nodejs";
 
 const memberSchema = z.object({
-  fullName: z.string().min(1).max(120),
-  email: z.string().email(),
+  fullName: z.string().min(1, "Team member name is required.").max(120),
+  email: z.string().email("Enter a valid email address."),
   college: z.string().max(160).optional().default(""),
   isLead: z.boolean().optional().default(false),
 });
 
 const createAppSchema = z.object({
-  businessName: z.string().min(1).max(160),
-  summary: z.string().max(400).optional().default(""),
-  ideaDescription: z.string().max(8000).optional().default(""),
-  rationale: z.string().max(8000).optional().default(""),
-  college: z.string().min(1).max(160),
+  businessName: z
+    .string()
+    .min(1, "Business or project name is required.")
+    .max(160, "Business name must be 160 characters or fewer."),
+  summary: z
+    .string()
+    .max(400, "Summary must be 400 characters or fewer.")
+    .optional()
+    .default(""),
+  ideaDescription: z
+    .string()
+    .max(8000, "Description must be 8,000 characters or fewer.")
+    .optional()
+    .default(""),
+  rationale: z
+    .string()
+    .max(8000, "Rationale must be 8,000 characters or fewer.")
+    .optional()
+    .default(""),
+  college: z.string().min(1, "Select a primary college.").max(160),
   enrollmentType: z.enum(["credit", "dual_enrollment", "non_credit"]),
   courseEnrolledConfirmed: z.boolean().optional().default(false),
   isExistingBusiness: z.boolean().optional().default(false),
@@ -135,15 +153,13 @@ export async function POST(
     );
   }
 
-  let parsed: z.infer<typeof createAppSchema>;
-  try {
-    parsed = createAppSchema.parse(await req.json());
-  } catch (err) {
-    return NextResponse.json(
-      { error: "Please check your application fields.", details: err instanceof Error ? err.message : undefined },
-      { status: 400 }
-    );
+  const rawBody = await req.json().catch(() => null);
+  const parseResult = createAppSchema.safeParse(rawBody);
+  if (!parseResult.success) {
+    const formatted = zodIssuesToFieldErrors(parseResult.error.issues);
+    return NextResponse.json(formatted, { status: 400 });
   }
+  const parsed = parseResult.data;
 
   if (parsed.externalDeckUrl) {
     try {
@@ -151,58 +167,47 @@ export async function POST(
       if (!["http:", "https:"].includes(u.protocol)) throw new Error("bad");
     } catch {
       return NextResponse.json(
-        { error: "External deck link must start with https:// or http://" },
+        {
+          error: "External deck link must start with https:// or http://",
+          fieldErrors: {
+            externalDeckUrl:
+              "External deck link must start with https:// or http://",
+          },
+        },
         { status: 400 }
       );
     }
   }
 
+  // Submitting always requires an uploaded, server-validated PDF deck (<= maxSlides).
+  // External deck links are strictly optional and cannot bypass the PDF check.
   if (parsed.submit) {
-    if (!parsed.summary.trim() || !parsed.ideaDescription.trim()) {
+    const check = validateApplicationSubmission({
+      businessName: parsed.businessName,
+      summary: parsed.summary,
+      ideaDescription: parsed.ideaDescription,
+      rationale: parsed.rationale,
+      college: parsed.college,
+      courseEnrolledConfirmed: parsed.courseEnrolledConfirmed,
+      isExistingBusiness: parsed.isExistingBusiness,
+      underRevenueCapConfirmed: parsed.underRevenueCapConfirmed,
+      isRepeatEntrant: parsed.isRepeatEntrant,
+      newConceptConfirmed: parsed.newConceptConfirmed,
+      ipAgreementConfirmed: parsed.ipAgreementConfirmed,
+      initialDeckUrl: null,
+      externalDeckUrl: parsed.externalDeckUrl,
+      maxSlides: activeCycle.maxSlides,
+      existingBusinessCapUsd: activeCycle.existingBusinessCapUsd,
+    });
+    if (!check.ok) {
       return NextResponse.json(
-        { error: "Business summary and description are required to submit." },
-        { status: 400 }
-      );
-    }
-    if (!parsed.courseEnrolledConfirmed) {
-      return NextResponse.json(
-        { error: "Please confirm your current course enrollment." },
-        { status: 400 }
-      );
-    }
-    if (parsed.isExistingBusiness && !parsed.underRevenueCapConfirmed) {
-      return NextResponse.json(
-        {
-          error: `Existing businesses must confirm under $${activeCycle.existingBusinessCapUsd.toLocaleString()} in total assets or annual revenue.`,
-        },
-        { status: 400 }
-      );
-    }
-    if (parsed.isRepeatEntrant && !parsed.newConceptConfirmed) {
-      return NextResponse.json(
-        { error: "Repeat entrants must confirm this is a different business concept." },
-        { status: 400 }
-      );
-    }
-    if (!parsed.ipAgreementConfirmed) {
-      return NextResponse.json(
-        { error: "Please accept the ownership & promotional-use terms." },
-        { status: 400 }
-      );
-    }
-    if (!parsed.externalDeckUrl) {
-      return NextResponse.json(
-        {
-          error:
-            "Save as draft first, then upload your PDF pitch deck (up to 15 slides) before submitting.",
-        },
+        { error: check.error, fieldErrors: check.fieldErrors },
         { status: 400 }
       );
     }
   }
 
   const appId = newId("app");
-  const now = new Date();
   const [created] = await db
     .insert(applications)
     .values({
@@ -223,8 +228,8 @@ export async function POST(
       newConceptConfirmed: parsed.newConceptConfirmed,
       ipAgreementConfirmed: parsed.ipAgreementConfirmed,
       externalDeckUrl: parsed.externalDeckUrl?.trim() || null,
-      status: parsed.submit ? "submitted" : "draft",
-      submittedAt: parsed.submit ? now : null,
+      status: "draft",
+      submittedAt: null,
     })
     .returning();
 
@@ -252,16 +257,6 @@ export async function POST(
       isLead: hasLead ? Boolean(m.isLead) : idx === 0,
     }))
   );
-
-  if (parsed.submit) {
-    await sendEmail({
-      tenantId: tenant.id,
-      to: user.email,
-      subject: `Application received: ${created.businessName} (${tenant.shortName})`,
-      text: `Hi ${user.name},\n\nWe received your application for "${created.businessName}" in the ${activeCycle.year} ${tenant.name}.\n\nManage your entry anytime at ${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/${tenant.slug}/dashboard.\n`,
-      html: `<p>Hi ${user.name},</p><p>We received your application for <strong>${created.businessName}</strong> in the ${activeCycle.year} ${tenant.name}.</p>`,
-    });
-  }
 
   return NextResponse.json({ application: created }, { status: 201 });
 }

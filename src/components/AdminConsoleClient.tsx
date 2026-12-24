@@ -755,10 +755,18 @@ export function AdminConsoleClient({
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => setAppStatus(row.id, "alternate", false)}
+                            onClick={() => setAppStatus(row.id, "alternate", true)}
                             className="cta-btn ghost sm"
                           >
                             Alt
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setAppStatus(row.id, "not_selected", true)}
+                            className="cta-btn ghost sm"
+                          >
+                            Not Selected
                           </button>
                         </div>
                       </td>

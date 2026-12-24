@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { cycles, applications } from "@/db/schema";
+import { cycles, applications, applicationMembers } from "@/db/schema";
 import { getActiveCycleForTenant, getTenantBySlug } from "@/lib/session";
+import { formatFounderNames } from "@/lib/domain/results";
 
 export const runtime = "nodejs";
 
@@ -31,6 +32,7 @@ export async function GET(
       awardRank: string | null;
       isPeoplesChoiceWinner: boolean;
       college: string;
+      founders: string;
     }[]
   > = {};
 
@@ -38,6 +40,7 @@ export async function GET(
     if (c.resultsPublished && c.archivedFinalists.length === 0) {
       const finalists = await db
         .select({
+          id: applications.id,
           businessName: applications.businessName,
           summary: applications.summary,
           awardRank: applications.awardRank,
@@ -51,7 +54,42 @@ export async function GET(
             eq(applications.status, "finalist")
           )
         );
-      publishedFinalistsByCycle[c.id] = finalists;
+
+      const memberRows =
+        finalists.length > 0
+          ? await db
+              .select({
+                applicationId: applicationMembers.applicationId,
+                fullName: applicationMembers.fullName,
+                isLead: applicationMembers.isLead,
+              })
+              .from(applicationMembers)
+              .where(
+                inArray(
+                  applicationMembers.applicationId,
+                  finalists.map((f) => f.id)
+                )
+              )
+          : [];
+
+      const memberMap = new Map<
+        string,
+        { fullName: string; isLead: boolean }[]
+      >();
+      for (const m of memberRows) {
+        const list = memberMap.get(m.applicationId) ?? [];
+        list.push({ fullName: m.fullName, isLead: m.isLead });
+        memberMap.set(m.applicationId, list);
+      }
+
+      publishedFinalistsByCycle[c.id] = finalists.map((f) => ({
+        businessName: f.businessName,
+        summary: f.summary,
+        awardRank: f.awardRank,
+        isPeoplesChoiceWinner: f.isPeoplesChoiceWinner,
+        college: f.college,
+        founders: formatFounderNames(memberMap.get(f.id) ?? []),
+      }));
     }
   }
 

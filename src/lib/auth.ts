@@ -97,6 +97,43 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    requireEmailVerification: false,
+    sendResetPassword: async ({ user, url }, request) => {
+      const tenantId = await resolveTenantIdFromAuthContext(url, request);
+      await sendEmail({
+        tenantId,
+        to: user.email,
+        subject: "Reset your password — Pitch Competition Portal",
+        text: `Hi ${user.name || "there"},\n\nClick the link below to reset your password:\n\n${url}\n\nIf you didn't request a password reset, you can safely ignore this email.`,
+        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
+          <h2 style="color:#1a3a6c;margin-top:0">Reset your password</h2>
+          <p>Hi ${user.name || "there"},</p>
+          <p>Click the button below to choose a new password for your Pitch Competition Portal account.</p>
+          <p style="margin:24px 0"><a href="${url}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">Reset Password →</a></p>
+          <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
+        </div>`,
+      });
+    },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }, request) => {
+      const tenantId = await resolveTenantIdFromAuthContext(url, request);
+      await sendEmail({
+        tenantId,
+        to: user.email,
+        subject: "Verify your email — Pitch Competition Portal",
+        text: `Hi ${user.name || "there"},\n\nPlease verify your email address so application receipts and competition updates reach your inbox:\n\n${url}\n`,
+        html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
+          <h2 style="color:#1a3a6c;margin-top:0">Verify your email address</h2>
+          <p>Hi ${user.name || "there"},</p>
+          <p>Confirm your email address so application receipts and finalist announcements reach your inbox.</p>
+          <p style="margin:24px 0"><a href="${url}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">Verify Email →</a></p>
+          <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
+        </div>`,
+      });
+    },
   },
   rateLimit: {
     enabled: true,

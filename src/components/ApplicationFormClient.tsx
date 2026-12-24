@@ -5,6 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Plus, Trash2, Upload } from "lucide-react";
 import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
+import {
+  DESCRIPTION_MAX_LENGTH,
+  RATIONALE_MAX_LENGTH,
+  SUMMARY_MAX_LENGTH,
+  validateApplicationSubmission,
+} from "@/lib/domain/application";
 
 interface TeamMemberInput {
   fullName: string;
@@ -44,7 +50,12 @@ interface Props {
   requirePhoneVerification: boolean;
   initialPhoneVerified: boolean;
   initialPhoneNumber: string | null;
-  user: { name: string; email: string; defaultCollege?: string | null; enrollmentType?: string | null };
+  user: {
+    name: string;
+    email: string;
+    defaultCollege?: string | null;
+    enrollmentType?: string | null;
+  };
   cycle: {
     year: number;
     phase: string;
@@ -54,6 +65,14 @@ interface Props {
     deadlineLabel: string;
   };
   initialApp?: InitialAppData | null;
+}
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function counterClass(len: number, max: number): string {
+  if (len >= max) return "char-counter at-limit";
+  if (len >= max * 0.9) return "char-counter near-limit";
+  return "char-counter";
 }
 
 export function ApplicationFormClient({
@@ -74,7 +93,12 @@ export function ApplicationFormClient({
     !requirePhoneVerification || initialPhoneVerified
   );
   const [appId, setAppId] = useState<string | null>(initialApp?.id ?? null);
-  const [businessName, setBusinessName] = useState(initialApp?.businessName ?? "");
+  const [appStatus, setAppStatus] = useState<string>(
+    initialApp?.status ?? "draft"
+  );
+  const [businessName, setBusinessName] = useState(
+    initialApp?.businessName ?? ""
+  );
   const [summary, setSummary] = useState(initialApp?.summary ?? "");
   const [ideaDescription, setIdeaDescription] = useState(
     initialApp?.ideaDescription ?? ""
@@ -136,11 +160,96 @@ export function ApplicationFormClient({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const isAlreadySubmitted = appStatus === "submitted";
+
+  function clearFieldError(key: string) {
+    if (fieldErrors[key]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  }
+
+  function validateClientFields(submit: boolean): Record<string, string> {
+    const errs: Record<string, string> = {};
+
+    if (!businessName.trim()) {
+      errs.businessName = "Business or project name is required.";
+    }
+    if (summary.length > SUMMARY_MAX_LENGTH) {
+      errs.summary = `Summary must be ${SUMMARY_MAX_LENGTH} characters or fewer.`;
+    }
+    if (ideaDescription.length > DESCRIPTION_MAX_LENGTH) {
+      errs.ideaDescription = `Description must be ${DESCRIPTION_MAX_LENGTH.toLocaleString()} characters or fewer.`;
+    }
+    if (rationale.length > RATIONALE_MAX_LENGTH) {
+      errs.rationale = `Rationale must be ${RATIONALE_MAX_LENGTH.toLocaleString()} characters or fewer.`;
+    }
+    if (externalDeckUrl.trim()) {
+      try {
+        const u = new URL(externalDeckUrl.trim());
+        if (!["http:", "https:"].includes(u.protocol)) throw new Error("bad");
+      } catch {
+        errs.externalDeckUrl =
+          "External deck link must start with https:// or http://";
+      }
+    }
+
+    members.forEach((m, idx) => {
+      if (!m.fullName.trim()) {
+        errs[`members.${idx}.fullName`] = "Member name is required.";
+      }
+      if (!m.email.trim() || !SIMPLE_EMAIL_RE.test(m.email.trim())) {
+        errs[`members.${idx}.email`] = "Enter a valid email address.";
+      }
+    });
+
+    if (submit || isAlreadySubmitted) {
+      const subCheck = validateApplicationSubmission({
+        businessName,
+        summary,
+        ideaDescription,
+        rationale,
+        college,
+        courseEnrolledConfirmed,
+        isExistingBusiness,
+        underRevenueCapConfirmed,
+        isRepeatEntrant,
+        newConceptConfirmed,
+        ipAgreementConfirmed,
+        initialDeckUrl: deckUrl,
+        externalDeckUrl: externalDeckUrl.trim() || null,
+        maxSlides: cycle.maxSlides,
+        existingBusinessCapUsd: cycle.existingBusinessCapUsd,
+      });
+      if (!subCheck.ok) {
+        Object.assign(errs, subCheck.fieldErrors);
+      }
+    }
+
+    return errs;
+  }
 
   async function saveApplication(submit: boolean): Promise<string | null> {
     setError(null);
     setStatusMsg(null);
+
+    const clientErrs = validateClientFields(submit);
+    if (Object.keys(clientErrs).length > 0) {
+      setFieldErrors(clientErrs);
+      setError(
+        Object.values(clientErrs)[0] ||
+          "Please fix the highlighted fields below."
+      );
+      return null;
+    }
+
+    setFieldErrors({});
     setSaving(true);
     try {
       const payload = {
@@ -178,18 +287,24 @@ export function ApplicationFormClient({
         if (data.code === "PHONE_VERIFICATION_REQUIRED") {
           setPhoneVerified(false);
         }
+        if (data.fieldErrors && typeof data.fieldErrors === "object") {
+          setFieldErrors(data.fieldErrors);
+        }
         setError(data.error || "Could not save application.");
         return null;
       }
 
       const id = data.application.id;
       setAppId(id);
+      setAppStatus(data.application.status);
 
       if (submit) {
-        router.push(`/${tenantSlug}/dashboard`);
+        router.push(
+          `/${tenantSlug}/dashboard?submitted=1&app=${encodeURIComponent(id)}`
+        );
         router.refresh();
       } else {
-        setStatusMsg("Draft saved.");
+        setStatusMsg(isAlreadySubmitted ? "Changes saved." : "Draft saved.");
       }
       return id;
     } catch {
@@ -203,9 +318,17 @@ export function ApplicationFormClient({
   async function handleDeckUpload(file: File) {
     setError(null);
     setStatusMsg(null);
+    clearFieldError("deck");
 
     if (!businessName.trim()) {
-      setError("Enter a business name first so we can save your draft and attach the PDF.");
+      setFieldErrors((prev) => ({
+        ...prev,
+        businessName:
+          "Enter a business name first so we can save your draft and attach your PDF.",
+      }));
+      setError(
+        "Enter a business name first so we can save your draft and attach your PDF."
+      );
       return;
     }
 
@@ -226,12 +349,17 @@ export function ApplicationFormClient({
       );
       const data = await res.json();
       if (!res.ok) {
+        setFieldErrors((prev) => ({
+          ...prev,
+          deck: data.error || "Deck upload rejected.",
+        }));
         setError(data.error || "Deck upload rejected.");
         return;
       }
       setDeckUrl(data.url);
       setDeckFilename(data.filename);
       setDeckSlides(data.slideCount);
+      clearFieldError("deck");
       setStatusMsg(
         `Deck uploaded: ${data.filename} (${data.slideCount} / ${cycle.maxSlides} slides ✓)`
       );
@@ -244,10 +372,29 @@ export function ApplicationFormClient({
 
   if (!phoneVerified) {
     return (
-      <main style={{ maxWidth: 680, margin: "48px auto", padding: "0 20px", display: "grid", justifyItems: "center", gap: 20 }}>
+      <main
+        style={{
+          maxWidth: 680,
+          margin: "48px auto",
+          padding: "0 20px",
+          display: "grid",
+          justifyItems: "center",
+          gap: 20,
+        }}
+      >
         <div style={{ textAlign: "center" }}>
-          <div className="mono-tag">{tenantName} · {cycle.year}</div>
-          <h1 className="font-display" style={{ fontSize: 44, lineHeight: 0.95, color: "var(--navy)", margin: "6px 0" }}>
+          <div className="mono-tag">
+            {tenantName} · {cycle.year}
+          </div>
+          <h1
+            className="font-display"
+            style={{
+              fontSize: 44,
+              lineHeight: 0.95,
+              color: "var(--navy)",
+              margin: "6px 0",
+            }}
+          >
             One quick step before you apply
           </h1>
         </div>
@@ -267,27 +414,72 @@ export function ApplicationFormClient({
   return (
     <main style={{ maxWidth: 880, margin: "36px auto 80px", padding: "0 24px" }}>
       <div style={{ marginBottom: 24 }}>
-        <div className="mono-tag">
-          {tenantName} · {cycle.year} Application
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <div className="mono-tag">
+            {tenantName} · {cycle.year} Application
+          </div>
+          {isAlreadySubmitted && (
+            <span className="portal-badge navy">Submitted · Editing before deadline</span>
+          )}
         </div>
-        <h1 className="font-display" style={{ fontSize: 48, lineHeight: 0.95, color: "var(--navy)", margin: "6px 0" }}>
-          {appId ? "Edit Application" : "Submit Your Idea"}
+        <h1
+          className="font-display"
+          style={{
+            fontSize: 48,
+            lineHeight: 0.95,
+            color: "var(--navy)",
+            margin: "6px 0",
+          }}
+        >
+          {isAlreadySubmitted
+            ? "Edit Submitted Application"
+            : appId
+            ? "Edit Application Draft"
+            : "Submit Your Idea"}
         </h1>
         <p style={{ margin: 0, color: "var(--ink-2)" }}>
-          Deadline: <strong>{cycle.deadlineLabel}</strong>. Need a starting point?{" "}
-          <a href={deckTemplateUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--green)", fontWeight: 700 }}>
+          Deadline: <strong>{cycle.deadlineLabel}</strong>. Fields marked{" "}
+          <strong>*</strong> are required to submit. Need a starting point?{" "}
+          <a
+            href={deckTemplateUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "var(--green)", fontWeight: 700 }}
+          >
             Open the 10-slide pitch deck template →
           </a>
         </p>
       </div>
 
       {error && (
-        <div style={{ background: "#fee2e2", border: "2px solid #dc2626", color: "#991b1b", padding: "12px 16px", marginBottom: 20, fontSize: 15 }}>
+        <div
+          role="alert"
+          style={{
+            background: "#fee2e2",
+            border: "2px solid #dc2626",
+            color: "#991b1b",
+            padding: "12px 16px",
+            marginBottom: 20,
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
           {error}
         </div>
       )}
       {statusMsg && (
-        <div style={{ background: "var(--sage-soft)", border: "2px solid var(--green)", color: "var(--green-deep)", padding: "12px 16px", marginBottom: 20, fontSize: 15, fontWeight: 600 }}>
+        <div
+          role="status"
+          style={{
+            background: "var(--sage-soft)",
+            border: "2px solid var(--green)",
+            color: "var(--green-deep)",
+            padding: "12px 16px",
+            marginBottom: 20,
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
           {statusMsg}
         </div>
       )}
@@ -295,73 +487,196 @@ export function ApplicationFormClient({
       <div style={{ display: "grid", gap: 24 }}>
         {/* 1. Idea */}
         <section className="portal-card" style={{ display: "grid", gap: 16 }}>
-          <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}>
+          <h2
+            className="font-display"
+            style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}
+          >
             1. The Business Idea
           </h2>
           <div>
-            <label htmlFor="biz-name" className="portal-label">Business / Project Name *</label>
+            <label htmlFor="biz-name" className="portal-label">
+              Business / Project Name *
+            </label>
             <input
               id="biz-name"
-              className="portal-input"
+              className={`portal-input${fieldErrors.businessName ? " portal-input-error" : ""}`}
               required
+              maxLength={160}
               value={businessName}
-              onChange={(e) => setBusinessName(e.target.value)}
+              onChange={(e) => {
+                setBusinessName(e.target.value);
+                clearFieldError("businessName");
+              }}
               placeholder="e.g., Delta Grounds Coffee Cart"
             />
+            {fieldErrors.businessName && (
+              <div className="field-error-text">{fieldErrors.businessName}</div>
+            )}
           </div>
+
           <div>
-            <label htmlFor="biz-summary" className="portal-label">One-sentence summary *</label>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "baseline",
+                gap: 8,
+              }}
+            >
+              <label htmlFor="biz-summary" className="portal-label">
+                One-sentence summary *
+              </label>
+              <span className={counterClass(summary.length, SUMMARY_MAX_LENGTH)}>
+                {summary.length} / {SUMMARY_MAX_LENGTH}
+              </span>
+            </div>
             <input
               id="biz-summary"
-              className="portal-input"
-              maxLength={400}
+              className={`portal-input${fieldErrors.summary ? " portal-input-error" : ""}`}
+              maxLength={SUMMARY_MAX_LENGTH}
               value={summary}
-              onChange={(e) => setSummary(e.target.value)}
+              onChange={(e) => {
+                setSummary(e.target.value);
+                clearFieldError("summary");
+              }}
               placeholder="What do you sell, who is it for, and why does it matter?"
             />
+            {fieldErrors.summary && (
+              <div className="field-error-text">{fieldErrors.summary}</div>
+            )}
           </div>
+
           <div>
-            <label htmlFor="biz-desc" className="portal-label">Full description of business idea *</label>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "baseline",
+                gap: 8,
+              }}
+            >
+              <label htmlFor="biz-desc" className="portal-label">
+                Full description of business idea *
+              </label>
+              <span
+                className={counterClass(
+                  ideaDescription.length,
+                  DESCRIPTION_MAX_LENGTH
+                )}
+              >
+                {ideaDescription.length.toLocaleString()} /{" "}
+                {DESCRIPTION_MAX_LENGTH.toLocaleString()}
+              </span>
+            </div>
             <textarea
               id="biz-desc"
-              className="portal-textarea"
+              className={`portal-textarea${fieldErrors.ideaDescription ? " portal-input-error" : ""}`}
               rows={5}
+              maxLength={DESCRIPTION_MAX_LENGTH}
               value={ideaDescription}
-              onChange={(e) => setIdeaDescription(e.target.value)}
+              onChange={(e) => {
+                setIdeaDescription(e.target.value);
+                clearFieldError("ideaDescription");
+              }}
               placeholder="Explain the problem, your product/service, customers, and feasibility."
             />
+            {fieldErrors.ideaDescription && (
+              <div className="field-error-text">
+                {fieldErrors.ideaDescription}
+              </div>
+            )}
           </div>
+
           <div>
-            <label htmlFor="biz-rationale" className="portal-label">Rationale &amp; supporting information</label>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "baseline",
+                gap: 8,
+              }}
+            >
+              <label htmlFor="biz-rationale" className="portal-label">
+                Rationale &amp; supporting information (optional)
+              </label>
+              <span
+                className={counterClass(rationale.length, RATIONALE_MAX_LENGTH)}
+              >
+                {rationale.length.toLocaleString()} /{" "}
+                {RATIONALE_MAX_LENGTH.toLocaleString()}
+              </span>
+            </div>
             <textarea
               id="biz-rationale"
-              className="portal-textarea"
+              className={`portal-textarea${fieldErrors.rationale ? " portal-input-error" : ""}`}
               rows={4}
+              maxLength={RATIONALE_MAX_LENGTH}
               value={rationale}
-              onChange={(e) => setRationale(e.target.value)}
+              onChange={(e) => {
+                setRationale(e.target.value);
+                clearFieldError("rationale");
+              }}
               placeholder="Share customer interviews, surveys, waitlist numbers, quotes, or research."
             />
+            {fieldErrors.rationale && (
+              <div className="field-error-text">{fieldErrors.rationale}</div>
+            )}
           </div>
         </section>
 
         {/* 2. Pitch Deck */}
         <section className="portal-card" style={{ display: "grid", gap: 16 }}>
-          <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}>
-            2. Pitch Deck (Max {cycle.maxSlides} Slides)
-          </h2>
-          <div style={{ border: "2px dashed var(--navy)", background: "var(--bone)", padding: 20 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <h2
+              className="font-display"
+              style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}
+            >
+              2. Pitch Deck * (Max {cycle.maxSlides} Slides)
+            </h2>
+            <span className={deckUrl ? "portal-badge green" : "portal-badge amber"}>
+              {deckUrl ? "PDF Verified" : "PDF Required to Submit"}
+            </span>
+          </div>
+          <div
+            style={{
+              border: `2px dashed ${fieldErrors.deck ? "#dc2626" : "var(--navy)"}`,
+              background: fieldErrors.deck ? "#fef2f2" : "var(--bone)",
+              padding: 20,
+            }}
+          >
             <label
               htmlFor="deck-pdf"
-              style={{ display: "flex", alignItems: "center", gap: 12, cursor: "pointer", fontWeight: 700, color: "var(--navy)" }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                cursor: "pointer",
+                fontWeight: 700,
+                color: "var(--navy)",
+              }}
             >
               <Upload size={22} color="var(--green)" />
-              <span>{uploading ? "Checking slide count & uploading..." : "Upload PDF Pitch Deck"}</span>
+              <span>
+                {uploading
+                  ? "Checking slide count & uploading..."
+                  : deckUrl
+                  ? "Replace PDF Pitch Deck"
+                  : "Upload PDF Pitch Deck *"}
+              </span>
             </label>
             <input
               id="deck-pdf"
               type="file"
               accept="application/pdf"
-              style={{ marginTop: 10 }}
+              style={{ marginTop: 10, maxWidth: "100%" }}
               disabled={uploading}
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -369,12 +684,29 @@ export function ApplicationFormClient({
               }}
             />
             <div style={{ fontSize: 13, color: "var(--ink-3)", marginTop: 8 }}>
-              We automatically verify that your PDF has no more than {cycle.maxSlides} slides (max 20 MB).
+              Required to submit: upload a PDF with no more than{" "}
+              {cycle.maxSlides} slides (max 20 MB). Uploading automatically
+              creates your draft if not saved yet.
             </div>
             {deckUrl && (
-              <div style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, color: "var(--green-deep)", fontWeight: 700 }}>
+              <div
+                style={{
+                  marginTop: 12,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  color: "var(--green-deep)",
+                  fontWeight: 700,
+                  flexWrap: "wrap",
+                }}
+              >
                 <CheckCircle2 size={18} />
-                <a href={deckUrl} target="_blank" rel="noopener noreferrer" style={{ color: "var(--green-deep)" }}>
+                <a
+                  href={deckUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "var(--green-deep)" }}
+                >
                   {deckFilename || "Uploaded deck"}
                 </a>
                 {deckSlides !== null && (
@@ -384,26 +716,52 @@ export function ApplicationFormClient({
                 )}
               </div>
             )}
+            {fieldErrors.deck && (
+              <div className="field-error-text">{fieldErrors.deck}</div>
+            )}
           </div>
           <div>
             <label htmlFor="ext-deck" className="portal-label">
-              Optional external link (Google Slides / Canva / PowerPoint)
+              Optional backup link (Google Slides / Canva / PowerPoint)
             </label>
             <input
               id="ext-deck"
               type="url"
-              className="portal-input"
+              className={`portal-input${fieldErrors.externalDeckUrl ? " portal-input-error" : ""}`}
               placeholder="https://docs.google.com/presentation/..."
               value={externalDeckUrl}
-              onChange={(e) => setExternalDeckUrl(e.target.value)}
+              onChange={(e) => {
+                setExternalDeckUrl(e.target.value);
+                clearFieldError("externalDeckUrl");
+              }}
             />
+            <div style={{ fontSize: 12, color: "var(--ink-3)", marginTop: 4 }}>
+              Optional companion link only — does not replace the required PDF
+              upload above.
+            </div>
+            {fieldErrors.externalDeckUrl && (
+              <div className="field-error-text">
+                {fieldErrors.externalDeckUrl}
+              </div>
+            )}
           </div>
         </section>
 
         {/* 3. Team */}
         <section className="portal-card" style={{ display: "grid", gap: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <h2
+              className="font-display"
+              style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}
+            >
               3. Team Roster ({members.length} / {cycle.maxTeamSize})
             </h2>
             {members.length < cycle.maxTeamSize && (
@@ -422,134 +780,181 @@ export function ApplicationFormClient({
             )}
           </div>
           <p style={{ margin: 0, fontSize: 14, color: "var(--ink-3)" }}>
-            Solo founders welcome. List every teammate — only listed members may present on stage.
+            Solo founders welcome. List every teammate — only listed members may
+            present on stage.
           </p>
-          {members.map((m, i) => (
-            <div
-              key={i}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr 1fr auto",
-                gap: 10,
-                alignItems: "end",
-              }}
-            >
-              <div>
-                <label className="portal-label">{m.isLead ? "Lead Name" : "Name"}</label>
-                <input
-                  className="portal-input"
-                  value={m.fullName}
-                  onChange={(e) => {
-                    const next = [...members];
-                    next[i] = { ...m, fullName: e.target.value };
-                    setMembers(next);
-                  }}
-                />
+          {members.map((m, i) => {
+            const nameErr = fieldErrors[`members.${i}.fullName`];
+            const emailErr = fieldErrors[`members.${i}.email`];
+            return (
+              <div key={i} className="team-member-row">
+                <div>
+                  <label className="portal-label">
+                    {m.isLead ? "Lead Name *" : "Member Name *"}
+                  </label>
+                  <input
+                    className={`portal-input${nameErr ? " portal-input-error" : ""}`}
+                    value={m.fullName}
+                    onChange={(e) => {
+                      const next = [...members];
+                      next[i] = { ...m, fullName: e.target.value };
+                      setMembers(next);
+                      clearFieldError(`members.${i}.fullName`);
+                    }}
+                  />
+                  {nameErr && <div className="field-error-text">{nameErr}</div>}
+                </div>
+                <div>
+                  <label className="portal-label">Email *</label>
+                  <input
+                    className={`portal-input${emailErr ? " portal-input-error" : ""}`}
+                    type="email"
+                    value={m.email}
+                    onChange={(e) => {
+                      const next = [...members];
+                      next[i] = { ...m, email: e.target.value };
+                      setMembers(next);
+                      clearFieldError(`members.${i}.email`);
+                    }}
+                  />
+                  {emailErr && (
+                    <div className="field-error-text">{emailErr}</div>
+                  )}
+                </div>
+                <div>
+                  <label className="portal-label">College</label>
+                  <select
+                    className="portal-select"
+                    value={m.college}
+                    onChange={(e) => {
+                      const next = [...members];
+                      next[i] = { ...m, college: e.target.value };
+                      setMembers(next);
+                    }}
+                  >
+                    {colleges.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                {!m.isLead ? (
+                  <button
+                    type="button"
+                    aria-label="Remove member"
+                    onClick={() =>
+                      setMembers(members.filter((_, idx) => idx !== i))
+                    }
+                    style={{
+                      height: 44,
+                      width: 44,
+                      border: "2px solid var(--rule)",
+                      background: "#fff",
+                      cursor: "pointer",
+                      display: "grid",
+                      placeItems: "center",
+                      color: "#991b1b",
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                ) : (
+                  <div style={{ width: 44 }} />
+                )}
               </div>
-              <div>
-                <label className="portal-label">Email</label>
-                <input
-                  className="portal-input"
-                  type="email"
-                  value={m.email}
-                  onChange={(e) => {
-                    const next = [...members];
-                    next[i] = { ...m, email: e.target.value };
-                    setMembers(next);
-                  }}
-                />
-              </div>
-              <div>
-                <label className="portal-label">College</label>
-                <select
-                  className="portal-select"
-                  value={m.college}
-                  onChange={(e) => {
-                    const next = [...members];
-                    next[i] = { ...m, college: e.target.value };
-                    setMembers(next);
-                  }}
-                >
-                  {colleges.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              {!m.isLead ? (
-                <button
-                  type="button"
-                  aria-label="Remove member"
-                  onClick={() => setMembers(members.filter((_, idx) => idx !== i))}
-                  style={{
-                    height: 44,
-                    width: 44,
-                    border: "2px solid var(--rule)",
-                    background: "#fff",
-                    cursor: "pointer",
-                    display: "grid",
-                    placeItems: "center",
-                    color: "#991b1b",
-                  }}
-                >
-                  <Trash2 size={16} />
-                </button>
-              ) : (
-                <div style={{ width: 44 }} />
-              )}
-            </div>
-          ))}
+            );
+          })}
         </section>
 
         {/* 4. Eligibility & Rules */}
         <section className="portal-card" style={{ display: "grid", gap: 14 }}>
-          <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}>
+          <h2
+            className="font-display"
+            style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}
+          >
             4. Eligibility &amp; Attestations
           </h2>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+          <div className="portal-two-col">
             <div>
-              <label className="portal-label">Lead applicant college</label>
+              <label className="portal-label">Lead applicant college *</label>
               <select
-                className="portal-select"
+                className={`portal-select${fieldErrors.college ? " portal-input-error" : ""}`}
                 value={college}
-                onChange={(e) => setCollege(e.target.value)}
+                onChange={(e) => {
+                  setCollege(e.target.value);
+                  clearFieldError("college");
+                }}
               >
                 {colleges.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
               </select>
+              {fieldErrors.college && (
+                <div className="field-error-text">{fieldErrors.college}</div>
+              )}
             </div>
             <div>
-              <label className="portal-label">Enrollment type</label>
+              <label className="portal-label">Enrollment type *</label>
               <select
                 className="portal-select"
                 value={enrollmentType}
                 onChange={(e) =>
                   setEnrollmentType(
-                    e.target.value as "credit" | "dual_enrollment" | "non_credit"
+                    e.target.value as
+                      | "credit"
+                      | "dual_enrollment"
+                      | "non_credit"
                   )
                 }
               >
                 <option value="credit">Credit student</option>
-                <option value="dual_enrollment">Dual-enrolled high school</option>
-                <option value="non_credit">Non-credit Community Education</option>
+                <option value="dual_enrollment">
+                  Dual-enrolled high school
+                </option>
+                <option value="non_credit">
+                  Non-credit Community Education
+                </option>
               </select>
             </div>
           </div>
 
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 15 }}>
-            <input
-              type="checkbox"
-              checked={courseEnrolledConfirmed}
-              onChange={(e) => setCourseEnrolledConfirmed(e.target.checked)}
-              style={{ marginTop: 4 }}
-            />
-            <span>
-              I confirm I am currently enrolled in at least one eligible course
-              (credit or non-credit Community Education). *
-            </span>
-          </label>
+          <div>
+            <label
+              style={{
+                display: "flex",
+                gap: 10,
+                alignItems: "flex-start",
+                fontSize: 15,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={courseEnrolledConfirmed}
+                onChange={(e) => {
+                  setCourseEnrolledConfirmed(e.target.checked);
+                  clearFieldError("courseEnrolledConfirmed");
+                }}
+                style={{ marginTop: 4 }}
+              />
+              <span>
+                I confirm I am currently enrolled in at least one eligible
+                course (credit or non-credit Community Education). *
+              </span>
+            </label>
+            {fieldErrors.courseEnrolledConfirmed && (
+              <div className="field-error-text">
+                {fieldErrors.courseEnrolledConfirmed}
+              </div>
+            )}
+          </div>
 
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 15 }}>
+          <label
+            style={{
+              display: "flex",
+              gap: 10,
+              alignItems: "flex-start",
+              fontSize: 15,
+            }}
+          >
             <input
               type="checkbox"
               checked={isExistingBusiness}
@@ -560,21 +965,45 @@ export function ApplicationFormClient({
           </label>
 
           {isExistingBusiness && (
-            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 15, marginLeft: 24 }}>
-              <input
-                type="checkbox"
-                checked={underRevenueCapConfirmed}
-                onChange={(e) => setUnderRevenueCapConfirmed(e.target.checked)}
-                style={{ marginTop: 4 }}
-              />
-              <span>
-                I confirm total assets or annual revenue are under $
-                {cycle.existingBusinessCapUsd.toLocaleString()}. *
-              </span>
-            </label>
+            <div style={{ marginLeft: 24 }}>
+              <label
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  alignItems: "flex-start",
+                  fontSize: 15,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={underRevenueCapConfirmed}
+                  onChange={(e) => {
+                    setUnderRevenueCapConfirmed(e.target.checked);
+                    clearFieldError("underRevenueCapConfirmed");
+                  }}
+                  style={{ marginTop: 4 }}
+                />
+                <span>
+                  I confirm total assets or annual revenue are under $
+                  {cycle.existingBusinessCapUsd.toLocaleString()}. *
+                </span>
+              </label>
+              {fieldErrors.underRevenueCapConfirmed && (
+                <div className="field-error-text">
+                  {fieldErrors.underRevenueCapConfirmed}
+                </div>
+              )}
+            </div>
           )}
 
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 15 }}>
+          <label
+            style={{
+              display: "flex",
+              gap: 10,
+              alignItems: "flex-start",
+              fontSize: 15,
+            }}
+          >
             <input
               type="checkbox"
               checked={isRepeatEntrant}
@@ -585,54 +1014,109 @@ export function ApplicationFormClient({
           </label>
 
           {isRepeatEntrant && (
-            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 15, marginLeft: 24 }}>
+            <div style={{ marginLeft: 24 }}>
+              <label
+                style={{
+                  display: "flex",
+                  gap: 10,
+                  alignItems: "flex-start",
+                  fontSize: 15,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={newConceptConfirmed}
+                  onChange={(e) => {
+                    setNewConceptConfirmed(e.target.checked);
+                    clearFieldError("newConceptConfirmed");
+                  }}
+                  style={{ marginTop: 4 }}
+                />
+                <span>
+                  I confirm this submission is a different business concept from
+                  my previous entry. *
+                </span>
+              </label>
+              {fieldErrors.newConceptConfirmed && (
+                <div className="field-error-text">
+                  {fieldErrors.newConceptConfirmed}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div>
+            <label
+              style={{
+                display: "flex",
+                gap: 10,
+                alignItems: "flex-start",
+                fontSize: 15,
+              }}
+            >
               <input
                 type="checkbox"
-                checked={newConceptConfirmed}
-                onChange={(e) => setNewConceptConfirmed(e.target.checked)}
+                checked={ipAgreementConfirmed}
+                onChange={(e) => {
+                  setIpAgreementConfirmed(e.target.checked);
+                  clearFieldError("ipAgreementConfirmed");
+                }}
                 style={{ marginTop: 4 }}
               />
               <span>
-                I confirm this submission is a different business concept from my
-                previous entry. *
+                I understand I keep 100% ownership of my venture, IP, and
+                equity, and grant promotional rights for my team name and
+                summary. *
               </span>
             </label>
-          )}
-
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 15 }}>
-            <input
-              type="checkbox"
-              checked={ipAgreementConfirmed}
-              onChange={(e) => setIpAgreementConfirmed(e.target.checked)}
-              style={{ marginTop: 4 }}
-            />
-            <span>
-              I understand I keep 100% ownership of my venture, IP, and equity,
-              and grant promotional rights for my team name and summary. *
-            </span>
-          </label>
+            {fieldErrors.ipAgreementConfirmed && (
+              <div className="field-error-text">
+                {fieldErrors.ipAgreementConfirmed}
+              </div>
+            )}
+          </div>
         </section>
 
-        <div style={{ display: "flex", gap: 12, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: 12,
+            justifyContent: "flex-end",
+            flexWrap: "wrap",
+          }}
+        >
           <Link href={`/${tenantSlug}/dashboard`} className="cta-btn ghost lg">
             Back to Dashboard
           </Link>
-          <button
-            type="button"
-            disabled={saving || uploading}
-            onClick={() => saveApplication(false)}
-            className="cta-btn ghost lg"
-          >
-            {saving ? "Saving..." : "Save Draft"}
-          </button>
-          <button
-            type="button"
-            disabled={saving || uploading}
-            onClick={() => saveApplication(true)}
-            className="cta-btn lg"
-          >
-            {saving ? "Submitting..." : "Submit Application →"}
-          </button>
+          {isAlreadySubmitted ? (
+            <button
+              type="button"
+              disabled={saving || uploading}
+              onClick={() => saveApplication(false)}
+              className="cta-btn lg"
+            >
+              {saving ? "Saving..." : "Save Changes"}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={saving || uploading}
+                onClick={() => saveApplication(false)}
+                className="cta-btn ghost lg"
+              >
+                {saving ? "Saving..." : "Save Draft"}
+              </button>
+              <button
+                type="button"
+                disabled={saving || uploading}
+                onClick={() => saveApplication(true)}
+                className="cta-btn lg"
+              >
+                {saving ? "Submitting..." : "Submit Application →"}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </main>

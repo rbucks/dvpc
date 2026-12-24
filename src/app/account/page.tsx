@@ -8,7 +8,12 @@ import { AccountClient } from "@/components/AccountClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function AccountPage() {
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ emailVerified?: string }>;
+}) {
+  const sp = await searchParams;
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login?next=/account");
@@ -66,6 +71,7 @@ export default async function AccountPage() {
           id: user.id,
           name: user.name,
           email: user.email,
+          emailVerified: user.emailVerified,
           phoneNumber: user.phoneNumber,
           phoneNumberVerified: user.phoneNumberVerified,
           city: user.city,
@@ -73,6 +79,7 @@ export default async function AccountPage() {
           enrollmentType: user.enrollmentType,
           isSuperAdmin: user.isSuperAdmin,
         }}
+        emailJustVerified={sp.emailVerified === "1"}
         applications={appRows}
         roles={roleRows}
       />

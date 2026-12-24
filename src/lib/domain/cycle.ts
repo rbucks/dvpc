@@ -49,3 +49,11 @@ export function isDeadlineOpenForCycle(
 export function isFinalistActionLocked(phase: CyclePhase | string): boolean {
   return phase === "final" || phase === "completed";
 }
+
+/**
+ * Anonymized screener coaching feedback becomes visible to applicants once
+ * the competition cycle moves past Round 1 screening.
+ */
+export function isScreenerFeedbackVisible(phase: CyclePhase | string): boolean {
+  return phase === "mentoring" || phase === "final" || phase === "completed";
+}
