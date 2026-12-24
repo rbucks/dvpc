@@ -47,7 +47,7 @@ export function isValidTenantSlug(slug: string): boolean {
 export function extractTenantSlugFromNextUrl(
   nextUrl?: string | null
 ): string | null {
-  if (!nextUrl) return null;
+  if (typeof nextUrl !== "string") return null;
   const trimmed = nextUrl.trim();
   if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
   const [pathPart, queryPart] = trimmed.split("?");

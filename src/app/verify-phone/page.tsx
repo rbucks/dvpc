@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { safeNextPath } from "@/lib/domain/safe-next";
 import { getCurrentUser, resolveTenantFromContext } from "@/lib/session";
 import { VerifyPhoneClient } from "@/components/VerifyPhoneClient";
 
@@ -16,17 +17,15 @@ export default async function VerifyPhonePage({
     nextUrl: sp.next,
   });
 
-  const rawNext =
-    sp.next && sp.next.startsWith("/") && !sp.next.startsWith("//")
-      ? sp.next
-      : tenant
-      ? `/${tenant.slug}/apply`
-      : "/account";
+  const safeNext = safeNextPath(
+    sp.next,
+    tenant ? `/${tenant.slug}/apply` : "/account"
+  );
 
   const user = await getCurrentUser();
   if (!user) {
     const verifyParams = new URLSearchParams();
-    verifyParams.set("next", rawNext);
+    verifyParams.set("next", safeNext);
     const effectiveTenant = tenantParam || tenant?.slug || "";
     if (effectiveTenant) {
       verifyParams.set("tenant", effectiveTenant);
@@ -41,7 +40,7 @@ export default async function VerifyPhonePage({
 
   return (
     <VerifyPhoneClient
-      nextUrl={rawNext}
+      nextUrl={safeNext}
       tenantId={tenant?.id}
       tenantSlug={tenant?.slug ?? null}
       tenantName={tenant?.name ?? "Pitch Competition Portal"}

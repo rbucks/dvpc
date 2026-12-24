@@ -1,3 +1,4 @@
+import { safeNextPath } from "@/lib/domain/safe-next";
 import { resolveTenantFromContext } from "@/lib/session";
 import { SignupClient } from "@/components/SignupClient";
 
@@ -14,12 +15,10 @@ export default async function SignupPage({
     nextUrl: sp.next,
   });
 
-  const safeNext =
-    sp.next && sp.next.startsWith("/") && !sp.next.startsWith("//")
-      ? sp.next
-      : tenant
-      ? `/${tenant.slug}/apply`
-      : "/account";
+  const safeNext = safeNextPath(
+    sp.next,
+    tenant ? `/${tenant.slug}/apply` : "/account"
+  );
 
   return (
     <SignupClient
