@@ -3,7 +3,8 @@ import { z } from "zod";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { phoneVerifications, tenants } from "@/db/schema";
-import { getCurrentUser } from "@/lib/session";
+import { whileSignedIn } from "@/lib/phone-lock";
+import { getCurrentUser, getServerSession } from "@/lib/session";
 import {
   normalizePhoneToE164,
   generateOtpCode,
@@ -25,7 +26,8 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
-  if (!user) {
+  const current = await getServerSession();
+  if (!user || current?.user.id !== user.id) {
     return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
 
@@ -77,14 +79,20 @@ export async function POST(req: NextRequest) {
   const codeHash = hashOtpCode(user.id, e164, code);
   const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
-  await db.insert(phoneVerifications).values({
-    id: newId("otp"),
-    userId: user.id,
-    phoneNumber: e164,
-    codeHash,
-    attempts: 0,
-    expiresAt,
+  const saved = await whileSignedIn(current.session, async (tx) => {
+    await tx.insert(phoneVerifications).values({
+      id: newId("otp"),
+      userId: user.id,
+      phoneNumber: e164,
+      codeHash,
+      attempts: 0,
+      expiresAt,
+    });
+    return true;
   });
+  if (!saved) {
+    return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+  }
 
   // Resolve tenant context so SMS logs stay strictly scoped to the tenant
   let resolvedTenant: { id: string; name: string; shortName: string } | null =

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { db } from "@/db";
 import { phoneVerifications, user as userTable } from "@/db/schema";
-import { getCurrentUser } from "@/lib/session";
+import { whileSignedIn } from "@/lib/phone-lock";
+import { getCurrentUser, getServerSession } from "@/lib/session";
 import {
   normalizePhoneToE164,
   verifyOtpHash,
@@ -19,7 +19,8 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
-  if (!user) {
+  const current = await getServerSession();
+  if (!user || current?.user.id !== user.id) {
     return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
 
@@ -42,78 +43,85 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const [record] = await db
-    .select()
-    .from(phoneVerifications)
-    .where(
-      and(
-        eq(phoneVerifications.userId, user.id),
-        eq(phoneVerifications.phoneNumber, e164),
-        isNull(phoneVerifications.consumedAt)
+  const response = await whileSignedIn(current.session, async (tx) => {
+    const [record] = await tx
+      .select()
+      .from(phoneVerifications)
+      .where(
+        and(
+          eq(phoneVerifications.userId, user.id),
+          eq(phoneVerifications.phoneNumber, e164),
+          isNull(phoneVerifications.consumedAt)
+        )
       )
-    )
-    .orderBy(desc(phoneVerifications.createdAt))
-    .limit(1);
+      .orderBy(desc(phoneVerifications.createdAt))
+      .limit(1);
 
-  if (!record) {
-    return NextResponse.json(
-      { error: "No active verification code found. Please request a new code." },
-      { status: 400 }
-    );
-  }
+    if (!record) {
+      return NextResponse.json(
+        { error: "No active verification code found. Please request a new code." },
+        { status: 400 }
+      );
+    }
 
-  if (record.expiresAt.getTime() < Date.now()) {
-    return NextResponse.json(
-      { error: "This code has expired. Please request a new code." },
-      { status: 400 }
-    );
-  }
+    if (record.expiresAt.getTime() < Date.now()) {
+      return NextResponse.json(
+        { error: "This code has expired. Please request a new code." },
+        { status: 400 }
+      );
+    }
 
-  if (record.attempts >= OTP_MAX_ATTEMPTS) {
-    return NextResponse.json(
-      { error: "Too many incorrect attempts. Please request a new code." },
-      { status: 429 }
-    );
-  }
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+      return NextResponse.json(
+        { error: "Too many incorrect attempts. Please request a new code." },
+        { status: 429 }
+      );
+    }
 
-  const valid = verifyOtpHash(user.id, e164, parsed.code, record.codeHash);
-  if (!valid) {
-    await db
+    const valid = verifyOtpHash(user.id, e164, parsed.code, record.codeHash);
+    if (!valid) {
+      await tx
+        .update(phoneVerifications)
+        .set({ attempts: record.attempts + 1 })
+        .where(eq(phoneVerifications.id, record.id));
+      const remaining = Math.max(0, OTP_MAX_ATTEMPTS - (record.attempts + 1));
+      return NextResponse.json(
+        {
+          error:
+            remaining > 0
+              ? `Incorrect code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+              : "Too many incorrect attempts. Please request a new code.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const now = new Date();
+    await tx
       .update(phoneVerifications)
-      .set({ attempts: record.attempts + 1 })
+      .set({ consumedAt: now })
       .where(eq(phoneVerifications.id, record.id));
-    const remaining = Math.max(0, OTP_MAX_ATTEMPTS - (record.attempts + 1));
-    return NextResponse.json(
-      {
-        error:
-          remaining > 0
-            ? `Incorrect code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-            : "Too many incorrect attempts. Please request a new code.",
-      },
-      { status: 400 }
-    );
-  }
 
-  const now = new Date();
-  await db
-    .update(phoneVerifications)
-    .set({ consumedAt: now })
-    .where(eq(phoneVerifications.id, record.id));
+    await tx
+      .update(userTable)
+      .set({
+        phoneNumber: e164,
+        phoneNumberVerified: true,
+        phoneVerifiedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(userTable.id, user.id));
 
-  await db
-    .update(userTable)
-    .set({
+    return NextResponse.json({
+      ok: true,
       phoneNumber: e164,
       phoneNumberVerified: true,
-      phoneVerifiedAt: now,
-      updatedAt: now,
-    })
-    .where(eq(userTable.id, user.id));
-
-  return NextResponse.json({
-    ok: true,
-    phoneNumber: e164,
-    phoneNumberVerified: true,
-    phoneVerifiedAt: now.toISOString(),
+      phoneVerifiedAt: now.toISOString(),
+    });
   });
+
+  return (
+    response ??
+    NextResponse.json({ error: "Please sign in first." }, { status: 401 })
+  );
 }

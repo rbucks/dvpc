@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { magicLink } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import {
@@ -10,19 +10,22 @@ import {
   withPasswordProof,
 } from "@/lib/auth-database";
 import { sendEmail } from "@/lib/comms";
+import { clearPhone, deletePhoneCodes, NO_PHONE } from "@/lib/phone-lock";
 import { trustedOriginsFor } from "@/lib/trusted-origins";
 
 /**
- * Deletes every password and session an account holds. Sessions go again after the
- * password: a sign-in that locked the password first has committed its session by then
- * (see auth-database.ts). Taking sessions before the password keeps better-auth's own
- * lock order, so this cannot deadlock with a password change.
+ * Deletes every password and session an account holds, then its phone number. Sessions
+ * go again after the password: a sign-in that locked the password first has committed
+ * its session by then (see auth-database.ts). Taking sessions before the password keeps
+ * better-auth's own lock order, so this cannot deadlock with a password change. The
+ * phone goes last, once no session is left that could add one (see phone-lock.ts).
  */
 async function revokeAllAccess(userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     await tx.delete(schema.session).where(eq(schema.session.userId, userId));
     await tx.delete(schema.account).where(eq(schema.account.userId, userId));
     await tx.delete(schema.session).where(eq(schema.session.userId, userId));
+    await clearPhone(tx, userId);
   });
 }
 
@@ -42,11 +45,26 @@ async function hasSessionFor(
 // so nothing in the request may decide whose admins see that it was sent.
 const NO_TENANT = null;
 
+const MAGIC_LINK_PATH = "/magic-link/verify";
+
 export const auth = betterAuth({
   database: authDatabase,
   databaseHooks: {
     session: {
       create: { before: async (_session, ctx) => mayCreateSession(ctx?.path) },
+    },
+    user: {
+      update: {
+        // During a magic link the only account update is the one that marks an unverified
+        // address as verified, after the plugin has deleted its passwords and sessions.
+        // Clearing the number in that same update means the account is never verified
+        // with someone else's number. The owner's session does not exist yet.
+        before: async (_data, ctx) =>
+          ctx?.path === MAGIC_LINK_PATH ? { data: NO_PHONE } : undefined,
+        after: async (user, ctx) => {
+          if (ctx?.path === MAGIC_LINK_PATH) await deletePhoneCodes(db, user.id);
+        },
+      },
     },
   },
   secret:
@@ -67,10 +85,17 @@ export const auth = betterAuth({
     // clear any that were, before the address counts as verified.
     onPasswordReset: async ({ user }) => {
       await db.delete(schema.session).where(eq(schema.session.userId, user.id));
-      await db
-        .update(schema.user)
-        .set({ emailVerified: true, updatedAt: new Date() })
-        .where(eq(schema.user.id, user.id));
+      await db.transaction(async (tx) => {
+        // An owner who had already verified the address keeps their phone number.
+        const [claimed] = await tx
+          .update(schema.user)
+          .set({ emailVerified: true, ...NO_PHONE, updatedAt: new Date() })
+          .where(
+            and(eq(schema.user.id, user.id), eq(schema.user.emailVerified, false))
+          )
+          .returning({ id: schema.user.id });
+        if (claimed) await deletePhoneCodes(tx, user.id);
+      });
     },
     sendResetPassword: async ({ user, url }) => {
       await sendEmail({
