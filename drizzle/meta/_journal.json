@@ -43,6 +43,13 @@
       "when": 1798155901215,
       "tag": "0005_judge_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798156012399,
+      "tag": "0006_removed_judges",
+      "breakpoints": true
     }
   ]
 }

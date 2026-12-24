@@ -114,7 +114,7 @@ interface LeaderboardRow {
 
 interface DeliberationData {
   cycle: { id: string };
-  judges: { userId: string; name: string }[];
+  judges: { userId: string; name: string; removed?: boolean }[];
   leaderboard: {
     applicationId: string;
     businessName: string;
@@ -1609,7 +1609,16 @@ export function AdminConsoleClient({
                         <th style={{ padding: 8 }}>Rank</th>
                         <th style={{ padding: 8 }}>Finalist</th>
                         {deliberation.judges.map((j) => (
-                          <th key={j.userId} style={{ padding: 8 }}>{j.name.split(" ")[0]}</th>
+                          <th key={j.userId} style={{ padding: 8 }}>
+                            {j.name.split(" ")[0]}
+                            {j.removed && (
+                              <div>
+                                <span className="portal-badge amber" title={`${j.name} is no longer an active judge. The scores they submitted still count.`}>
+                                  Removed judge
+                                </span>
+                              </div>
+                            )}
+                          </th>
                         ))}
                         <th style={{ padding: 8 }}>Avg / 50</th>
                       </tr>
@@ -1852,6 +1861,10 @@ export function AdminConsoleClient({
                     {confirmAction.member.displayName || confirmAction.member.invitedEmail}
                   </strong>{" "}
                   ({confirmAction.member.role}) from this cycle&apos;s roster?
+                  {confirmAction.member.role === "judge" && (
+                    <> Scores they submitted still count and are marked as from a removed
+                    judge. Their drafts do not count.</>
+                  )}
                   {confirmAction.member.role === "admin" && (
                     <> Any admin invites they sent that are still pending are cancelled.</>
                   )}

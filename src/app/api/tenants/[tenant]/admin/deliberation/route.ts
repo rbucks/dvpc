@@ -16,6 +16,7 @@ import {
 import {
   computeFinalLeaderboard,
   computePeoplesChoiceTally,
+  judgesWithRemoved,
 } from "@/lib/domain/judging";
 
 export const runtime = "nodejs";
@@ -67,12 +68,11 @@ export async function GET(
       )
     );
 
-  const judges = judgeRoleRows
+  const activeJudges = judgeRoleRows
     .filter((j): j is typeof j & { userId: string } => Boolean(j.userId))
     .map((j) => ({
       userId: j.userId,
       name: j.displayName || j.invitedEmail,
-      email: j.invitedEmail,
     }));
 
   const rawScores = await db
@@ -85,20 +85,21 @@ export async function GET(
       )
     );
 
-  const leaderboard = computeFinalLeaderboard(
-    finalists,
-    judges,
-    rawScores.map((s) => ({
+  const finalistIds = new Set(finalists.map((f) => f.id));
+  const scores = rawScores
+    .filter((s) => finalistIds.has(s.applicationId))
+    .map((s) => ({
       applicationId: s.applicationId,
       judgeUserId: s.judgeUserId,
+      judgeName: s.judgeName,
       scores: s.scores,
       totalScore: s.totalScore,
       notes: s.notes,
       isDraft: s.isDraft,
       submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
-    })),
-    cycle.finalRubric
-  );
+    }));
+  const judges = judgesWithRemoved(activeJudges, scores);
+  const leaderboard = computeFinalLeaderboard(finalists, judges, scores, cycle.finalRubric);
 
   // Separate People's Choice tally
   const voteCounts = await db

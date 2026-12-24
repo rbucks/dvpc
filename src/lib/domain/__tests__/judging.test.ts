@@ -19,6 +19,7 @@ describe("final judging and peoples choice tally", () => {
       {
         applicationId: "f1",
         judgeUserId: "j1",
+        judgeName: null,
         scores: { demeanor_delivery: 8, problem_solution: 8, market_analysis: 8, conclusion_ask: 8, deck_quality: 8 },
         totalScore: 40,
         notes: null,
@@ -28,6 +29,7 @@ describe("final judging and peoples choice tally", () => {
       {
         applicationId: "f2",
         judgeUserId: "j1",
+        judgeName: null,
         scores: { demeanor_delivery: 8, problem_solution: 8, market_analysis: 8, conclusion_ask: 8, deck_quality: 8 },
         totalScore: 40,
         notes: null,

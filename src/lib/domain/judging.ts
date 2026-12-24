@@ -10,12 +10,15 @@ export interface FinalistInput {
 export interface JudgeInput {
   userId: string;
   name: string;
-  email: string;
+  /** No longer an active judge. Their submitted scores still count. */
+  removed?: boolean;
 }
 
 export interface JudgeScoreRecord {
   applicationId: string;
   judgeUserId: string;
+  /** Set when the judge was removed. */
+  judgeName: string | null;
   scores: Record<string, number>;
   totalScore: number;
   notes: string | null;
@@ -37,12 +40,34 @@ export interface FinalLeaderboardRow {
   judgeScores: {
     judgeUserId: string;
     judgeName: string;
+    removed: boolean;
     totalScore: number | null;
     isDraft: boolean;
     submitted: boolean;
     scores: Record<string, number>;
     notes: string | null;
   }[];
+}
+
+const isSubmitted = (s: JudgeScoreRecord) => !s.isDraft && Boolean(s.submittedAt);
+
+/**
+ * Everyone whose scores are shown: the active judges, then each judge who has since been
+ * removed or deactivated but had submitted a score. Someone added back with the same
+ * account is an active judge again, with the same scores.
+ */
+export function judgesWithRemoved(
+  active: JudgeInput[],
+  scores: JudgeScoreRecord[]
+): JudgeInput[] {
+  const known = new Set(active.map((j) => j.userId));
+  const removed: JudgeInput[] = [];
+  for (const s of scores) {
+    if (known.has(s.judgeUserId) || !s.judgeName || !isSubmitted(s)) continue;
+    known.add(s.judgeUserId);
+    removed.push({ userId: s.judgeUserId, name: s.judgeName, removed: true });
+  }
+  return [...active, ...removed];
 }
 
 /**
@@ -63,10 +88,13 @@ export function computeFinalLeaderboard(
   const rows: FinalLeaderboardRow[] = finalists.map((f) => {
     const judgeEntries = judges.map((j) => {
       const rec = byAppAndJudge.get(`${f.id}:${j.userId}`);
-      if (!rec) {
+      const removed = Boolean(j.removed);
+      // A removed judge cannot finish a draft, so it is left out.
+      if (!rec || (removed && !isSubmitted(rec))) {
         return {
           judgeUserId: j.userId,
           judgeName: j.name,
+          removed,
           totalScore: null,
           isDraft: false,
           submitted: false,
@@ -77,9 +105,10 @@ export function computeFinalLeaderboard(
       return {
         judgeUserId: j.userId,
         judgeName: j.name,
+        removed,
         totalScore: rec.totalScore,
         isDraft: rec.isDraft,
-        submitted: !rec.isDraft && Boolean(rec.submittedAt),
+        submitted: isSubmitted(rec),
         scores: rec.scores,
         notes: rec.notes,
       };

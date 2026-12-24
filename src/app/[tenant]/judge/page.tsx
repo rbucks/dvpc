@@ -154,6 +154,7 @@ export default async function JudgePage({
         }
         rubric={cycle?.finalRubric ?? []}
         finalists={finalists}
+        canScore={roles.isJudge}
       />
     </div>
   );

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { cycleRoles, user as userTable } from "@/db/schema";
+import { cycleRoles, judgeScores, user as userTable } from "@/db/schema";
 import {
   getActiveCycleForTenant,
   getCaller,
@@ -20,6 +20,7 @@ import {
   grantTenantAdmin,
   pendingInvitesSentBy,
   revokeTenantAdmin,
+  type Tx,
 } from "@/lib/tenant-admins";
 import { appUrl } from "@/lib/settings";
 
@@ -38,6 +39,15 @@ function forViewer(row: typeof cycleRoles.$inferSelect, viewerId: string) {
     /** Sent before the app recorded senders, so it no longer works. */
     needsNewInvite: isAdminInvite && !row.invitedBy,
   };
+}
+
+/** Keeps a judge's name with their scores, which still count after they are removed. */
+async function keepJudgeName(tx: Tx, row: typeof cycleRoles.$inferSelect) {
+  if (row.role !== "judge" || !row.userId) return;
+  await tx
+    .update(judgeScores)
+    .set({ judgeName: row.displayName || row.invitedEmail })
+    .where(and(eq(judgeScores.cycleId, row.cycleId), eq(judgeScores.judgeUserId, row.userId)));
 }
 
 export async function GET(
@@ -229,7 +239,10 @@ export async function PATCH(
       .set(updates)
       .where(target)
       .returning();
-    if (row && removes) await revokeTenantAdmin(tx, row);
+    if (row && removes) {
+      await revokeTenantAdmin(tx, row);
+      await keepJudgeName(tx, row);
+    }
     if (row && parsed.isActive === true) await grantTenantAdmin(tx, row);
     return { row, cancelled };
   });
@@ -266,7 +279,10 @@ export async function DELETE(
   const cancelled = await whileSchoolAdmin(caller, scope, { target: locked }, async (tx) => {
     const invites = await cancelInvitesSentBy(tx, id, tenant.id);
     const [removed] = await tx.delete(cycleRoles).where(target).returning();
-    if (removed) await revokeTenantAdmin(tx, removed);
+    if (removed) {
+      await revokeTenantAdmin(tx, removed);
+      await keepJudgeName(tx, removed);
+    }
     return invites;
   });
   if (cancelled instanceof NextResponse) return cancelled;

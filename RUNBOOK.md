@@ -125,6 +125,8 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
   - If you promote it again, the team must confirm again, which is not possible once the phase is `final`.
   - A draft restored after the deadline needs a **Deadline Override** before the team can submit it.
 - **Judge scores and drafts:** a submitted score counts until the judge submits a new one. **Save Draft** afterwards keeps the changes separately, and the judge sees both numbers. A score that was never submitted is only a draft and does not count.
+- **Removing or deactivating a judge** keeps every score they submitted. **Deliberation & Results** marks those as from a removed judge and still counts them in the averages. Their drafts do not count. If the same person comes back with the same account, by **Reactivate** or a new invite to the same address, they are an ordinary judge again with the scores they had. If they come back with a different account, both sets of scores count, so invite the address they used before.
+- Only people on the roster as a judge can save scores. An organizer who also judges needs a judge entry of their own.
 - After removing or deactivating a screener, re-run **Auto-Assign 2 Screeners** too. It hands their unfinished reviews to other screeners and keeps the reviews they completed.
 
 ---
@@ -206,6 +208,8 @@ JOIN applications a ON a.id = s.application_id JOIN tenants t ON t.id = s.tenant
 JOIN "user" u ON u.id = s.judge_user_id
 WHERE s.is_draft AND s.submitted_at IS NOT NULL;
 ```
+
+**`0006_removed_judges`** adds one column that keeps a removed judge's name with their scores, and fills it in for existing scores. Run it **before** deploying the code that uses it; the older code ignores it. No score is changed. Submitted scores of judges who were removed earlier count again, so look at the averages once more if a final is being judged. The one exception is a judge who is also an organizer and was already deleted from the roster as a judge: those scores stay out until you add them back as a judge.
 
 **Check who has admin access** after this migration, before launch, and whenever an organizer leaves:
 

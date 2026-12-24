@@ -504,6 +504,11 @@ export const judgeScores = pgTable(
      * is a draft itself.
      */
     draft: jsonb("draft").$type<JudgeDraft>(),
+    /**
+     * The judge's name from the roster, kept when they are removed or deactivated so that
+     * their submitted scores still count under it. Not used while they are active.
+     */
+    judgeName: text("judge_name"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

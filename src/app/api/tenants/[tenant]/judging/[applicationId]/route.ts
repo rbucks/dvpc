@@ -55,9 +55,15 @@ export async function PUT(
   }
 
   const roles = await getTenantUserRoles(user, tenant.id, app.cycleId);
-  if (!roles.isJudge && !roles.isAdmin) {
+  // An organizer can look at the scoring card, but a score counts only from a judge. If it
+  // were saved anyway, they would think it did.
+  if (!roles.isJudge) {
     return NextResponse.json(
-      { error: "Judge access required." },
+      {
+        error: roles.isAdmin
+          ? "Only judges can score. Add yourself to the roster as a judge first."
+          : "Judge access required.",
+      },
       { status: 403 }
     );
   }
@@ -88,7 +94,7 @@ export async function PUT(
   const result = await whileAllowed(
     caller,
     { tenantId: tenant.id, cycleId: app.cycleId },
-    (current) => current.isJudge || current.isAdmin,
+    (current) => current.isJudge,
     async (tx) => {
       const locked = await lockApplication(tx, tenant.id, app.id);
       if (locked?.app.status !== "finalist") {

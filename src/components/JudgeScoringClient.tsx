@@ -33,11 +33,14 @@ export function JudgeScoringClient({
   pitchFormatLabel,
   rubric,
   finalists: initialFinalists,
+  canScore,
 }: {
   tenantSlug: string;
   pitchFormatLabel: string;
   rubric: RubricCriterion[];
   finalists: FinalistItem[];
+  /** False for an organizer who is not a judge: they can look but not score. */
+  canScore: boolean;
 }) {
   const router = useRouter();
   const [finalists, setFinalists] = useState(initialFinalists);
@@ -329,11 +332,17 @@ export function JudgeScoringClient({
               />
             </div>
 
+            {!canScore && (
+              <p style={{ margin: 0, fontSize: 14, color: "var(--ink-3)" }}>
+                You are not a judge for this cycle, so you can look but not score. To
+                score, add yourself to the roster as a judge.
+              </p>
+            )}
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-              <button type="button" disabled={saving} onClick={() => save(false)} className="cta-btn ghost lg" style={{ flex: 1 }}>
+              <button type="button" disabled={saving || !canScore} onClick={() => save(false)} className="cta-btn ghost lg" style={{ flex: 1 }}>
                 Save Draft
               </button>
-              <button type="button" disabled={saving} onClick={() => save(true)} className="cta-btn lg" style={{ flex: 1 }}>
+              <button type="button" disabled={saving || !canScore} onClick={() => save(true)} className="cta-btn lg" style={{ flex: 1 }}>
                 {selected.myScore && !selected.myScore.isDraft ? "Update Live Score" : "Submit Live Score →"}
               </button>
             </div>

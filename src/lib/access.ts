@@ -93,13 +93,13 @@ export async function whileAllowed<T>(
   caller: Caller,
   scope: { tenantId: string; cycleId: string | null | undefined },
   allowed: (roles: Roles) => boolean,
-  write: (tx: Tx) => Promise<T>
+  write: (tx: Tx, roles: Roles) => Promise<T>
 ): Promise<T | NextResponse> {
   return db.transaction(async (tx) => {
     const current = await lockCaller(tx, caller, "share");
     if (!current) return signInAgain();
     const roles = await lockRoles(tx, current, scope, "share");
-    return allowed(roles) ? write(tx) : forbidden();
+    return allowed(roles) ? write(tx, roles) : forbidden();
   });
 }
 
