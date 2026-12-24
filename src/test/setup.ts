@@ -1,11 +1,12 @@
 import { randomBytes } from "crypto";
+import net from "net";
 import { Client } from "pg";
-import { afterAll, beforeEach, inject, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, inject, vi } from "vitest";
 
 // Drop anything inherited from the shell that could reach a real service.
 for (const key of Object.keys(process.env)) {
   if (
-    /^(DATABASE_|POSTGRES_|PG|RESEND_|TWILIO_|BLOB_|BETTER_AUTH_|OTP_|TENANT_|DEFAULT_TENANT|SEED_|NEXT_PUBLIC_)/.test(
+    /^(DATABASE_|POSTGRES_|PG|RESEND_|TWILIO_|BLOB_|VERCEL|BETTER_AUTH_|OTP_|TENANT_|DEFAULT_TENANT|SEED_|NEXT_PUBLIC_)/.test(
       key
     )
   ) {
@@ -26,6 +27,7 @@ Object.assign(process.env, {
   BETTER_AUTH_URL: BASE_URL,
   NEXT_PUBLIC_APP_URL: BASE_URL,
   RESEND_API_KEY: "test-stubbed",
+  VERCEL_BLOB_RETRIES: "0",
 });
 
 delete process.env.TEST;
@@ -46,6 +48,7 @@ const state = vi.hoisted(() => ({
   requestHeaders: new Headers(),
   outbox: [] as { to: string; subject: string; text: string; html: string }[],
   emailMode: "ok" as "ok" | "error" | "throw",
+  blockedHosts: [] as string[],
 }));
 (globalThis as unknown as { __testState: typeof state }).__testState = state;
 
@@ -84,6 +87,28 @@ vi.mock("resend", () => ({
 
 vi.stubGlobal("fetch", async (input: unknown) => {
   throw new Error(`Network access is blocked in tests: ${String(input)}`);
+});
+
+// The stub above only covers the built-in fetch. Packages that bring their own HTTP
+// client, such as @vercel/blob, still have to open a socket, so refuse any that leaves
+// this machine, and fail the test even if the code under test hides the error.
+const connect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
+  const first = (Array.isArray(args[0]) ? args[0][0] : args[0]) as
+    | { host?: string; path?: string }
+    | number
+    | string;
+  const host =
+    typeof first === "object" ? first.host : typeof args[1] === "string" ? args[1] : undefined;
+  if (host && !["127.0.0.1", "localhost", "::1"].includes(host)) {
+    state.blockedHosts.push(host);
+    throw new Error(`Network access is blocked in tests: ${host}`);
+  }
+  return Reflect.apply(connect, this, args);
+} as typeof connect;
+
+afterEach(() => {
+  expect(state.blockedHosts.splice(0), "real network calls").toEqual([]);
 });
 
 beforeEach(() => {

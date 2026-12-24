@@ -1,6 +1,8 @@
 import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
+// tsx leaves NODE_ENV unset, and decks may be saved as local files only in development.
+if (!process.env.NODE_ENV) Object.assign(process.env, { NODE_ENV: "development" });
 
 import { eq } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";

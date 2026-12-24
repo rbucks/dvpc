@@ -2,6 +2,7 @@ import {
   pgTable,
   text,
   boolean,
+  customType,
   timestamp,
   integer,
   jsonb,
@@ -14,6 +15,15 @@ import type {
   TenantMarketingContent,
   TenantTheme,
 } from "@/lib/domain/tenant";
+
+/**
+ * The app's own link to an uploaded deck (/api/uploads/...). Older versions saved a public
+ * storage link here. Such a link opens for anyone, so it reads as "no deck" everywhere.
+ */
+const deckLink = customType<{ data: string | null; driverData: string }>({
+  dataType: () => "text",
+  fromDriver: (value) => (/^\/(?!\/)/.test(value) ? value : null),
+});
 
 // ---------- JSON Column Types ----------
 
@@ -322,11 +332,11 @@ export const applications = pgTable(
     ipAgreementConfirmed: boolean("ip_agreement_confirmed")
       .notNull()
       .default(false),
-    initialDeckUrl: text("initial_deck_url"),
+    initialDeckUrl: deckLink("initial_deck_url"),
     initialDeckFilename: text("initial_deck_filename"),
     initialDeckSlideCount: integer("initial_deck_slide_count"),
     externalDeckUrl: text("external_deck_url"),
-    finalDeckUrl: text("final_deck_url"),
+    finalDeckUrl: deckLink("final_deck_url"),
     finalDeckFilename: text("final_deck_filename"),
     finalDeckSlideCount: integer("final_deck_slide_count"),
     youtubeVideoUrl: text("youtube_video_url"),

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, screeningAssignments } from "@/db/schema";
-import { LOCAL_UPLOAD_ROOT, readLocalUpload } from "@/lib/storage";
+import { LOCAL_UPLOAD_ROOT, StorageError, readUpload } from "@/lib/storage";
 import { getCurrentUser, getTenantUserRoles } from "@/lib/session";
 import {
   canAccessApplicationDeck,
@@ -11,22 +11,32 @@ import {
 
 export const runtime = "nodejs";
 
+// Nothing may keep a copy, so that every request comes back here and is checked again.
+const HEADERS = {
+  "Cache-Control": "private, no-store",
+  "X-Content-Type-Options": "nosniff",
+};
+
+const refuse = (status: number, error: string) =>
+  NextResponse.json({ error }, { status, headers: HEADERS });
+
+/**
+ * Always answers with the whole file after checking access. It sends no ETag and ignores
+ * conditional and range headers, so neither can be used to skip the check.
+ */
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ key: string[] }> }
 ) {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return refuse(401, "Unauthorized");
   }
 
   const { key } = await context.params;
   const validated = validateUploadKeySegments(key, LOCAL_UPLOAD_ROOT);
   if (!validated.ok || !validated.urlPath) {
-    return NextResponse.json(
-      { error: validated.error || "Invalid file key" },
-      { status: 400 }
-    );
+    return refuse(400, validated.error || "Invalid file key");
   }
 
   // Locate the application owning this upload path
@@ -50,7 +60,7 @@ export async function GET(
     .limit(1);
 
   if (!app) {
-    return NextResponse.json({ error: "File not found" }, { status: 404 });
+    return refuse(404, "File not found");
   }
 
   const deckKind: "initial" | "final" =
@@ -87,20 +97,25 @@ export async function GET(
   });
 
   if (!allowed) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return refuse(403, "Forbidden");
   }
 
-  const file = await readLocalUpload(key);
-  if (!file) {
-    return NextResponse.json({ error: "File not found" }, { status: 404 });
+  let file: Awaited<ReturnType<typeof readUpload>>;
+  try {
+    file = await readUpload(key);
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error;
+    console.error(`[storage] ${error.message}`);
+    return refuse(503, "We couldn't open this deck just now. Please try again later.");
   }
+  if (!file) return refuse(404, "File not found");
 
-  return new NextResponse(new Uint8Array(file.buffer), {
+  return new NextResponse(file, {
     status: 200,
     headers: {
+      ...HEADERS,
       "Content-Type": "application/pdf",
       "Content-Disposition": "inline",
-      "Cache-Control": "private, no-store",
     },
   });
 }

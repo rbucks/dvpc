@@ -95,6 +95,7 @@ export async function GET(
     ];
     const lines = [header.join(",")];
     for (const a of enriched) {
+      const deck = a.finalDeckUrl || a.initialDeckUrl;
       lines.push(
         [
           a.id,
@@ -109,7 +110,8 @@ export async function GET(
           a.members.length,
           a.members.map((m) => `${m.fullName} <${m.email}>`).join("; "),
           a.initialDeckSlideCount ?? "",
-          a.finalDeckUrl || a.initialDeckUrl || a.externalDeckUrl || "",
+          // A spreadsheet needs the full address. Opening it still requires signing in.
+          deck ? new URL(deck, req.nextUrl.origin).href : a.externalDeckUrl || "",
           a.submittedAt ? new Date(a.submittedAt).toISOString() : "",
           a.summary,
         ]

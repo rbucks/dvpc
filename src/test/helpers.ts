@@ -18,6 +18,8 @@ interface TestState {
   requestHeaders: Headers;
   outbox: { to: string; subject: string; text: string; html: string }[];
   emailMode: "ok" | "error" | "throw";
+  /** Hosts a test tried to reach for real. Anything left here fails the test. */
+  blockedHosts: string[];
 }
 export const testState = (
   globalThis as unknown as { __testState: TestState }

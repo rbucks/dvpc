@@ -12,7 +12,7 @@ import {
 } from "@/lib/session";
 import { validatePdfDeck } from "@/lib/domain/pdf";
 import { hideDraftAwards } from "@/lib/domain/results";
-import { uploadPdfFile } from "@/lib/storage";
+import { StorageError, uploadPdfFile } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -113,11 +113,21 @@ export async function POST(
     "_"
   );
   const key = `${tenant.slug}/${cycle.slug}/${app.id}-${kind}-${Date.now()}.pdf`;
-  const uploaded = await uploadPdfFile({
-    key,
-    buffer,
-    contentType: "application/pdf",
-  });
+  let uploaded: Awaited<ReturnType<typeof uploadPdfFile>>;
+  try {
+    uploaded = await uploadPdfFile({ key, buffer, contentType: "application/pdf" });
+  } catch (error) {
+    if (!(error instanceof StorageError)) throw error;
+    console.error(`[storage] ${error.message}`);
+    return NextResponse.json(
+      {
+        error:
+          "We couldn't save your deck just now. Your entry hasn't changed. Please try again later, or contact the organizers if it keeps happening.",
+        code: "STORAGE_UNAVAILABLE",
+      },
+      { status: 503 }
+    );
+  }
 
   const updates =
     kind === "initial"
