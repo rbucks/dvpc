@@ -88,6 +88,21 @@ describe("finding 5: draft awards", () => {
     await db.update(s.applications).set({ status: "finalist" }).where(eq(s.applications.id, app.id));
   });
 
+  it("are hidden from the response to an ordinary edit too", async () => {
+    await db.update(s.cycles).set({ phase: "open" }).where(eq(s.cycles.id, cycle.id));
+    const entry = await makeApp(cycle, lead.id, {
+      status: "draft", awardRank: "1st", isPeoplesChoiceWinner: true,
+    });
+    const res = await call(appRoute.PATCH, lead, { ...params, id: entry.id }, {
+      method: "PATCH", body: { businessName: "Renamed" },
+    });
+    expect(res.json.application).toMatchObject({
+      businessName: "Renamed", awardRank: null, isPeoplesChoiceWinner: false,
+    });
+    await db.delete(s.applications).where(eq(s.applications.id, entry.id));
+    await db.update(s.cycles).set({ phase: "mentoring" }).where(eq(s.cycles.id, cycle.id));
+  });
+
   it("stay visible to an organizer", async () => {
     const res = await call(appRoute.GET, admin, { ...params, id: app.id });
     expect(res.json.application.awardRank).toBe("1st");
