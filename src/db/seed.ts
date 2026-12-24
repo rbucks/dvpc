@@ -2,8 +2,8 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 
+import { eq } from "drizzle-orm";
 import { db, pool } from "./index";
-import { grantSeedAdmin } from "./seed-admin";
 import {
   tenants,
   cycles,
@@ -337,141 +337,138 @@ async function seed() {
     })
     .onConflictDoNothing();
 
-  // 2. Historical cycles (2024, 2025, 2026)
-  await db
-    .insert(cycles)
-    .values([
-      {
-        id: "cycle_4cd_2026",
-        tenantId: "tenant_4cd",
-        slug: "2026",
-        year: 2026,
-        title: "The 4CD Pitch Competition",
-        subtitle: "The 4CD Pitch Competition",
-        isActive: false,
-        phase: "completed",
-        opensAt: new Date("2026-09-15T09:00:00-07:00"),
-        deadlineAt: new Date("2026-11-02T23:59:59-08:00"),
-        finalistsAnnouncedAt: new Date("2026-11-06T09:00:00-08:00"),
-        finalEventAt: new Date("2026-11-20T08:30:00-08:00"),
-        venue: "Diablo Room · Pleasant Hill campus",
-        finalDateLabel: "Fri · Nov 20, 2026",
-        finalDayShort: "Nov 20",
-        finalDaySub: "Friday · 2026",
-        finalMetaLine: "Diablo Room · Nov 20, 2026",
-        prizes: PRIZES_2026_2027,
-        timeline: TIMELINE_2027,
-        agenda: AGENDA_2027,
-        keynote: {
-          name: "Bret Sweet",
-          role: "Economic Development Manager, City of Pleasant Hill",
-          photoUrl: "/assets/images/speakers/bret-sweet.jpg",
-          photoWebpUrl: "/assets/images/speakers/bret-sweet.webp",
-        },
-        screeningRubric: DEFAULT_SCREENING_RUBRIC,
-        finalRubric: DEFAULT_FINAL_RUBRIC,
-        archivedFinalists: FINALISTS_2026,
-        peoplesChoiceOpen: false,
-        resultsPublished: true,
+  // 2. The 2024, 2025 and 2026 archives and the 2027 cycle. A year that already has a
+  // cycle is left exactly as it is, so running this again changes nothing.
+  const existing = await db
+    .select({ year: cycles.year, isActive: cycles.isActive })
+    .from(cycles)
+    .where(eq(cycles.tenantId, "tenant_4cd"));
+  const seeded: (typeof cycles.$inferInsert)[] = [
+    {
+      id: "cycle_4cd_2026",
+      tenantId: "tenant_4cd",
+      slug: "2026",
+      year: 2026,
+      title: "The 4CD Pitch Competition",
+      subtitle: "The 4CD Pitch Competition",
+      isActive: false,
+      phase: "completed",
+      opensAt: new Date("2026-09-15T09:00:00-07:00"),
+      deadlineAt: new Date("2026-11-02T23:59:59-08:00"),
+      finalistsAnnouncedAt: new Date("2026-11-06T09:00:00-08:00"),
+      finalEventAt: new Date("2026-11-20T08:30:00-08:00"),
+      venue: "Diablo Room · Pleasant Hill campus",
+      finalDateLabel: "Fri · Nov 20, 2026",
+      finalDayShort: "Nov 20",
+      finalDaySub: "Friday · 2026",
+      finalMetaLine: "Diablo Room · Nov 20, 2026",
+      prizes: PRIZES_2026_2027,
+      timeline: TIMELINE_2027,
+      agenda: AGENDA_2027,
+      keynote: {
+        name: "Bret Sweet",
+        role: "Economic Development Manager, City of Pleasant Hill",
+        photoUrl: "/assets/images/speakers/bret-sweet.jpg",
+        photoWebpUrl: "/assets/images/speakers/bret-sweet.webp",
       },
-      {
-        id: "cycle_4cd_2025",
-        tenantId: "tenant_4cd",
-        slug: "2025",
-        year: 2025,
-        title: "4CD Districtwide Final",
-        subtitle: "4CD Districtwide Final",
-        isActive: false,
-        phase: "completed",
-        venue: "Pleasant Hill campus · Jan 2026 recap",
-        finalDateLabel: "Nov 21, 2025",
-        finalDayShort: "Nov 21",
-        finalDaySub: "Friday · 2025",
-        finalMetaLine: "Pleasant Hill campus · Jan 2026 recap",
-        prizes: PRIZES_2026_2027,
-        timeline: [],
-        agenda: [],
-        keynote: null,
-        screeningRubric: DEFAULT_SCREENING_RUBRIC,
-        finalRubric: DEFAULT_FINAL_RUBRIC,
-        archivedFinalists: FINALISTS_2025,
-        peoplesChoiceOpen: false,
-        resultsPublished: true,
-      },
-      {
-        id: "cycle_4cd_2024",
-        tenantId: "tenant_4cd",
-        slug: "2024",
-        year: 2024,
-        title: "DVC Business Pitch Competition",
-        subtitle: "DVC Business Pitch Competition",
-        isActive: false,
-        phase: "completed",
-        venue: "Diablo Room · November 22, 2024",
-        finalDateLabel: "Nov 22, 2024",
-        finalDayShort: "Nov 22",
-        finalDaySub: "Friday · 2024",
-        finalMetaLine: "Diablo Room · November 22, 2024",
-        prizes: PRIZES_2026_2027,
-        timeline: [],
-        agenda: [],
-        keynote: null,
-        screeningRubric: DEFAULT_SCREENING_RUBRIC,
-        finalRubric: DEFAULT_FINAL_RUBRIC,
-        archivedFinalists: FINALISTS_2024,
-        peoplesChoiceOpen: false,
-        resultsPublished: true,
-      },
-      {
-        id: "cycle_4cd_2027",
-        tenantId: "tenant_4cd",
-        slug: "2027",
-        year: 2027,
-        title: "The 4CD Pitch Competition",
-        subtitle: "Diablo Valley College · 2027",
-        isActive: true,
-        phase: "open",
-        // Set opensAt in the past so the seeded `open` 2027 cycle is immediately usable
-        // for local dev testing while `opensAt` enforcement is active. Update in Admin for prod.
-        opensAt: new Date("2026-01-01T09:00:00-08:00"),
-        deadlineAt: new Date("2027-11-01T23:59:59-07:00"),
-        finalistsAnnouncedAt: new Date("2027-11-05T09:00:00-07:00"),
-        finalEventAt: new Date("2027-11-19T08:30:00-08:00"),
-        venue: "Diablo Room · Pleasant Hill campus",
-        finalDateLabel: "Fri · Nov 19, 2027 · 9:00am",
-        finalDayShort: "Nov 19",
-        finalDaySub: "Friday · 2027",
-        finalMetaLine: "Friday, Nov 19, 2027 · Diablo Room · Pleasant Hill campus",
-        pitchFormatLabel: "Five minutes to pitch, five minutes for questions",
-        maxSlides: 15,
-        maxTeamSize: 5,
-        maxFinalists: 10,
-        existingBusinessCapUsd: 25000,
-        prizes: PRIZES_2026_2027,
-        timeline: TIMELINE_2027,
-        agenda: AGENDA_2027,
-        keynote: null,
-        screeningRubric: DEFAULT_SCREENING_RUBRIC,
-        finalRubric: DEFAULT_FINAL_RUBRIC,
-        archivedFinalists: [],
-        peoplesChoiceOpen: false,
-        resultsPublished: false,
-      },
-    ])
-    .onConflictDoNothing();
+      screeningRubric: DEFAULT_SCREENING_RUBRIC,
+      finalRubric: DEFAULT_FINAL_RUBRIC,
+      archivedFinalists: FINALISTS_2026,
+      peoplesChoiceOpen: false,
+      resultsPublished: true,
+    },
+    {
+      id: "cycle_4cd_2025",
+      tenantId: "tenant_4cd",
+      slug: "2025",
+      year: 2025,
+      title: "4CD Districtwide Final",
+      subtitle: "4CD Districtwide Final",
+      isActive: false,
+      phase: "completed",
+      venue: "Pleasant Hill campus · Jan 2026 recap",
+      finalDateLabel: "Nov 21, 2025",
+      finalDayShort: "Nov 21",
+      finalDaySub: "Friday · 2025",
+      finalMetaLine: "Pleasant Hill campus · Jan 2026 recap",
+      prizes: PRIZES_2026_2027,
+      timeline: [],
+      agenda: [],
+      keynote: null,
+      screeningRubric: DEFAULT_SCREENING_RUBRIC,
+      finalRubric: DEFAULT_FINAL_RUBRIC,
+      archivedFinalists: FINALISTS_2025,
+      peoplesChoiceOpen: false,
+      resultsPublished: true,
+    },
+    {
+      id: "cycle_4cd_2024",
+      tenantId: "tenant_4cd",
+      slug: "2024",
+      year: 2024,
+      title: "DVC Business Pitch Competition",
+      subtitle: "DVC Business Pitch Competition",
+      isActive: false,
+      phase: "completed",
+      venue: "Diablo Room · November 22, 2024",
+      finalDateLabel: "Nov 22, 2024",
+      finalDayShort: "Nov 22",
+      finalDaySub: "Friday · 2024",
+      finalMetaLine: "Diablo Room · November 22, 2024",
+      prizes: PRIZES_2026_2027,
+      timeline: [],
+      agenda: [],
+      keynote: null,
+      screeningRubric: DEFAULT_SCREENING_RUBRIC,
+      finalRubric: DEFAULT_FINAL_RUBRIC,
+      archivedFinalists: FINALISTS_2024,
+      peoplesChoiceOpen: false,
+      resultsPublished: true,
+    },
+    {
+      id: "cycle_4cd_2027",
+      tenantId: "tenant_4cd",
+      slug: "2027",
+      year: 2027,
+      title: "The 4CD Pitch Competition",
+      subtitle: "Diablo Valley College · 2027",
+      isActive: !existing.some((c) => c.isActive),
+      // Closed until an organizer checks the dates and opens it in the console.
+      phase: "upcoming",
+      opensAt: new Date("2027-09-15T09:00:00-07:00"),
+      deadlineAt: new Date("2027-11-01T23:59:59-07:00"),
+      finalistsAnnouncedAt: new Date("2027-11-05T09:00:00-07:00"),
+      finalEventAt: new Date("2027-11-19T08:30:00-08:00"),
+      venue: "Diablo Room · Pleasant Hill campus",
+      finalDateLabel: "Fri · Nov 19, 2027 · 9:00am",
+      finalDayShort: "Nov 19",
+      finalDaySub: "Friday · 2027",
+      finalMetaLine: "Friday, Nov 19, 2027 · Diablo Room · Pleasant Hill campus",
+      pitchFormatLabel: "Five minutes to pitch, five minutes for questions",
+      maxSlides: 15,
+      maxTeamSize: 5,
+      maxFinalists: 10,
+      existingBusinessCapUsd: 25000,
+      prizes: PRIZES_2026_2027,
+      timeline: TIMELINE_2027,
+      agenda: AGENDA_2027,
+      keynote: null,
+      screeningRubric: DEFAULT_SCREENING_RUBRIC,
+      finalRubric: DEFAULT_FINAL_RUBRIC,
+      archivedFinalists: [],
+      peoplesChoiceOpen: false,
+      resultsPublished: false,
+    },
+  ];
+  const missing = seeded.filter((c) => !existing.some((e) => e.year === c.year));
+  if (missing.length) await db.insert(cycles).values(missing).onConflictDoNothing();
 
-  // 3. Optionally grant super-admin + 4cd admin to SEED_ADMIN_EMAIL
-  const seedAdminEmail = process.env.SEED_ADMIN_EMAIL || "rbuckley@dvc.edu";
-  const outcome = await grantSeedAdmin(seedAdminEmail);
-  if (outcome === "granted") {
-    console.log(`Granted super-admin & 4cd admin to ${seedAdminEmail}`);
-  } else if (outcome === "unverified") {
-    console.warn(
-      `${seedAdminEmail} has an account but has not verified the address. No admin access granted. Verify it, then re-run the seed.`
-    );
-  }
-
-  console.log("Seed complete.");
+  console.log(
+    `Competition data is ready: ${missing.length} cycle(s) added, ${existing.length} left as they were.`
+  );
+  console.log(
+    "This gave nobody admin access. Once the first organizer has signed up and verified their address, run: pnpm db:admin <their email>"
+  );
 }
 
 seed()

@@ -4,7 +4,7 @@ config();
 // tsx leaves NODE_ENV unset, and decks may be saved as local files only in development.
 if (!process.env.NODE_ENV) Object.assign(process.env, { NODE_ENV: "development" });
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { db, pool } from "./index";
@@ -206,6 +206,12 @@ async function seedDemo() {
     defaultCollege: "Los Medanos College",
     enrollmentType: "non_credit",
   });
+
+  // The seed leaves the 2027 cycle closed. Open it here so the demo can take entries.
+  await db
+    .update(cycles)
+    .set({ phase: "open", opensAt: new Date("2026-01-01T09:00:00-08:00") })
+    .where(and(eq(cycles.id, "cycle_4cd_2027"), eq(cycles.phase, "upcoming")));
 
   // 2. Memberships & 2027 roles for 4cd
   await db

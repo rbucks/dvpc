@@ -48,8 +48,8 @@ cp .env.example .env.local
 
 createdb pitch4cd
 pnpm db:migrate
-pnpm db:seed        # Production-safe: 4CD tenant + 2024/2025/2026 archives + 2027 cycle
-pnpm db:seed:demo   # Local dev only: demo accounts, sample PDF decks, /sample-college tenant
+pnpm db:seed        # Production-safe: 4CD tenant + 2024/2025/2026 archives + 2027 cycle (closed)
+pnpm db:seed:demo   # Local dev only: demo accounts, sample PDF decks, /sample-college tenant; opens 2027
 pnpm dev
 ```
 
@@ -86,28 +86,11 @@ The database tests start their own temporary Postgres with `initdb` and `pg_ctl`
 
 ## Deploying to Vercel
 
-1. **Create / Link Project** in Vercel (import `rbucks/dvpc` or run `vercel link` / `vercel --prod`).
-2. **Provision Storage via Vercel Marketplace / Dashboard:**
-   - **Neon Postgres** → sets `DATABASE_URL` (use the pooled connection string)
-   - **Vercel Blob**, with access set to **Private** → sets `BLOB_STORE_ID`. Deck uploads fail without a private store. See "Private storage for pitch decks" in [RUNBOOK.md](RUNBOOK.md).
-3. **Configure Environment Variables** in Vercel Project Settings (Production & Preview):
-   - `DATABASE_URL` (from Neon)
-   - `BLOB_STORE_ID` (added by Vercel when you connect the private Blob store). `BLOB_READ_WRITE_TOKEN` is needed only if you connect the store with a token instead.
-   - `BETTER_AUTH_SECRET` (generate with `openssl rand -hex 32`)
-   - `OTP_SECRET` (generate with `openssl rand -hex 32`)
-   - `BETTER_AUTH_URL` (`https://www.4cdpitch.com`)
-   - `NEXT_PUBLIC_APP_URL` (`https://www.4cdpitch.com`)
-   - `DEFAULT_TENANT_SLUG` (`4cd`)
-   - `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (for transactional emails & magic links)
-   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (for live SMS OTP codes)
-   - `SEED_ADMIN_EMAIL` (e.g., `rbuckley@dvc.edu` — sign up with this email, **click the verification link**, then re-run `pnpm db:seed` to grant super-admin + 4CD admin; the seed refuses an unverified account)
-4. **Run Migrations & Production Seed** against Neon Postgres:
-   ```bash
-   DATABASE_URL="<neon-pooled-url>" pnpm db:migrate
-   DATABASE_URL="<neon-pooled-url>" pnpm db:seed
-   ```
-   *(Do **not** run `pnpm db:seed:demo` against production.)*
-5. **Custom Domain Cutover (`www.4cdpitch.com`):**
-   - Add `www.4cdpitch.com` and `4cdpitch.com` in Vercel → Project → Settings → Domains.
-   - Update DNS records per Vercel's instructions (replacing the old GitHub Pages CNAME).
-   - Once DNS resolves, remove the legacy `CNAME` file if desired.
+Follow **[section 1 of RUNBOOK.md](RUNBOOK.md#1-first-launch-in-this-order)** from top to bottom. It is the only list of launch steps: services, settings, database, first admin, and the checks to make before opening applications.
+
+Two rules that are easy to miss:
+
+- **Migrate the database before you deploy** code that needs it. The other way round, the site fails until the migration has run.
+- **Every deployment, previews included, needs its own settings.** Without `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` the app refuses to run, and the Vercel runtime log names what is missing. Nothing is needed for `pnpm dev` beyond the local setup above.
+
+Never run `pnpm db:seed:demo` against a deployed database: its accounts have a public password, and one is a super-admin.
