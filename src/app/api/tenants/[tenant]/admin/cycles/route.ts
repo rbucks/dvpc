@@ -225,7 +225,6 @@ const patchCycleSchema = z.object({
     .optional(),
   isActive: z.boolean().optional(),
   peoplesChoiceOpen: z.boolean().optional(),
-  resultsPublished: z.boolean().optional(),
   title: z.string().min(1).max(160).optional(),
   venue: z.string().max(240).optional(),
   finalDateLabel: z.string().max(120).optional(),
@@ -263,6 +262,14 @@ export async function PATCH(
   const roles = await getTenantUserRoles(caller.user, tenant.id, activeCycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
+  // Only the results route publishes, because it checks the winners.
+  if (body && typeof body === "object" && "resultsPublished" in body) {
+    return NextResponse.json(
+      { error: "Results can only be published from Deliberation & Results. Nothing was changed." },
+      { status: 400 }
+    );
+  }
+
   let parsed: z.infer<typeof patchCycleSchema>;
   try {
     parsed = patchCycleSchema.parse(body);
@@ -288,8 +295,6 @@ export async function PATCH(
   if (parsed.isActive !== undefined) updates.isActive = parsed.isActive;
   if (parsed.peoplesChoiceOpen !== undefined)
     updates.peoplesChoiceOpen = parsed.peoplesChoiceOpen;
-  if (parsed.resultsPublished !== undefined)
-    updates.resultsPublished = parsed.resultsPublished;
   if (parsed.title !== undefined) updates.title = parsed.title.trim();
   if (parsed.venue !== undefined) updates.venue = parsed.venue.trim();
   if (parsed.finalDateLabel !== undefined)
