@@ -1,42 +1,46 @@
 # Annual Runbook — Rolling the 4CD Pitch Competition to a New Cycle
 
-Most annual updates now happen directly inside the **Organizer Console (`/4cd/admin`)** rather than by editing HTML files. The homepage (`/` and `/4cd`), timelines, prizes, rubrics, People's Choice voting, and winners archive all update straight from Postgres.
+Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`)** rather than by editing HTML files. The homepage (`/` and `/4cd`), timelines, prizes, agenda, keynote, rubrics, Current Finalists showcase, People's Choice voting, and winners archive all update straight from Postgres.
 
 ---
 
 ## 1. Roll to a New Competition Year (`/4cd/admin`)
 
 1. Sign in as an organizer at `/login` and open **`/4cd/admin`**.
-2. In **Overview & Cycle**, use **Create Cycle** to create the new year (e.g., `2028`), configure its dates (preserving the 4CD timing rules below), and activate it when ready.
+2. In **Overview & Cycle**:
+   - Use **Create New Competition Cycle** to create the new year (e.g., `2028`) with its venue, milestone dates (`opensAt`, `deadlineAt`, `finalistsAnnouncedAt`, `finalEventAt`), and optional **Activate immediately** toggle.
+   - To switch to an existing cycle later, click **Activate Cycle** in the **All Cycles** list (atomically deactivates the prior active cycle).
+   - Click **Edit Dates, Venue, Prizes & Agenda** to update milestone dates, venue, hero labels, slide/team/finalist limits, keynote speaker, prizes, timeline milestones, and event-day agenda.
 3. **Timing constraints to keep consistent:**
    - **Application deadline:** Monday at 11:59pm PT (screening begins the next morning).
    - **Finalists announced:** Friday, **exactly two weeks before the live final** so teams receive a full two weeks of mentoring.
    - **Live final:** Friday morning at Diablo Room, DVC Pleasant Hill campus.
 4. Set the lifecycle phase as the season progresses:
-   - `upcoming` → before applications open
-   - `open` → applicants can sign up, verify phone via SMS OTP, upload a PDF deck (≤ 15 slides), and submit
-   - `screening` → application form locks automatically; invite screeners & run **Auto-Assign 2 Screeners**
-   - `mentoring` → promote Top 10 + ordered Alternates in **Screening & Roster** and notify them by email
-   - `final` → judges score live at `/4cd/judge` (strictly isolated from Round 1 scores); toggle **Open Live Voting** to activate `/4cd/vote` and project the stage QR code
-   - `completed` → assign 1st / 2nd / 3rd / People's Choice winners in **Deliberation & Results** and click **Publish Results to Homepage**
+   - `upcoming` → before applications open (`/[tenant]/apply` shows a closed notice with open/close dates)
+   - `open` → applicants can sign up, verify phone via SMS OTP, upload a validated PDF deck (≤ 15 slides), and submit; `opensAt` and `deadlineAt` are enforced automatically
+   - `screening` → application form locks automatically (organizers can grant per-applicant extensions via **Applications → Inspect → Per-Applicant Deadline Override**); invite screeners & run **Auto-Assign 2 Screeners**
+   - `mentoring` → promote Top 10 + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws; anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
+   - `final` → Finalist Action Center locks read-only; judges score live at `/4cd/judge` (strictly isolated from Round 1 scores); toggle **Open Live Voting** to activate `/4cd/vote` and project the stage QR code
+   - `completed` → assign 1st / 2nd / 3rd / People's Choice winners in **Deliberation & Results** and click **Publish Results to Homepage** (founder names and prize badges populate automatically from `application_members` and `cycles.prizes`)
 
 ---
 
-## 2. Managing Screeners, Judges & Stand-Ins
+## 2. Managing Applications, Screeners, Judges & Stand-Ins
 
-- Invite panelists in **`/4cd/admin` → Screening & Roster** (including last-minute stand-in judges flagged as **Stand-in**).
-- Invites send a magic link email via Resend (or log to **Settings & Logs** when running locally).
+- **Inspect Applications & Extensions:** In **`/4cd/admin` → Applications**, click any row (or **Inspect**) to review full written answers, team members, initial/final PDF decks, YouTube links, screener scores & coaching feedback, confirmation/withdrawal status, and to grant or clear a **Deadline Override** (`deadlineOverrideUntil`).
+- **Panel Roster:** Invite screeners, judges, stand-ins, and co-admins in **`/4cd/admin` → Screening & Roster**. Use **Copy Invite Link** for pending invites, **Deactivate / Reactivate** to pause panelist access, or **Remove** (confirmed) to delete a roster entry.
+- Invites send a magic link email via Resend (or log to **Settings & Logs** scoped strictly to the tenant when running locally).
 - Screeners who have a conflict of interest can click **Recuse** on any assignment; re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
 
 ---
 
-## 3. Optional Print Pieces, Flyers & Slide Deck
+## 3. Optional Print Pieces, Flyers & Slide Deck (4CD Only)
 
-Legacy static print/display assets are preserved under `public/`:
+4CD's static print/display assets are preserved under `public/` and gated strictly to the `4cd` tenant on the homepage FAQ:
 
 - **Slide deck:** `/slides` (`public/slides/index.html`) — 11-slide 16:9 deck (arrow keys to advance, `F` fullscreen).
-- **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the homepage FAQ).
-- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — run `public/print/render.sh` after updating team/judge lists if you need printed handouts for the Diablo Room.
+- **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the 4CD homepage FAQ; re-export static `.jpg`/`.png` renders if you change dates).
+- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — update team/judge lists in the HTML templates and run `public/print/render.sh` if you need printed handouts for the Diablo Room.
 
 ---
 
@@ -44,9 +48,9 @@ Legacy static print/display assets are preserved under `public/`:
 
 Super-admins can open **`/platform`** to create new school tenants with:
 - A unique handle (e.g., `/laney-college`)
-- Optional custom domain (e.g., `pitch.laney.edu`)
-- Custom primary/secondary brand colors
-- Independent cycles, applicants, screeners, judges, voting ballots, and message logs
+- Optional custom domain (e.g., `pitch.laney.edu` — shorthand routes `/apply`, `/dashboard`, `/vote`, `/screen`, `/judge`, `/admin` resolve the host automatically via `/api/tenant-redirect` or optional `TENANT_HOST_MAP`)
+- Custom primary/secondary brand colors and campus/college list (propagated into `/login`, `/signup`, `/verify-phone`, `/forgot-password`, `/reset-password`, `/account`, and SMS OTP copy)
+- Independent cycles, applicants, screeners, judges, voting ballots, and tenant-scoped message logs
 
 ---
 

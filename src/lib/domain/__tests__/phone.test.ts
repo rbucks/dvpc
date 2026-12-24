@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   normalizePhoneToE164,
   formatPhoneDisplay,
+  formatOtpSmsBody,
   generateOtpCode,
   hashOtpCode,
   verifyOtpHash,
@@ -39,5 +40,17 @@ describe("phone normalization and OTP hashing", () => {
       code === "000000"
     );
     expect(verifyOtpHash("user_2", "+19255550199", code, hash)).toBe(false);
+  });
+
+  it("formats tenant-branded SMS OTP copy with neutral fallback when unscoped", () => {
+    expect(formatOtpSmsBody("Sierra Valley College Pitch", "482910", 10)).toBe(
+      "Your Sierra Valley College Pitch verification code is 482910. It expires in 10 minutes."
+    );
+    expect(formatOtpSmsBody(null, "123456", 10)).toBe(
+      "Your Pitch Competition verification code is 123456. It expires in 10 minutes."
+    );
+    expect(formatOtpSmsBody("   ", "654321", 5)).toBe(
+      "Your Pitch Competition verification code is 654321. It expires in 5 minutes."
+    );
   });
 });

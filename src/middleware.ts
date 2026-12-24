@@ -1,23 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
-
-const SHORTHAND_PATHS = new Set([
-  "/apply",
-  "/dashboard",
-  "/screen",
-  "/judge",
-  "/vote",
-  "/admin",
-]);
+import {
+  parseTenantHostMap,
+  resolveShorthandRedirect,
+} from "@/lib/domain/tenant";
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const defaultSlug = (process.env.DEFAULT_TENANT_SLUG || "4cd").toLowerCase();
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const hostMap = parseTenantHostMap(process.env.TENANT_HOST_MAP);
 
-  // Redirect shorthand portal routes (/apply -> /4cd/apply)
-  if (SHORTHAND_PATHS.has(pathname)) {
+  const decision = resolveShorthandRedirect({ pathname, host, hostMap });
+
+  if (decision.action === "redirect") {
     const url = req.nextUrl.clone();
-    url.pathname = `/${defaultSlug}${pathname}`;
+    url.pathname = decision.pathname;
     return NextResponse.redirect(url);
+  }
+
+  if (decision.action === "rewrite_resolver") {
+    const url = req.nextUrl.clone();
+    const originalSearch = req.nextUrl.search;
+    url.pathname = "/api/tenant-redirect";
+    url.search = "";
+    url.searchParams.set("to", decision.targetPath);
+    if (originalSearch) {
+      url.searchParams.set("qs", originalSearch);
+    }
+    return NextResponse.rewrite(url);
   }
 
   // Note: "/" is rendered directly by src/app/page.tsx which resolves the host

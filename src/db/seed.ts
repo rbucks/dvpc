@@ -452,12 +452,7 @@ async function seed() {
         prizes: PRIZES_2026_2027,
         timeline: TIMELINE_2027,
         agenda: AGENDA_2027,
-        keynote: {
-          name: "Bret Sweet (2026 Keynote — 2027 TBA)",
-          role: "Economic Development Manager, City of Pleasant Hill",
-          photoUrl: "/assets/images/speakers/bret-sweet.jpg",
-          photoWebpUrl: "/assets/images/speakers/bret-sweet.webp",
-        },
+        keynote: null,
         screeningRubric: DEFAULT_SCREENING_RUBRIC,
         finalRubric: DEFAULT_FINAL_RUBRIC,
         archivedFinalists: [],

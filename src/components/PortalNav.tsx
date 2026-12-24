@@ -5,9 +5,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "@/lib/auth-client";
 
 interface PortalNavProps {
-  tenantSlug: string;
+  tenantSlug?: string | null;
   tenantName: string;
-  logoUrl: string;
+  logoUrl?: string | null;
   cycleYear?: number | null;
   cyclePhase?: string | null;
   user: {
@@ -35,34 +35,46 @@ export function PortalNav({
 }: PortalNavProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const base = `/${tenantSlug}`;
+  const base = tenantSlug ? `/${tenantSlug}` : "/";
+  const accountHref = tenantSlug
+    ? `/account?tenant=${encodeURIComponent(tenantSlug)}`
+    : "/account";
 
-  const links = [
-    { href: base, label: "Site", show: true },
-    { href: `${base}/dashboard`, label: "Dashboard", show: Boolean(user) },
-    { href: `${base}/apply`, label: "Apply", show: true },
-    {
-      href: `${base}/screen`,
-      label: "Screen",
-      show: Boolean(roles?.isScreener || roles?.isAdmin),
-    },
-    {
-      href: `${base}/judge`,
-      label: "Judge",
-      show: Boolean(roles?.isJudge || roles?.isAdmin),
-    },
-    { href: `${base}/vote`, label: "Vote", show: true },
-    {
-      href: `${base}/admin`,
-      label: "Admin",
-      show: Boolean(roles?.isAdmin),
-    },
-    {
-      href: "/platform",
-      label: "Platform",
-      show: Boolean(roles?.isSuperAdmin || user?.isSuperAdmin),
-    },
-  ].filter((l) => l.show);
+  const links = tenantSlug
+    ? [
+        { href: base, label: "Site", show: true },
+        { href: `${base}/dashboard`, label: "Dashboard", show: Boolean(user) },
+        { href: `${base}/apply`, label: "Apply", show: true },
+        {
+          href: `${base}/screen`,
+          label: "Screen",
+          show: Boolean(roles?.isScreener || roles?.isAdmin),
+        },
+        {
+          href: `${base}/judge`,
+          label: "Judge",
+          show: Boolean(roles?.isJudge || roles?.isAdmin),
+        },
+        { href: `${base}/vote`, label: "Vote", show: true },
+        {
+          href: `${base}/admin`,
+          label: "Admin",
+          show: Boolean(roles?.isAdmin),
+        },
+        {
+          href: "/platform",
+          label: "Platform",
+          show: Boolean(roles?.isSuperAdmin || user?.isSuperAdmin),
+        },
+      ].filter((l) => l.show)
+    : [
+        { href: "/", label: "Home", show: true },
+        {
+          href: "/platform",
+          label: "Platform",
+          show: Boolean(roles?.isSuperAdmin || user?.isSuperAdmin),
+        },
+      ].filter((l) => l.show);
 
   return (
     <header
@@ -100,7 +112,9 @@ export function PortalNav({
               textTransform: "uppercase",
             }}
           >
-            <img src={logoUrl} alt="" style={{ width: 28, height: 28 }} />
+            {logoUrl && (
+              <img src={logoUrl} alt="" style={{ width: 28, height: 28 }} />
+            )}
             <span>{tenantName}</span>
           </Link>
           {cycleYear && (
@@ -158,7 +172,7 @@ export function PortalNav({
           {user ? (
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <Link
-                href="/account"
+                href={accountHref}
                 style={{
                   color: "#fff",
                   textDecoration: "none",
@@ -195,7 +209,11 @@ export function PortalNav({
             </div>
           ) : (
             <Link
-              href={`/login?next=${encodeURIComponent(pathname)}`}
+              href={
+                tenantSlug
+                  ? `/login?next=${encodeURIComponent(pathname)}&tenant=${encodeURIComponent(tenantSlug)}`
+                  : `/login?next=${encodeURIComponent(pathname)}`
+              }
               className="cta-btn sm"
             >
               Sign in

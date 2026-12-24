@@ -14,6 +14,11 @@ import {
   getCycleApplicationWindowStatus,
   isFinalistActionLocked,
 } from "@/lib/domain/cycle";
+import {
+  extractTenantSlugFromNextUrl,
+  isValidTenantSlug,
+  matchTenantSlugByCustomDomain,
+} from "@/lib/domain/tenant";
 
 export { getCycleApplicationWindowStatus, isFinalistActionLocked };
 
@@ -92,6 +97,46 @@ export async function getTenantBySlug(slug: string): Promise<TenantRow | null> {
     .where(eq(tenants.slug, slug.toLowerCase()))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * Resolves a tenant from explicit `?tenant=`, a `next=/<slug>/...` path,
+ * or the incoming request's custom domain header. Returns `null` when
+ * unscoped so shared auth/account pages fall back to neutral platform branding.
+ */
+export async function resolveTenantFromContext(opts?: {
+  tenantParam?: string | null;
+  nextUrl?: string | null;
+}): Promise<TenantRow | null> {
+  const explicit = opts?.tenantParam?.trim().toLowerCase();
+  if (explicit && isValidTenantSlug(explicit)) {
+    const t = await getTenantBySlug(explicit);
+    if (t) return t;
+  }
+
+  const fromNext = extractTenantSlugFromNextUrl(opts?.nextUrl);
+  if (fromNext) {
+    const t = await getTenantBySlug(fromNext);
+    if (t) return t;
+  }
+
+  try {
+    const hdrs = await headers();
+    const host = hdrs.get("x-forwarded-host") || hdrs.get("host");
+    if (host) {
+      const allTenants = await db
+        .select({ slug: tenants.slug, customDomain: tenants.customDomain })
+        .from(tenants);
+      const matched = matchTenantSlugByCustomDomain(host, allTenants);
+      if (matched) {
+        return await getTenantBySlug(matched);
+      }
+    }
+  } catch {
+    // headers() unavailable outside request context
+  }
+
+  return null;
 }
 
 export async function getActiveCycleForTenant(

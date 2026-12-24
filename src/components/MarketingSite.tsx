@@ -216,7 +216,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
               </Link>
             ) : (
               <Link
-                href={`/login?next=${encodeURIComponent(`${prefix}/dashboard`)}`}
+                href={`/login?next=${encodeURIComponent(`${prefix}/dashboard`)}&tenant=${encodeURIComponent(tenant.slug)}`}
                 className="cta-btn ghost sm"
               >
                 Sign in
@@ -939,7 +939,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                 <details key={faq.question}>
                   <summary>{faq.question}</summary>
                   <p>{faq.answer}</p>
-                  {faq.flyerLinks && (
+                  {faq.flyerLinks && tenant.slug === "4cd" && (
                     <ul className="flyer-links">
                       <li>
                         <a href="/flyers/4cd-pitch-flyer-full.jpg" download>
@@ -1032,7 +1032,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
               {phase === "open" ? "Apply Now →" : "Open Portal →"}
             </Link>
             <Link
-              href={`/login?next=${encodeURIComponent(`${prefix}/dashboard`)}`}
+              href={`/login?next=${encodeURIComponent(`${prefix}/dashboard`)}&tenant=${encodeURIComponent(tenant.slug)}`}
               className="cta-btn ghost lg"
             >
               Sign In

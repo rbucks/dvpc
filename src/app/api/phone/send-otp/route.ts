@@ -8,6 +8,7 @@ import {
   normalizePhoneToE164,
   generateOtpCode,
   hashOtpCode,
+  formatOtpSmsBody,
   OTP_EXPIRY_MINUTES,
   OTP_RESEND_COOLDOWN_SECONDS,
 } from "@/lib/domain/phone";
@@ -104,11 +105,10 @@ export async function POST(req: NextRequest) {
     resolvedTenant = row ?? null;
   }
 
-  const brandLabel = resolvedTenant?.name || "Pitch Competition Portal";
   const smsResult = await sendSms({
     tenantId: resolvedTenant?.id ?? null,
     to: e164,
-    body: `Your ${brandLabel} verification code is ${code}. It expires in ${OTP_EXPIRY_MINUTES} minutes.`,
+    body: formatOtpSmsBody(resolvedTenant?.name, code, OTP_EXPIRY_MINUTES),
   });
 
   if (!smsResult.ok) {

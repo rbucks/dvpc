@@ -8,6 +8,10 @@ import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 
 interface AccountClientProps {
+  tenantId?: string | null;
+  tenantSlug?: string | null;
+  tenantName?: string | null;
+  colleges: string[];
   user: {
     id: string;
     name: string;
@@ -39,6 +43,10 @@ interface AccountClientProps {
 }
 
 export function AccountClient({
+  tenantId,
+  tenantSlug,
+  tenantName,
+  colleges,
   user: initialUser,
   emailJustVerified = false,
   applications,
@@ -48,7 +56,7 @@ export function AccountClient({
   const [name, setName] = useState(initialUser.name);
   const [city, setCity] = useState(initialUser.city || "");
   const [defaultCollege, setDefaultCollege] = useState(
-    initialUser.defaultCollege || "Diablo Valley College"
+    initialUser.defaultCollege || colleges[0] || ""
   );
   const [enrollmentType, setEnrollmentType] = useState(
     initialUser.enrollmentType || "credit"
@@ -107,11 +115,15 @@ export function AccountClient({
       <EmailVerificationBanner
         email={initialUser.email}
         emailVerified={initialUser.emailVerified}
-        callbackURL="/account?emailVerified=1"
+        callbackURL={
+          tenantSlug
+            ? `/account?emailVerified=1&tenant=${encodeURIComponent(tenantSlug)}`
+            : "/account?emailVerified=1"
+        }
         justVerified={emailJustVerified}
       />
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, alignItems: "start" }}>
+      <div className="portal-two-col" style={{ gap: 24, alignItems: "start" }}>
         <div className="portal-card">
           <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: "0 0 16px" }}>
             Profile Details
@@ -136,19 +148,32 @@ export function AccountClient({
               />
             </div>
             <div>
-              <label className="portal-label">Default college</label>
-              <select
-                className="portal-select"
-                value={defaultCollege}
-                onChange={(e) => setDefaultCollege(e.target.value)}
-              >
-                <option>Diablo Valley College</option>
-                <option>Diablo Valley College — San Ramon</option>
-                <option>Contra Costa College</option>
-                <option>Los Medanos College</option>
-                <option>Los Medanos College — Brentwood</option>
-                <option>Community Education (Non-Credit)</option>
-              </select>
+              <label className="portal-label">
+                {colleges.length > 0 ? "Default college / campus" : "School / campus"}
+              </label>
+              {colleges.length > 0 ? (
+                <select
+                  className="portal-select"
+                  value={defaultCollege}
+                  onChange={(e) => setDefaultCollege(e.target.value)}
+                >
+                  {defaultCollege && !colleges.includes(defaultCollege) && (
+                    <option value={defaultCollege}>{defaultCollege}</option>
+                  )}
+                  {colleges.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="portal-input"
+                  value={defaultCollege}
+                  onChange={(e) => setDefaultCollege(e.target.value)}
+                  placeholder="Your college or campus"
+                />
+              )}
             </div>
             <div>
               <label className="portal-label">Enrollment type</label>
@@ -195,6 +220,8 @@ export function AccountClient({
             </div>
           ) : (
             <PhoneVerificationGate
+              tenantId={tenantId ?? undefined}
+              tenantSlug={tenantSlug ?? undefined}
               initialPhone={phoneNumber}
               onVerified={(p) => {
                 setPhoneNumber(p);
@@ -207,7 +234,7 @@ export function AccountClient({
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
+      <div className="portal-two-col" style={{ gap: 24 }}>
         <div className="portal-card-bone">
           <h3 className="font-display" style={{ fontSize: 26, color: "var(--navy)", margin: "0 0 12px" }}>
             Your Applications
@@ -215,8 +242,11 @@ export function AccountClient({
           {applications.length === 0 ? (
             <p style={{ fontSize: 14, color: "var(--ink-3)" }}>
               No applications submitted yet.{" "}
-              <Link href="/4cd/apply" style={{ color: "var(--green)", fontWeight: 700 }}>
-                Apply to 4CD →
+              <Link
+                href={tenantSlug ? `/${tenantSlug}/apply` : "/apply"}
+                style={{ color: "var(--green)", fontWeight: 700 }}
+              >
+                {tenantName ? `Apply to ${tenantName} →` : "Start an application →"}
               </Link>
             </p>
           ) : (

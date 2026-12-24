@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
+import type { TenantTheme } from "@/lib/domain/tenant";
+import { themeToCssVars } from "@/components/TenantThemeStyle";
 
 interface VerifyPhoneClientProps {
   nextUrl: string;
   tenantId?: string;
-  tenantSlug?: string;
+  tenantSlug?: string | null;
   tenantName: string;
-  logoUrl: string;
+  logoUrl?: string | null;
+  theme?: TenantTheme | null;
   initialPhone?: string | null;
 }
 
@@ -19,12 +22,22 @@ export function VerifyPhoneClient({
   tenantSlug,
   tenantName,
   logoUrl,
+  theme,
   initialPhone,
 }: VerifyPhoneClientProps) {
   const router = useRouter();
+  const accountHref = tenantSlug
+    ? `/account?tenant=${encodeURIComponent(tenantSlug)}`
+    : "/account";
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "var(--paper)",
+        ...(theme ? themeToCssVars(theme) : {}),
+      }}
+    >
       <header
         style={{
           background: "var(--navy-deep)",
@@ -57,11 +70,13 @@ export function VerifyPhoneClient({
               fontSize: 14,
             }}
           >
-            <img src={logoUrl} alt="" style={{ width: 28, height: 28 }} />
+            {logoUrl && (
+              <img src={logoUrl} alt="" style={{ width: 28, height: 28 }} />
+            )}
             <span>{tenantName}</span>
           </Link>
           <Link
-            href="/account"
+            href={accountHref}
             style={{
               color: "var(--periwinkle-soft)",
               fontFamily: "var(--narrow)",
@@ -87,7 +102,7 @@ export function VerifyPhoneClient({
       >
         <PhoneVerificationGate
           tenantId={tenantId}
-          tenantSlug={tenantSlug}
+          tenantSlug={tenantSlug ?? undefined}
           initialPhone={initialPhone}
           title="Confirm your phone number"
           onVerified={() => {

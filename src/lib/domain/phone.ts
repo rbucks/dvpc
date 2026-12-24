@@ -89,3 +89,16 @@ export function verifyOtpHash(
 export const OTP_EXPIRY_MINUTES = 10;
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+
+/**
+ * Formats the SMS OTP verification message using the resolved tenant's display name,
+ * falling back to neutral "Pitch Competition" when unscoped.
+ */
+export function formatOtpSmsBody(
+  tenantName: string | null | undefined,
+  code: string,
+  expiryMinutes = OTP_EXPIRY_MINUTES
+): string {
+  const brand = tenantName?.trim() || "Pitch Competition";
+  return `Your ${brand} verification code is ${code}. It expires in ${expiryMinutes} minutes.`;
+}

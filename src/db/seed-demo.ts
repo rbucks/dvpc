@@ -18,7 +18,7 @@ import {
 } from "./schema";
 import { uploadPdfFile } from "../lib/storage";
 import {
-  DEFAULT_4CD_MARKETING_CONTENT,
+  buildGenericTenantMarketingContent,
   DEFAULT_4CD_THEME,
   type TenantTheme,
 } from "../lib/domain/tenant";
@@ -426,8 +426,12 @@ async function seedDemo() {
         { name: "SVC Workforce Center", campus: "East Campus" },
       ],
       marketingContent: {
-        ...DEFAULT_4CD_MARKETING_CONTENT,
-        districtBarPrefix: "Hosted by ",
+        ...buildGenericTenantMarketingContent({
+          name: "Sierra Valley College Pitch",
+          shortName: "SVC Pitch",
+          contactEmail: "admin@4cdpitch.com",
+          websiteUrl: "http://localhost:3000/sample-college",
+        }),
         districtBarName: "Sierra Valley College District",
         districtBarShort: "(SVC)",
         districtColleges: ["Main Campus", "Workforce Center"],
@@ -450,11 +454,8 @@ async function seedDemo() {
         valleyPlaces: "Main Campus · East Campus · Downtown Innovation Hub",
         footerNote:
           "Sierra Valley College demo tenant on the shared Pitch Competition platform.",
-        contactEmail: "admin@4cdpitch.com",
         contactOrg: "SVC Entrepreneurship Center",
         contactAddressLines: ["100 College Way", "Demo City, CA 94000"],
-        websiteUrl: "http://localhost:3000/sample-college",
-        gallery: [],
         pastJudges: [{ name: "Demo Judge", role: "Community Advisor" }],
       },
       requirePhoneVerification: true,

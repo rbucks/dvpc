@@ -8,6 +8,8 @@ export const RESERVED_TENANT_SLUGS = new Set([
   "vote",
   "login",
   "signup",
+  "forgot-password",
+  "reset-password",
   "account",
   "verify-phone",
   "invite",
@@ -24,9 +26,99 @@ export const RESERVED_TENANT_SLUGS = new Set([
   "_next",
 ]);
 
+export const SHORTHAND_PORTAL_PATHS = new Set([
+  "/apply",
+  "/dashboard",
+  "/screen",
+  "/judge",
+  "/vote",
+  "/admin",
+]);
+
 export function isValidTenantSlug(slug: string): boolean {
   if (!slug || RESERVED_TENANT_SLUGS.has(slug)) return false;
   return /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])?$/.test(slug);
+}
+
+/**
+ * Extracts a tenant slug from an internal path like `/sample-college/apply`
+ * or query string like `tenant=sample-college`. Returns null when unscoped.
+ */
+export function extractTenantSlugFromNextUrl(
+  nextUrl?: string | null
+): string | null {
+  if (!nextUrl) return null;
+  const trimmed = nextUrl.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
+  const [pathPart, queryPart] = trimmed.split("?");
+  if (queryPart) {
+    const params = new URLSearchParams(queryPart);
+    const explicit = params.get("tenant")?.trim().toLowerCase();
+    if (explicit && isValidTenantSlug(explicit)) return explicit;
+  }
+  const first = pathPart.split("/").filter(Boolean)[0]?.toLowerCase();
+  if (first && isValidTenantSlug(first)) {
+    return first;
+  }
+  return null;
+}
+
+/**
+ * Parses an optional `TENANT_HOST_MAP` env var (`host1=slug1,host2=slug2`)
+ * for instant Edge-middleware host-to-tenant routing.
+ */
+export function parseTenantHostMap(
+  envValue?: string | null
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  if (!envValue) return map;
+  for (const entry of envValue.split(",")) {
+    const [rawHost, rawSlug] = entry.split("=");
+    if (!rawHost || !rawSlug) continue;
+    const host = rawHost.trim().toLowerCase().split(":")[0];
+    const slug = rawSlug.trim().toLowerCase();
+    if (host && isValidTenantSlug(slug)) {
+      map[host] = slug;
+      const bare = host.startsWith("www.") ? host.slice(4) : host;
+      if (bare !== host) map[bare] = slug;
+    }
+  }
+  return map;
+}
+
+export type ShorthandRedirectDecision =
+  | { action: "next" }
+  | { action: "redirect"; pathname: string }
+  | { action: "rewrite_resolver"; targetPath: string };
+
+/**
+ * Edge-safe host-aware routing decision for shorthand portal paths (`/apply`, `/dashboard`, etc.).
+ * - Non-shorthand paths pass through untouched.
+ * - Hosts explicitly listed in `hostMap` redirect immediately on the Edge.
+ * - All other hosts (including custom domains registered dynamically in Postgres) rewrite
+ *   to `/api/tenant-redirect` so Node runtime resolves the custom domain from Postgres
+ *   (falling back to `defaultSlug` when unscoped).
+ */
+export function resolveShorthandRedirect(params: {
+  pathname: string;
+  host?: string | null;
+  hostMap?: Record<string, string>;
+}): ShorthandRedirectDecision {
+  const { pathname, host, hostMap } = params;
+  if (!SHORTHAND_PORTAL_PATHS.has(pathname)) {
+    return { action: "next" };
+  }
+
+  if (host && hostMap) {
+    const cleanHost = host.split(":")[0].toLowerCase().trim();
+    const bare = cleanHost.startsWith("www.") ? cleanHost.slice(4) : cleanHost;
+    const mappedSlug = hostMap[cleanHost] || hostMap[bare];
+    if (mappedSlug && isValidTenantSlug(mappedSlug)) {
+      return { action: "redirect", pathname: `/${mappedSlug}${pathname}` };
+    }
+  }
+
+  return { action: "rewrite_resolver", targetPath: pathname };
 }
 
 export interface TenantHostEntry {
@@ -34,15 +126,12 @@ export interface TenantHostEntry {
   customDomain: string | null;
 }
 
-export function resolveTenantSlugFromHost(
+export function matchTenantSlugByCustomDomain(
   hostHeader: string | null | undefined,
-  tenants: TenantHostEntry[],
-  defaultSlug = "4cd"
+  tenants: TenantHostEntry[]
 ): string | null {
-  if (!hostHeader) return defaultSlug;
+  if (!hostHeader) return null;
   const host = hostHeader.split(":")[0].toLowerCase().trim();
-
-  // Exact custom domain match (handle both www. and apex)
   const bare = host.startsWith("www.") ? host.slice(4) : host;
   for (const t of tenants) {
     if (!t.customDomain) continue;
@@ -52,16 +141,17 @@ export function resolveTenantSlugFromHost(
       return t.slug;
     }
   }
+  return null;
+}
 
-  // Localhost / Vercel preview deployments default to defaultSlug
-  if (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host.endsWith(".vercel.app")
-  ) {
-    return defaultSlug;
-  }
-
+export function resolveTenantSlugFromHost(
+  hostHeader: string | null | undefined,
+  tenants: TenantHostEntry[],
+  defaultSlug = "4cd"
+): string | null {
+  if (!hostHeader) return defaultSlug;
+  const matched = matchTenantSlugByCustomDomain(hostHeader, tenants);
+  if (matched) return matched;
   return defaultSlug;
 }
 
@@ -301,13 +391,6 @@ export const DEFAULT_4CD_MARKETING_CONTENT: TenantMarketingContent = {
         "Ask the organizers, find teammates, and get feedback on your deck.",
       url: "https://discord.gg/4DQQQBcjeW",
       ctaLabel: "Join Discord →",
-    },
-    {
-      title: "2026 Zoom registration (archive)",
-      description:
-        "The Nov 20, 2026 final streamed on Zoom starting at 9:00am PT. Original registration link, not a replay.",
-      url: "https://4cd.zoom.us/meeting/register/dkcT5bE4Qxe9FdH_a_lLRQ",
-      ctaLabel: "Original link →",
     },
   ],
   faqs: [
@@ -557,3 +640,89 @@ export const DEFAULT_4CD_MARKETING_CONTENT: TenantMarketingContent = {
   footerNote:
     "Hosted by Diablo Valley College at its Pleasant Hill campus. Open to anyone enrolled in a Contra Costa Community College District course.",
 };
+
+/**
+ * Generates clean, white-labeled marketing content for non-4CD schools with
+ * zero 4CD flyers, Discord/Zoom links, or 4CD-specific contact references.
+ */
+export function buildGenericTenantMarketingContent(params: {
+  name: string;
+  shortName: string;
+  contactEmail: string;
+  websiteUrl?: string;
+}): TenantMarketingContent {
+  const { name, shortName, contactEmail, websiteUrl = "" } = params;
+  return {
+    ...DEFAULT_4CD_MARKETING_CONTENT,
+    districtBarPrefix: "Hosted by ",
+    districtBarName: name,
+    districtBarShort: `(${shortName})`,
+    districtColleges: [name],
+    heroEyebrowSuffix: shortName,
+    heroTitleTop: shortName,
+    heroTitleAccent: "Pitch Competition",
+    heroLede: `Welcome to ${name}. Create an account, verify your mobile number, and submit your pitch deck.`,
+    aboutHeading: `About ${shortName}`,
+    aboutLead: `Open to students and community members enrolled at ${name}.`,
+    aboutParagraphs: [
+      "Customize this copy, eligibility details, and theme anytime from your organizer console.",
+    ],
+    enrollmentChips: [{ label: name, featured: true }],
+    valleyPlaces: name,
+    communityHeading: "Connect with Organizers",
+    communityBody:
+      "Reach out to the competition team with questions about eligibility, mentoring, or your pitch deck.",
+    communityBullets: [
+      "Ask organizers a question about eligibility or rules",
+      "Connect with teammates and co-founders",
+      "Get deck feedback before submission",
+    ],
+    discordUrl: `mailto:${contactEmail}`,
+    weeklyZoomUrl: "",
+    weeklyZoomLabel: "",
+    weeklyZoomNote: "",
+    deckTemplateUrl:
+      "https://docs.google.com/presentation/d/17qdEgdfOSC_BQvLUK5mTuSWFQwYwoTi1xpLz_Y_tjoE/edit?usp=sharing",
+    contactEmail,
+    contactOrg: name,
+    contactAddressLines: [],
+    websiteUrl,
+    resources: [
+      {
+        title: "10-slide pitch deck template",
+        description:
+          "Make a copy in Google Slides, customize for your idea, and export as PDF (15 slides max) to upload.",
+        url: "https://docs.google.com/presentation/d/17qdEgdfOSC_BQvLUK5mTuSWFQwYwoTi1xpLz_Y_tjoE/edit?usp=sharing",
+        ctaLabel: "Open template →",
+      },
+    ],
+    faqs: [
+      {
+        question: "Who can apply?",
+        answer: `Students and eligible community members affiliated with ${name} can create an account and submit an entry.`,
+      },
+      {
+        question: "Why do I need to verify my phone number?",
+        answer:
+          "We confirm every applicant's mobile number with a quick SMS code so organizers can reach you about screening updates, finalist selection, and event-day logistics.",
+      },
+      {
+        question: "What does the application include?",
+        answer:
+          "A short description of your business idea and a PDF pitch deck (up to the cycle slide limit). Finalists also submit a final-draft deck and an optional 1-minute YouTube video.",
+      },
+      {
+        question: "Do I keep ownership of my idea?",
+        answer:
+          "Yes. You retain 100% ownership of your venture, IP, and equity. The competition takes no equity and no fees.",
+      },
+      {
+        question: "I have another question.",
+        answer: `Email the organizers at ${contactEmail}.`,
+      },
+    ],
+    gallery: [],
+    pastJudges: [],
+    footerNote: `Hosted by ${name} on the Pitch Competition platform.`,
+  };
+}

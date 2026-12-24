@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { applications, cycles, tenants } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
 import {
-  DEFAULT_4CD_MARKETING_CONTENT,
+  buildGenericTenantMarketingContent,
   DEFAULT_4CD_THEME,
   isValidTenantSlug,
 } from "@/lib/domain/tenant";
@@ -101,29 +101,11 @@ export async function POST(req: NextRequest) {
         secondary: parsed.secondaryColor || DEFAULT_4CD_THEME.secondary,
       },
       colleges: [{ name: parsed.name.trim(), featured: true }],
-      marketingContent: {
-        ...DEFAULT_4CD_MARKETING_CONTENT,
-        districtBarPrefix: "Hosted by ",
-        districtBarName: parsed.name.trim(),
-        districtBarShort: `(${parsed.shortName.trim()})`,
-        districtColleges: [parsed.name.trim()],
-        heroEyebrowSuffix: parsed.shortName.trim(),
-        heroTitleTop: parsed.shortName.trim(),
-        heroTitleAccent: "Pitch Competition",
-        heroLede: `Welcome to the ${parsed.name.trim()} portal. Create an account, verify your phone, and submit your pitch deck.`,
-        aboutHeading: `About ${parsed.shortName.trim()}`,
-        aboutLead: `Open to students and community members at ${parsed.name.trim()}.`,
-        aboutParagraphs: [
-          "Customize this copy and theme anytime from your tenant admin console.",
-        ],
-        enrollmentChips: [{ label: parsed.name.trim(), featured: true }],
+      marketingContent: buildGenericTenantMarketingContent({
+        name: parsed.name.trim(),
+        shortName: parsed.shortName.trim(),
         contactEmail: parsed.contactEmail || user.email,
-        contactOrg: parsed.name.trim(),
-        contactAddressLines: [],
-        websiteUrl: "",
-        gallery: [],
-        pastJudges: [],
-      },
+      }),
       requirePhoneVerification: true,
     })
     .returning();
