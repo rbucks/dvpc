@@ -19,9 +19,9 @@ Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`
    - `upcoming` → before applications open (`/[tenant]/apply` shows a closed notice with open/close dates)
    - `open` → applicants can sign up, verify phone via SMS OTP, upload a validated PDF deck (≤ 15 slides), and submit; `opensAt` and `deadlineAt` are enforced automatically
    - `screening` → application form locks automatically (organizers can grant per-applicant extensions via **Applications → Inspect → Per-Applicant Deadline Override**); invite screeners & run **Auto-Assign 2 Screeners**
-   - `mentoring` → promote Top 10 + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws (a team that has withdrawn cannot be moved to another status; the console says so and sends no email); anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
+   - `mentoring` → promote Top 10 + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws (a team that has withdrawn can only be brought back with **Restore**, and an application that was never submitted cannot be given any of these statuses; see section 2); anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
    - `final` → Finalist Action Center locks read-only; judges score live at `/4cd/judge` (strictly isolated from Round 1 scores); toggle **Open Live Voting** to activate `/4cd/vote` and project the stage QR code (the ballot lists finalists only in `mentoring`, in `final`, or after results are published; voting stays closed in any other phase even if the toggle is on)
-   - `completed` → assign 1st / 2nd / 3rd / People's Choice winners in **Deliberation & Results** and click **Publish Results to Homepage**. You pick the People's Choice winner yourself; the vote count is a guide and never fills it in. The confirmation shows the current counts and your selection. If a draft was saved before this rule, check that its People's Choice winner is the one you want. Founder names and prize badges populate automatically from `application_members` and `cycles.prizes`.
+   - `completed` → assign 1st / 2nd / 3rd / People's Choice winners in **Deliberation & Results** and click **Publish Results to Homepage**. You pick the People's Choice winner yourself; the vote count is a guide and never fills it in. The confirmation lists all four winners and the current vote counts, and says when your choice replaces a saved one or a team you chose is no longer a finalist. Read it before you confirm. A team can win one place, plus People's Choice. If the active cycle changed while your screen was open, nothing is saved: reload the page and choose again. If a draft was saved before this rule, check that its People's Choice winner is the one you want. Founder names and prize badges populate automatically from `application_members` and `cycles.prizes`.
 
 ---
 
@@ -29,11 +29,23 @@ Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`
 
 - **Inspect Applications & Extensions:** In **`/4cd/admin` → Applications**, click any row (or **Inspect**) to review full written answers, team members, initial/final PDF decks, YouTube links, screener scores & coaching feedback, confirmation/withdrawal status, and to grant or clear a **Deadline Override** (`deadlineOverrideUntil`).
 - **Panel Roster:** Invite screeners, judges, stand-ins, and co-admins in **`/4cd/admin` → Screening & Roster**. Use **Copy Invite Link** for pending invites, **Deactivate / Reactivate** to pause panelist access, or **Remove** (confirmed) to delete a roster entry.
-- **Removing or deactivating** someone ends that role straight away, including school-wide admin access, and their old invite link stops working. To bring the same person back, use **Reactivate**. If the wrong person accepted an invite, **Deactivate** or **Remove** their entry and invite the address again: the entry then belongs only to the invited address, and the new link works for whoever you send it to. After a new invite, someone who had accepted with a different address must open the new link. Do not use **Reactivate** for this, because it brings back the account that accepted. Reviews they already submitted are kept. Anyone can be removed, including yourself and the last admin; a platform super-admin can then restore access.
+- **Removing or deactivating** someone ends that role straight away, including school-wide admin access, and their old invite link stops working. Anything they were still sending at that moment is refused. To bring the same person back, use **Reactivate**. If the wrong person accepted an invite, **Deactivate** or **Remove** their entry and invite the address again: the entry then belongs only to the invited address, and the new link works for whoever you send it to. After a new invite, someone who had accepted with a different address must open the new link. Do not use **Reactivate** for this, because it brings back the account that accepted. Reviews they already submitted are kept. Anyone can be removed, including yourself and the last admin; a platform super-admin can then restore access.
 - An **admin invite for the active cycle** also covers the whole school, so that person keeps access when you activate the next cycle. An invite for a past cycle covers only that cycle. An admin carried over this way is not listed on the new cycle's roster; to remove them, invite them as an admin of the current cycle and then **Remove** that entry.
 - **Invitees must verify their email address** before any screener, judge or admin access works. Someone who signs up with a password should open the verification link in the same browser. Opened anywhere else, it clears that password (it may have been set by a stranger), and they can set a new one with **Forgot password** or sign in with a magic link.
 - Invites send an invite link by email. **Settings & Logs** shows that the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
 - Screeners who have a conflict of interest can click **Recuse** on any assignment; re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
+- **Decision emails:** the leaderboard shows what happened to the email about a team's current status.
+  - **Email sent:** the email service accepted it. It is not sent again.
+  - **Email failed:** it was rejected and not delivered. The team's status is saved. Click **Send Email Again**.
+  - **Email not confirmed:** the reply was lost, so it may have arrived. Ask the team first, then use **Send Email Again** and confirm.
+  - Nothing is shown if no email was sent for the current status, or if the status was set before this record existed (see section 5).
+- **Restoring a team that withdrew by mistake:** click **Restore** on its leaderboard row and confirm.
+  - It goes back to under review, or to a draft if it was never submitted. It does not become a finalist or alternate again, and no email is sent. Promote it as usual afterwards.
+  - Removed: its finalist or alternate place, pitch order, attendance confirmation and any award. If it had a place in published results, choose the winners again.
+  - Judge scores go back to drafts, so each judge must submit again for them to count.
+  - Kept: screening scores, decks, video link and audience votes. The votes count again if it is promoted.
+  - If you promote it again, the team must confirm again, which is not possible once the phase is `final`.
+  - A draft restored after the deadline needs a **Deadline Override** before the team can submit it.
 - After removing or deactivating a screener, re-run **Auto-Assign 2 Screeners** too. It hands their unfinished reviews to other screeners and keeps the reviews they completed.
 
 ---
@@ -69,6 +81,8 @@ pnpm db:generate
 DATABASE_URL="<neon-pooled-url>" pnpm db:migrate
 ```
 
+**`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
+
 *(Keep `DATABASE_URL` in Vercel Project Settings pointing at your Neon pooled URL and verify `pnpm test && pnpm typecheck && pnpm lint && pnpm build` pass before deploying.)*
 
 ---
@@ -101,3 +115,15 @@ WHERE initial_deck_url LIKE 'http%' OR final_deck_url LIKE 'http%';
 ```
 
 Ask those teams to upload again (reopen the deadline with a **Deadline Override** if needed), then delete the old files, or the whole old public store, in Vercel.
+
+---
+
+## 6. Upgrading better-auth
+
+`better-auth` is pinned to an exact version because the protection against sign-in races depends on how it works inside. Before any upgrade, change the version on a branch and run:
+
+```bash
+pnpm exec vitest run --project db src/test/sign-in-race.test.ts
+```
+
+If a test fails, do not upgrade. If it passes, run the full test suite as well.
