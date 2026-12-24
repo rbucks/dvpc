@@ -96,7 +96,10 @@ afterEach(() => {
 
 const row = async () => (await db.select().from(s.applications).where(eq(s.applications.id, app.id)))[0];
 const setStatus = (status: "draft" | "finalist" | "under_review") =>
-  db.update(s.applications).set({ status }).where(eq(s.applications.id, app.id));
+  db
+    .update(s.applications)
+    .set({ status, submittedAt: status === "draft" ? null : new Date() })
+    .where(eq(s.applications.id, app.id));
 function upload(kind: Kind) {
   const form = new FormData();
   form.set("kind", kind);
