@@ -8,6 +8,13 @@
       "when": 1798091037422,
       "tag": "0000_sloppy_wild_child",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798127410466,
+      "tag": "0001_purge_logged_auth_links",
+      "breakpoints": true
     }
   ]
 }

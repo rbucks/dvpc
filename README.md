@@ -11,7 +11,7 @@ A unified, multi-tenant **Next.js 15 (App Router)** web application that combine
 - **Auth:** [Better Auth](https://www.better-auth.com/) in Postgres (Email + Password + Magic Link invites for screeners, judges, and co-admins; works with any email address)
 - **Phone OTP Verification:** Dedicated `phone_verifications` table with HMAC-SHA256 6-digit OTPs, 10-min expiry, 5-attempt cap, 60-sec resend cooldown. Sends via **Twilio SMS** in production; logs to stdout + `communication_logs` (with a dev-mode banner outside production) when Twilio env vars are unset.
 - **File Storage (Pitch Decks):** **Vercel Blob** (`BLOB_READ_WRITE_TOKEN`) in production; `.local-uploads/` (gitignored) served via authenticated `/api/uploads/[...key]` in dev. Validates `%PDF-` magic bytes, ≤ 20 MB, and **≤ `cycle.maxSlides` (15) pages** via `pdf-lib`.
-- **Transactional Email:** **Resend** (`RESEND_API_KEY`) in production; logs to stdout + `communication_logs` (viewable in `/[tenant]/admin` → **Settings & Logs**) when unset.
+- **Transactional Email:** **Resend** (`RESEND_API_KEY`) in production; logs to stdout when unset. Every email is also recorded in `communication_logs` (viewable in `/[tenant]/admin` → **Settings & Logs**) with reset, sign-in, verification and invite links removed. In local dev, copy those links from the server console.
 - **Static Assets Preserved:** `public/assets/`, `public/flyers/`, `public/slides/` (rewritten at `/slides`), and `public/print/`.
 
 ---

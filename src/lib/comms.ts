@@ -2,6 +2,20 @@ import { Resend } from "resend";
 import { db } from "@/db";
 import { communicationLogs } from "@/db/schema";
 import { newId } from "@/lib/id";
+import { redactLinks } from "@/lib/domain/message-log";
+
+/** The only way to write to communication_logs. Stored text never keeps a live link. */
+async function writeLog(
+  row: Omit<typeof communicationLogs.$inferInsert, "id">
+): Promise<void> {
+  await db.insert(communicationLogs).values({
+    ...row,
+    id: newId(row.channel === "sms" ? "sms" : "msg"),
+    subject: row.subject ? redactLinks(row.subject) : row.subject,
+    body: redactLinks(row.body),
+    errorMessage: row.errorMessage ? redactLinks(row.errorMessage) : null,
+  });
+}
 
 interface SendEmailParams {
   tenantId?: string | null;
@@ -33,8 +47,7 @@ export async function sendEmail(params: SendEmailParams): Promise<{
       });
 
       if (result.error) {
-        await db.insert(communicationLogs).values({
-          id: newId("msg"),
+        await writeLog({
           tenantId: params.tenantId ?? null,
           channel: "email",
           provider: "resend",
@@ -47,8 +60,7 @@ export async function sendEmail(params: SendEmailParams): Promise<{
         return { ok: false, provider: "resend", error: result.error.message };
       }
 
-      await db.insert(communicationLogs).values({
-        id: newId("msg"),
+      await writeLog({
         tenantId: params.tenantId ?? null,
         channel: "email",
         provider: "resend",
@@ -60,8 +72,7 @@ export async function sendEmail(params: SendEmailParams): Promise<{
       return { ok: true, provider: "resend" };
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown email error";
-      await db.insert(communicationLogs).values({
-        id: newId("msg"),
+      await writeLog({
         tenantId: params.tenantId ?? null,
         channel: "email",
         provider: "resend",
@@ -79,8 +90,7 @@ export async function sendEmail(params: SendEmailParams): Promise<{
   console.log(
     `\n[DEV EMAIL] To: ${params.to}\nSubject: ${params.subject}\n${params.text}\n`
   );
-  await db.insert(communicationLogs).values({
-    id: newId("msg"),
+  await writeLog({
     tenantId: params.tenantId ?? null,
     channel: "email",
     provider: "console",
@@ -138,8 +148,7 @@ export async function sendSms(params: SendSmsParams): Promise<{
 
       if (!res.ok) {
         const errText = await res.text();
-        await db.insert(communicationLogs).values({
-          id: newId("sms"),
+        await writeLog({
           tenantId: params.tenantId ?? null,
           channel: "sms",
           provider: "twilio",
@@ -156,8 +165,7 @@ export async function sendSms(params: SendSmsParams): Promise<{
         };
       }
 
-      await db.insert(communicationLogs).values({
-        id: newId("sms"),
+      await writeLog({
         tenantId: params.tenantId ?? null,
         channel: "sms",
         provider: "twilio",
@@ -169,8 +177,7 @@ export async function sendSms(params: SendSmsParams): Promise<{
       return { ok: true, provider: "twilio" };
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown SMS error";
-      await db.insert(communicationLogs).values({
-        id: newId("sms"),
+      await writeLog({
         tenantId: params.tenantId ?? null,
         channel: "sms",
         provider: "twilio",
@@ -186,8 +193,7 @@ export async function sendSms(params: SendSmsParams): Promise<{
 
   // Local / unconfigured fallback
   console.log(`\n[DEV SMS] To: ${params.to}\n${params.body}\n`);
-  await db.insert(communicationLogs).values({
-    id: newId("sms"),
+  await writeLog({
     tenantId: params.tenantId ?? null,
     channel: "sms",
     provider: "console",

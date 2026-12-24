@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { communicationLogs } from "@/db/schema";
+import { redactLinks } from "@/lib/domain/message-log";
 import {
   getCurrentUser,
   getTenantBySlug,
@@ -31,5 +32,13 @@ export async function GET(
     .orderBy(desc(communicationLogs.createdAt))
     .limit(100);
 
-  return NextResponse.json({ logs });
+  // Rows stored by earlier versions can still hold live links.
+  return NextResponse.json({
+    logs: logs.map((l) => ({
+      ...l,
+      subject: l.subject && redactLinks(l.subject),
+      body: redactLinks(l.body),
+      errorMessage: l.errorMessage && redactLinks(l.errorMessage),
+    })),
+  });
 }
