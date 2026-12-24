@@ -16,6 +16,16 @@ export async function POST(
     return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
 
+  if (!user.emailVerified) {
+    return NextResponse.json(
+      {
+        error: "Please verify your email address before accepting this invite.",
+        code: "EMAIL_VERIFICATION_REQUIRED",
+      },
+      { status: 403 }
+    );
+  }
+
   const { token } = await context.params;
   const [invite] = await db
     .select()

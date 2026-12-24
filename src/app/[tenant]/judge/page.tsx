@@ -8,6 +8,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { PortalNav } from "@/components/PortalNav";
 import { JudgeScoringClient } from "@/components/JudgeScoringClient";
 
@@ -51,6 +52,11 @@ export default async function JudgePage({
               Your account ({user.email}) is not assigned to the judging panel for{" "}
               {cycle?.year ?? ""}.
             </p>
+            <EmailVerificationBanner
+              email={user.email}
+              emailVerified={user.emailVerified}
+              callbackURL={`/${slug}/judge`}
+            />
           </div>
         </main>
       </div>

@@ -13,6 +13,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { PortalNav } from "@/components/PortalNav";
 import { ScreenerWorkspaceClient } from "@/components/ScreenerWorkspaceClient";
 
@@ -56,6 +57,11 @@ export default async function ScreenerPage({
               Your account ({user.email}) is not listed as a screener for the{" "}
               {cycle?.year ?? ""} cycle. Contact the organizer if you expected an invite.
             </p>
+            <EmailVerificationBanner
+              email={user.email}
+              emailVerified={user.emailVerified}
+              callbackURL={`/${slug}/screen`}
+            />
           </div>
         </main>
       </div>

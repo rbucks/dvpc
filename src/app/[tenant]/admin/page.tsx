@@ -8,6 +8,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { PortalNav } from "@/components/PortalNav";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
 
@@ -51,6 +52,11 @@ export default async function AdminPage({
               Your account ({user.email}) does not have organizer permissions for{" "}
               {tenant.name}.
             </p>
+            <EmailVerificationBanner
+              email={user.email}
+              emailVerified={user.emailVerified}
+              callbackURL={`/${slug}/admin`}
+            />
           </div>
         </main>
       </div>

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { cycleRoles, cycles, tenants } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
 import { AcceptInviteButton } from "@/components/AcceptInviteButton";
+import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,13 @@ export default async function InvitePage({
               invited to serve as a <strong>{invite.role}</strong> for the{" "}
               <strong>{invite.cycleYear}</strong> {invite.tenantName}.
             </p>
-            {user ? (
+            {user && !user.emailVerified ? (
+              <EmailVerificationBanner
+                email={user.email}
+                emailVerified={false}
+                callbackURL={`/invite/${token}`}
+              />
+            ) : user ? (
               <AcceptInviteButton token={token} />
             ) : (
               <div style={{ display: "grid", gap: 10 }}>

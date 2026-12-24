@@ -47,17 +47,22 @@ export async function getCurrentUser(): Promise<AppUser | null> {
 
   if (!row) return null;
 
-  // Automatically bind any pending cycle_roles invites matching this user's email
-  await bindPendingInvitesForUser(row.id, row.email);
+  // Invites and super-admin are granted by email address, so they count only
+  // once this account has proven it controls that address.
+  if (!row.emailVerified) return { ...row, isSuperAdmin: false };
+
+  await bindPendingInvitesForUser(row);
 
   return row;
 }
 
+/** Attaches pending invites for a verified user's own address to their account. */
 export async function bindPendingInvitesForUser(
-  userId: string,
-  email: string
+  user: Pick<AppUser, "id" | "email" | "emailVerified">
 ): Promise<void> {
-  const normalized = email.toLowerCase().trim();
+  if (!user.emailVerified) return;
+  const userId = user.id;
+  const normalized = user.email.toLowerCase().trim();
   const pending = await db
     .select()
     .from(cycleRoles)
@@ -172,6 +177,17 @@ export async function getTenantUserRoles(
   isAdmin: boolean;
   cycleRolesList: (typeof cycleRoles.$inferSelect)[];
 }> {
+  if (!user.emailVerified) {
+    return {
+      isSuperAdmin: false,
+      isTenantAdmin: false,
+      isScreener: false,
+      isJudge: false,
+      isAdmin: false,
+      cycleRolesList: [],
+    };
+  }
+
   const [membership] = await db
     .select()
     .from(tenantMemberships)

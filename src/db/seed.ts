@@ -2,13 +2,11 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 
-import { eq } from "drizzle-orm";
 import { db, pool } from "./index";
+import { grantSeedAdmin } from "./seed-admin";
 import {
   tenants,
-  tenantMemberships,
   cycles,
-  user as userTable,
   type ArchivedFinalistEntry,
   type CyclePrize,
   type CycleTimelineItem,
@@ -462,31 +460,15 @@ async function seed() {
     ])
     .onConflictDoNothing();
 
-  // 3. Optionally grant super-admin + 4cd admin to SEED_ADMIN_EMAIL if user already exists
-  const seedAdminEmail = (process.env.SEED_ADMIN_EMAIL || "rbuckley@dvc.edu")
-    .toLowerCase()
-    .trim();
-  const [adminUser] = await db
-    .select()
-    .from(userTable)
-    .where(eq(userTable.email, seedAdminEmail))
-    .limit(1);
-
-  if (adminUser) {
-    await db
-      .update(userTable)
-      .set({ isSuperAdmin: true })
-      .where(eq(userTable.id, adminUser.id));
-    await db
-      .insert(tenantMemberships)
-      .values({
-        id: `tm_tenant_4cd_${adminUser.id}`.slice(0, 48),
-        tenantId: "tenant_4cd",
-        userId: adminUser.id,
-        role: "tenant_admin",
-      })
-      .onConflictDoNothing();
+  // 3. Optionally grant super-admin + 4cd admin to SEED_ADMIN_EMAIL
+  const seedAdminEmail = process.env.SEED_ADMIN_EMAIL || "rbuckley@dvc.edu";
+  const outcome = await grantSeedAdmin(seedAdminEmail);
+  if (outcome === "granted") {
     console.log(`Granted super-admin & 4cd admin to ${seedAdminEmail}`);
+  } else if (outcome === "unverified") {
+    console.warn(
+      `${seedAdminEmail} has an account but has not verified the address. No admin access granted. Verify it, then re-run the seed.`
+    );
   }
 
   console.log("Seed complete.");

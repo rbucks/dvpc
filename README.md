@@ -74,11 +74,13 @@ Password for all demo accounts: **`PitchDemo2027!`**
 ## Verification Scripts
 
 ```bash
-pnpm test        # Unit tests (phone OTP, PDF slide limit, rubrics, screening, judging, multi-tenancy)
+pnpm test        # Unit tests, plus route and session tests against a throwaway local Postgres
 pnpm typecheck   # tsc --noEmit
 pnpm lint        # ESLint
 pnpm build       # Production Next.js build
 ```
+
+The database tests start their own temporary Postgres with `initdb` and `pg_ctl` (both must be on `PATH`) and delete it afterwards. They never read `DATABASE_URL` or any `.env` file, and email and network calls are stubbed.
 
 ---
 
@@ -98,7 +100,7 @@ pnpm build       # Production Next.js build
    - `DEFAULT_TENANT_SLUG` (`4cd`)
    - `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (for transactional emails & magic links)
    - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (for live SMS OTP codes)
-   - `SEED_ADMIN_EMAIL` (e.g., `rbuckley@dvc.edu` — sign up with this email first, then re-run `pnpm db:seed` to grant super-admin + 4CD admin)
+   - `SEED_ADMIN_EMAIL` (e.g., `rbuckley@dvc.edu` — sign up with this email, **click the verification link**, then re-run `pnpm db:seed` to grant super-admin + 4CD admin; the seed refuses an unverified account)
 4. **Run Migrations & Production Seed** against Neon Postgres:
    ```bash
    DATABASE_URL="<neon-pooled-url>" pnpm db:migrate

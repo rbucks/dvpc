@@ -6,6 +6,26 @@ import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { sendEmail } from "@/lib/comms";
 
+/** Deletes every password and session an account holds. */
+async function revokeAllAccess(userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.account).where(eq(schema.account.userId, userId));
+    await tx.delete(schema.session).where(eq(schema.session.userId, userId));
+  });
+}
+
+async function hasSessionFor(
+  userId: string,
+  headers: Headers | undefined
+): Promise<boolean> {
+  if (!headers) return false;
+  const current = await auth.api.getSession({
+    headers,
+    query: { disableCookieCache: true },
+  });
+  return current?.user.id === userId;
+}
+
 const RESERVED_AUTH_SEGMENTS = new Set([
   "login",
   "signup",
@@ -97,7 +117,20 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    // Unverified accounts can sign in and apply, but hold no roles
+    // (see getCurrentUser and getTenantUserRoles).
     requireEmailVerification: false,
+    revokeSessionsOnPasswordReset: true,
+    // The reset link went to the mailbox, so using it proves the address. The old
+    // password is already replaced; sessions are cleared again before the address
+    // counts as verified, in case one was opened with it during the reset.
+    onPasswordReset: async ({ user }) => {
+      await db.delete(schema.session).where(eq(schema.session.userId, user.id));
+      await db
+        .update(schema.user)
+        .set({ emailVerified: true, updatedAt: new Date() })
+        .where(eq(schema.user.id, user.id));
+    },
     sendResetPassword: async ({ user, url }, request) => {
       const tenantId = await resolveTenantIdFromAuthContext(url, request);
       await sendEmail({
@@ -118,18 +151,27 @@ export const auth = betterAuth({
   emailVerification: {
     sendOnSignUp: true,
     autoSignInAfterVerification: true,
+    // Anyone can sign up with someone else's address. If the browser opening the
+    // link is not signed in to this account, the existing password and sessions may
+    // belong to a stranger, so drop them before the address counts as verified.
+    // (The magic-link plugin does the same for its own links.)
+    beforeEmailVerification: async (user, request) => {
+      if (await hasSessionFor(user.id, request?.headers)) return;
+      await revokeAllAccess(user.id);
+    },
     sendVerificationEmail: async ({ user, url }, request) => {
       const tenantId = await resolveTenantIdFromAuthContext(url, request);
       await sendEmail({
         tenantId,
         to: user.email,
         subject: "Verify your email — Pitch Competition Portal",
-        text: `Hi ${user.name || "there"},\n\nPlease verify your email address so application receipts and competition updates reach your inbox:\n\n${url}\n`,
+        text: `Hi ${user.name || "there"},\n\nPlease verify your email address so application receipts and competition updates reach your inbox:\n\n${url}\n\nOpen this link in the browser you signed up with. If you open it anywhere else, we clear the password for your security, and you can set a new one with "Forgot password".\n`,
         html: `<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
           <h2 style="color:#1a3a6c;margin-top:0">Verify your email address</h2>
           <p>Hi ${user.name || "there"},</p>
           <p>Confirm your email address so application receipts and finalist announcements reach your inbox.</p>
           <p style="margin:24px 0"><a href="${url}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">Verify Email →</a></p>
+          <p style="font-size:13px;color:#6b7787">Open this link in the browser you signed up with. If you open it anywhere else, we clear the password for your security, and you can set a new one with "Forgot password".</p>
           <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
         </div>`,
       });

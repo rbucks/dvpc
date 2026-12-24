@@ -74,10 +74,12 @@ export async function POST(
   }
 
   const email = parsed.email.toLowerCase().trim();
+  // An unverified account may belong to someone other than the invitee, so it is
+  // not linked here. It is linked once that account verifies the address.
   const [existingUser] = await db
     .select({ id: userTable.id, name: userTable.name })
     .from(userTable)
-    .where(eq(userTable.email, email))
+    .where(and(eq(userTable.email, email), eq(userTable.emailVerified, true)))
     .limit(1);
 
   const inviteToken = newToken(20);
