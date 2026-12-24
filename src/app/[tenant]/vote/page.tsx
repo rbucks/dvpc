@@ -13,15 +13,12 @@ import {
 import { areFinalistsPublic } from "@/lib/domain/cycle";
 import { PortalNav } from "@/components/PortalNav";
 import { VoteBallotClient } from "@/components/VoteBallotClient";
+import { codeSecret } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
 function hashValue(val: string): string {
-  const secret =
-    process.env.OTP_SECRET ||
-    process.env.BETTER_AUTH_SECRET ||
-    "dev-insecure-vote-secret";
-  return crypto.createHmac("sha256", secret).update(val).digest("hex");
+  return crypto.createHmac("sha256", codeSecret()).update(val).digest("hex");
 }
 
 export default async function VotePage({

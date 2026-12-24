@@ -29,6 +29,7 @@ import {
 import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
 import type { Tx } from "@/lib/tenant-admins";
+import { appUrl } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
@@ -121,7 +122,7 @@ async function sendDecisionEmail(
     .limit(1);
   if (!lead) return null;
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const baseUrl = appUrl();
   const message = {
     to: lead.email,
     ...decisionEmailContent({

@@ -25,6 +25,7 @@ import {
   validateApplicationSubmission,
   zodIssuesToFieldErrors,
 } from "@/lib/domain/application";
+import { appUrl } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
@@ -388,7 +389,7 @@ export async function PATCH(
       members,
       nextMilestoneLabel,
       nextMilestoneDate,
-      baseUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+      baseUrl: appUrl(),
     });
 
     await sendEmail({

@@ -14,6 +14,7 @@ import { sendEmail } from "@/lib/comms";
 import { html } from "@/lib/domain/email-html";
 import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
 import { clearPhone, deletePhoneCodes, NO_PHONE } from "@/lib/phone-lock";
+import { authSecret, setting } from "@/lib/settings";
 import { trustedOriginsFor } from "@/lib/trusted-origins";
 
 /**
@@ -89,10 +90,8 @@ export const auth = betterAuth({
       },
     },
   },
-  secret:
-    process.env.BETTER_AUTH_SECRET ||
-    "dev-insecure-better-auth-secret-32chars",
-  baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  secret: authSecret(),
+  baseURL: setting("BETTER_AUTH_URL", "http://localhost:3000"),
   trustedOrigins: trustedOriginsFor,
   emailAndPassword: {
     enabled: true,

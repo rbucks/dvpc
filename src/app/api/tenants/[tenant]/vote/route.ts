@@ -9,20 +9,13 @@ import { getActiveCycleForTenant, getTenantBySlug } from "@/lib/session";
 import { areFinalistsPublic } from "@/lib/domain/cycle";
 import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
+import { codeSecret } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
-function getVoteSecret(): string {
-  return (
-    process.env.OTP_SECRET ||
-    process.env.BETTER_AUTH_SECRET ||
-    "dev-insecure-vote-secret"
-  );
-}
-
 function hashValue(val: string): string {
   return crypto
-    .createHmac("sha256", getVoteSecret())
+    .createHmac("sha256", codeSecret())
     .update(val)
     .digest("hex");
 }

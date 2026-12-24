@@ -1,5 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { setting } from "@/lib/settings";
 import * as schema from "./schema";
 
 declare global {
@@ -8,7 +9,7 @@ declare global {
 
 function createPool(): Pool {
   const connectionString =
-    process.env.DATABASE_URL || "postgresql://localhost:5432/pitch4cd";
+    setting("DATABASE_URL", "postgresql://localhost:5432/pitch4cd");
   const useSsl =
     connectionString.includes("sslmode=require") ||
     connectionString.includes("neon.tech");

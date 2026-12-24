@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { codeSecret } from "@/lib/settings";
 
 /**
  * Normalizes a phone number string to E.164 format.
@@ -54,21 +55,13 @@ export function generateOtpCode(): string {
   return String(n).padStart(6, "0");
 }
 
-function getOtpSecret(): string {
-  return (
-    process.env.OTP_SECRET ||
-    process.env.BETTER_AUTH_SECRET ||
-    "dev-insecure-otp-secret-change-in-production"
-  );
-}
-
 export function hashOtpCode(
   userId: string,
   phoneE164: string,
   code: string
 ): string {
   return crypto
-    .createHmac("sha256", getOtpSecret())
+    .createHmac("sha256", codeSecret())
     .update(`${userId}:${phoneE164}:${code}`)
     .digest("hex");
 }

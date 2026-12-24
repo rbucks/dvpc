@@ -21,6 +21,7 @@ import {
   pendingInvitesSentBy,
   revokeTenantAdmin,
 } from "@/lib/tenant-admins";
+import { appUrl } from "@/lib/settings";
 
 export const runtime = "nodejs";
 
@@ -162,7 +163,7 @@ export async function POST(
   });
   if (created instanceof NextResponse) return created;
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const baseUrl = appUrl();
   const inviteUrl = `${baseUrl}/invite/${inviteToken}`;
   const roleLabel =
     parsed.role === "screener"
