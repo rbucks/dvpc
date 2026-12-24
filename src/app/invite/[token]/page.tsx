@@ -23,6 +23,7 @@ export default async function InvitePage({
       tenantName: tenants.name,
       tenantSlug: tenants.slug,
       cycleYear: cycles.year,
+      isActive: cycleRoles.isActive,
     })
     .from(cycleRoles)
     .innerJoin(tenants, eq(cycleRoles.tenantId, tenants.id))
@@ -35,7 +36,7 @@ export default async function InvitePage({
   return (
     <div style={{ minHeight: "100vh", background: "var(--paper)", padding: "64px 20px" }}>
       <div className="portal-card" style={{ maxWidth: 520, margin: "0 auto" }}>
-        {!invite ? (
+        {!invite?.isActive ? (
           <>
             <div className="mono-tag">Invalid invite</div>
             <h1 className="font-display" style={{ fontSize: 38, color: "var(--navy)", margin: "8px 0 12px" }}>

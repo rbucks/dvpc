@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { tenants } from "@/db/schema";
 import {
+  getActiveCycleForTenant,
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
@@ -40,7 +41,8 @@ export async function PATCH(
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
-  const roles = await getTenantUserRoles(user, tenant.id);
+  const activeCycle = await getActiveCycleForTenant(tenant.id);
+  const roles = await getTenantUserRoles(user, tenant.id, activeCycle?.id);
   if (!roles.isAdmin) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }

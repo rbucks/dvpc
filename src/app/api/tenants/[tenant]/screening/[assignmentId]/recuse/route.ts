@@ -3,7 +3,11 @@ import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { screeningAssignments, screeningScores } from "@/db/schema";
-import { getCurrentUser, getTenantBySlug } from "@/lib/session";
+import {
+  getCurrentUser,
+  getTenantBySlug,
+  getTenantUserRoles,
+} from "@/lib/session";
 
 export const runtime = "nodejs";
 
@@ -29,6 +33,30 @@ export async function POST(
     return NextResponse.json(
       { error: "Please provide a brief conflict-of-interest reason." },
       { status: 400 }
+    );
+  }
+
+  const [assignment] = await db
+    .select({ cycleId: screeningAssignments.cycleId })
+    .from(screeningAssignments)
+    .where(
+      and(
+        eq(screeningAssignments.id, assignmentId),
+        eq(screeningAssignments.tenantId, tenant.id),
+        eq(screeningAssignments.screenerUserId, user.id)
+      )
+    )
+    .limit(1);
+  if (!assignment) {
+    return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
+  }
+
+  // Holding an assignment is not enough: the screener may have been removed since.
+  const roles = await getTenantUserRoles(user, tenant.id, assignment.cycleId);
+  if (!roles.isScreener) {
+    return NextResponse.json(
+      { error: "You are not a screener for this cycle." },
+      { status: 403 }
     );
   }
 

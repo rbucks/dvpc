@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { communicationLogs } from "@/db/schema";
 import { redactLinks } from "@/lib/domain/message-log";
 import {
+  getActiveCycleForTenant,
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
@@ -22,7 +23,8 @@ export async function GET(
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
-  const roles = await getTenantUserRoles(user, tenant.id);
+  const activeCycle = await getActiveCycleForTenant(tenant.id);
+  const roles = await getTenantUserRoles(user, tenant.id, activeCycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const logs = await db

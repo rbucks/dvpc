@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, cycleRoles, cycles, tenants } from "@/db/schema";
 import {
@@ -57,7 +57,9 @@ export default async function AccountPage({
       .from(cycleRoles)
       .innerJoin(tenants, eq(cycleRoles.tenantId, tenants.id))
       .innerJoin(cycles, eq(cycleRoles.cycleId, cycles.id))
-      .where(eq(cycleRoles.userId, user.id)),
+      .where(
+        and(eq(cycleRoles.userId, user.id), eq(cycleRoles.isActive, true))
+      ),
     resolveTenantFromContext({ tenantParam: sp.tenant }),
   ]);
 

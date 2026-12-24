@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { cycleRoles, tenantMemberships, tenants } from "@/db/schema";
+import { cycleRoles, tenants } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
-import { newId } from "@/lib/id";
+import { grantTenantAdmin } from "@/lib/tenant-admins";
 
 export const runtime = "nodejs";
 
@@ -27,46 +27,49 @@ export async function POST(
   }
 
   const { token } = await context.params;
-  const [invite] = await db
-    .select()
-    .from(cycleRoles)
-    .where(eq(cycleRoles.inviteToken, token))
-    .limit(1);
+  const result = await db.transaction(async (tx) => {
+    const [invite] = await tx
+      .select()
+      .from(cycleRoles)
+      .where(eq(cycleRoles.inviteToken, token))
+      .limit(1)
+      .for("update");
 
-  if (!invite) {
-    return NextResponse.json(
-      { error: "This invite link is invalid or has already been removed." },
-      { status: 404 }
-    );
+    if (!invite) {
+      return {
+        error: "This invite link is invalid or has already been removed.",
+        status: 404,
+      };
+    }
+    // Only an organizer can turn access back on, with Reactivate or a new invite.
+    if (!invite.isActive) {
+      return {
+        error: "This invite is no longer active. Contact your organizer.",
+        status: 410,
+      };
+    }
+    if (invite.userId && invite.userId !== user.id) {
+      return {
+        error: "This invite was already accepted by another account.",
+        status: 409,
+      };
+    }
+    // Opening an accepted invite again changes nothing, so it cannot restore access.
+    if (invite.userId) return { invite };
+
+    const [accepted] = await tx
+      .update(cycleRoles)
+      .set({ userId: user.id, acceptedAt: new Date() })
+      .where(eq(cycleRoles.id, invite.id))
+      .returning();
+    await grantTenantAdmin(tx, accepted);
+    return { invite: accepted };
+  });
+
+  if (!result.invite) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
   }
-
-  if (invite.userId && invite.userId !== user.id) {
-    return NextResponse.json(
-      { error: "This invite was already accepted by another account." },
-      { status: 409 }
-    );
-  }
-
-  await db
-    .update(cycleRoles)
-    .set({
-      userId: user.id,
-      acceptedAt: new Date(),
-      isActive: true,
-    })
-    .where(eq(cycleRoles.id, invite.id));
-
-  if (invite.role === "admin") {
-    await db
-      .insert(tenantMemberships)
-      .values({
-        id: newId("tm"),
-        tenantId: invite.tenantId,
-        userId: user.id,
-        role: "tenant_admin",
-      })
-      .onConflictDoNothing();
-  }
+  const { invite } = result;
 
   const [tenant] = await db
     .select({ slug: tenants.slug })

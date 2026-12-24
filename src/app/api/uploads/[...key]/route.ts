@@ -74,7 +74,8 @@ export async function GET(
     isSuperAdmin: roles.isSuperAdmin,
     isTenantAdmin: roles.isTenantAdmin,
     isCycleAdmin: roles.isAdmin,
-    isAssignedScreener: Boolean(assignment),
+    // An assignment outlives the role, so both are needed.
+    isAssignedScreener: roles.isScreener && Boolean(assignment),
     isActiveScreener: roles.isScreener,
     isActiveJudge: roles.isJudge,
     deckKind,

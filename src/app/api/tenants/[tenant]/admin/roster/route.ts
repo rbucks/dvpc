@@ -11,6 +11,7 @@ import {
 } from "@/lib/session";
 import { newId, newToken } from "@/lib/id";
 import { sendEmail } from "@/lib/comms";
+import { grantTenantAdmin, revokeTenantAdmin } from "@/lib/tenant-admins";
 
 export const runtime = "nodejs";
 
@@ -83,33 +84,38 @@ export async function POST(
     .limit(1);
 
   const inviteToken = newToken(20);
-  const [created] = await db
-    .insert(cycleRoles)
-    .values({
-      id: newId("cr"),
-      tenantId: tenant.id,
-      cycleId: cycle.id,
-      userId: existingUser?.id ?? null,
-      invitedEmail: email,
-      displayName: parsed.displayName?.trim() || existingUser?.name || email,
-      titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
-      role: parsed.role,
-      isActive: true,
-      isStandIn: parsed.isStandIn,
-      inviteToken,
-      acceptedAt: existingUser ? new Date() : null,
-    })
-    .onConflictDoUpdate({
-      target: [cycleRoles.cycleId, cycleRoles.invitedEmail, cycleRoles.role],
-      set: {
-        isActive: true,
-        isStandIn: parsed.isStandIn,
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(cycleRoles)
+      .values({
+        id: newId("cr"),
+        tenantId: tenant.id,
+        cycleId: cycle.id,
+        userId: existingUser?.id ?? null,
+        invitedEmail: email,
         displayName: parsed.displayName?.trim() || existingUser?.name || email,
         titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
+        role: parsed.role,
+        isActive: true,
+        isStandIn: parsed.isStandIn,
         inviteToken,
-      },
-    })
-    .returning();
+        acceptedAt: existingUser ? new Date() : null,
+      })
+      .onConflictDoUpdate({
+        target: [cycleRoles.cycleId, cycleRoles.invitedEmail, cycleRoles.role],
+        set: {
+          isActive: true,
+          isStandIn: parsed.isStandIn,
+          displayName: parsed.displayName?.trim() || existingUser?.name || email,
+          titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
+          inviteToken,
+        },
+      })
+      .returning();
+    // Someone who already has an account is an admin as soon as they are invited.
+    await grantTenantAdmin(tx, row);
+    return row;
+  });
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
   const inviteUrl = `${baseUrl}/invite/${inviteToken}`;
@@ -148,7 +154,8 @@ export async function PATCH(
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
-  const roles = await getTenantUserRoles(user, tenant.id);
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  const roles = await getTenantUserRoles(user, tenant.id, cycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   let parsed: z.infer<typeof patchRosterSchema>;
@@ -162,11 +169,19 @@ export async function PATCH(
   if (parsed.isActive !== undefined) updates.isActive = parsed.isActive;
   if (parsed.isStandIn !== undefined) updates.isStandIn = parsed.isStandIn;
 
-  const [updated] = await db
-    .update(cycleRoles)
-    .set(updates)
-    .where(and(eq(cycleRoles.id, parsed.id), eq(cycleRoles.tenantId, tenant.id)))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(cycleRoles)
+      .set(updates)
+      .where(and(eq(cycleRoles.id, parsed.id), eq(cycleRoles.tenantId, tenant.id)))
+      .returning();
+    if (row && parsed.isActive === false) await revokeTenantAdmin(tx, row);
+    if (row && parsed.isActive === true) await grantTenantAdmin(tx, row);
+    return row;
+  });
+  if (!updated) {
+    return NextResponse.json({ error: "Roster entry not found" }, { status: 404 });
+  }
 
   return NextResponse.json({ member: updated });
 }
@@ -182,15 +197,20 @@ export async function DELETE(
   const tenant = await getTenantBySlug(slug);
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
-  const roles = await getTenantUserRoles(user, tenant.id);
+  const cycle = await getActiveCycleForTenant(tenant.id);
+  const roles = await getTenantUserRoles(user, tenant.id, cycle?.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 });
 
-  await db
-    .delete(cycleRoles)
-    .where(and(eq(cycleRoles.id, id), eq(cycleRoles.tenantId, tenant.id)));
+  await db.transaction(async (tx) => {
+    const [removed] = await tx
+      .delete(cycleRoles)
+      .where(and(eq(cycleRoles.id, id), eq(cycleRoles.tenantId, tenant.id)))
+      .returning();
+    if (removed) await revokeTenantAdmin(tx, removed);
+  });
 
   return NextResponse.json({ ok: true });
 }

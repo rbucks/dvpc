@@ -19,6 +19,7 @@ import {
   isValidTenantSlug,
   matchTenantSlugByCustomDomain,
 } from "@/lib/domain/tenant";
+import { grantTenantAdmin } from "@/lib/tenant-admins";
 
 export { getCycleApplicationWindowStatus, isFinalistActionLocked };
 
@@ -63,36 +64,26 @@ export async function bindPendingInvitesForUser(
   if (!user.emailVerified) return;
   const userId = user.id;
   const normalized = user.email.toLowerCase().trim();
-  const pending = await db
-    .select()
+  const claimable = and(
+    eq(cycleRoles.invitedEmail, normalized),
+    isNull(cycleRoles.userId),
+    eq(cycleRoles.isActive, true)
+  );
+  const [pending] = await db
+    .select({ id: cycleRoles.id })
     .from(cycleRoles)
-    .where(
-      and(
-        eq(cycleRoles.invitedEmail, normalized),
-        isNull(cycleRoles.userId)
-      )
-    );
+    .where(claimable)
+    .limit(1);
+  if (!pending) return;
 
-  if (pending.length === 0) return;
-
-  for (const inv of pending) {
-    await db
+  await db.transaction(async (tx) => {
+    const claimed = await tx
       .update(cycleRoles)
       .set({ userId, acceptedAt: new Date() })
-      .where(eq(cycleRoles.id, inv.id));
-
-    if (inv.role === "admin") {
-      await db
-        .insert(tenantMemberships)
-        .values({
-          id: `tm_${inv.tenantId}_${userId}`.slice(0, 48),
-          tenantId: inv.tenantId,
-          userId,
-          role: "tenant_admin",
-        })
-        .onConflictDoNothing();
-    }
-  }
+      .where(claimable)
+      .returning();
+    for (const role of claimed) await grantTenantAdmin(tx, role);
+  });
 }
 
 export async function getTenantBySlug(slug: string): Promise<TenantRow | null> {

@@ -7,7 +7,11 @@ import {
   screeningAssignments,
   screeningScores,
 } from "@/db/schema";
-import { getCurrentUser, getTenantBySlug } from "@/lib/session";
+import {
+  getCurrentUser,
+  getTenantBySlug,
+  getTenantUserRoles,
+} from "@/lib/session";
 import { validateAndSumRubricScores } from "@/lib/domain/rubric";
 import { newId } from "@/lib/id";
 
@@ -45,6 +49,15 @@ export async function PUT(
 
   if (!assignment) {
     return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
+  }
+
+  // Holding an assignment is not enough: the screener may have been removed since.
+  const roles = await getTenantUserRoles(user, tenant.id, assignment.cycleId);
+  if (!roles.isScreener) {
+    return NextResponse.json(
+      { error: "You are not a screener for this cycle." },
+      { status: 403 }
+    );
   }
   if (assignment.status === "recused") {
     return NextResponse.json(
