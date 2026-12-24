@@ -7,10 +7,12 @@ import { PATCH as patchApp } from "@/app/api/tenants/[tenant]/applications/[id]/
 import * as deckRoute from "@/app/api/tenants/[tenant]/applications/[id]/deck/route";
 import { POST as finishRoute } from "@/app/api/tenants/[tenant]/applications/[id]/deck/finish/route";
 import { GET as download } from "@/app/api/uploads/[...key]/route";
+import { whenPdfCheckIsFree } from "@/lib/domain/pdf";
 import { uploadDeck as uploadInBrowser } from "@/lib/upload-deck";
 import {
   deployed, expires, files, fromBrowser, linkTo, requests, resetFakeBlob, settings, startFakeBlob, stopFakeBlob, TOKEN,
 } from "./fake-blob";
+import { circularPageTree, compressedBomb, doublingPageTree, tinyObjects } from "./crafted-pdfs";
 import {
   actAs, BASE, call, db, eq, makeApp, makeCycle, makeTenant, s, testState, verifiedUser,
 } from "./helpers";
@@ -307,7 +309,11 @@ describe("a stored file that is not a good deck", () => {
   const bad: [string, () => Promise<Bytes>, RegExp][] = [
     ["only claims to be a PDF", async () => text("<html>hello</html>"), /valid PDF/],
     ["has only the first bytes of a PDF", async () => text("%PDF-1.7 and then nothing"), /Could not read this PDF|no slides/],
-    ["has too many slides", () => makePdf(6), /6 slides, which exceeds the 5-slide maximum/],
+    ["has too many slides", () => makePdf(6), /more than 5 slides/],
+    ["has a page tree made to count for ever", async () => doublingPageTree(50), /Could not read this PDF/],
+    ["contains a page tree that holds itself", async () => circularPageTree(), /Could not read this PDF/],
+    ["unpacks to 1000 times its size", async () => compressedBomb(300), /Could not read this PDF/],
+    ["runs its check out of memory", async () => tinyObjects(4_000_000), /Could not read this PDF/],
   ];
   it.each(bad)("%s: it is refused and deleted, and a retry works", async (_name, file, message) => {
     const { url, before } = await withDeck();
@@ -320,6 +326,20 @@ describe("a stored file that is not a good deck", () => {
     const retry = await uploadDeck(owner, p, "initial", newer);
     expect(retry.status).toBe(200);
     await isDeck(retry.json.url, newer);
+  });
+
+  it("waits while other checks run, and if there are too many it can be tried again", async () => {
+    const { before } = await withDeck();
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const others = Array.from({ length: 8 }, () => whenPdfCheckIsFree(() => held));
+    const busy = await finish(owner, p, uploadId);
+    expect([busy.status, busy.json.error]).toEqual([503, expect.stringContaining("Please try again")]);
+    expect(await row()).toEqual(before);
+    release();
+    await Promise.all(others);
+    expect((await finish(owner, p, uploadId)).status).toBe(200);
   });
 
   it("never arrived: nothing changes, and it can still arrive", async () => {
@@ -526,7 +546,7 @@ describe("the browser's part", () => {
     expect(await upload(new Uint8Array(20 * MB + 1))).toMatchObject({ ok: false, canRetry: false });
     expect(sentToApp).toEqual([]);
     expect(await upload(await makePdf(6))).toMatchObject({
-      ok: false, canRetry: false, error: expect.stringContaining("5-slide maximum"),
+      ok: false, canRetry: false, error: expect.stringContaining("more than 5 slides"),
     });
   });
 

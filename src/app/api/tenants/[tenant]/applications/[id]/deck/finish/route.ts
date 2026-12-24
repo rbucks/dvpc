@@ -10,7 +10,12 @@ import {
   refuseUpload,
   storageFailed,
 } from "@/lib/deck-uploads";
-import { MAX_PDF_BYTES, validatePdfDeck } from "@/lib/domain/pdf";
+import {
+  MAX_PDF_BYTES,
+  validatePdfDeck,
+  whenPdfCheckIsFree,
+  type PdfValidationResult,
+} from "@/lib/domain/pdf";
 import { hideDraftAwards } from "@/lib/domain/results";
 import { readJson } from "@/lib/request-body";
 import { getCaller } from "@/lib/session";
@@ -64,27 +69,33 @@ export async function POST(
   const refused = refuseUpload(kind, app, cycle);
   if (refused) return discard(refused);
 
-  let file: Buffer | null;
+  let checked: { file: Buffer; result: PdfValidationResult } | "missing" | null;
   try {
-    // One byte more than allowed is enough to see that a file is too large.
-    file = await readAtMost(incoming, MAX_PDF_BYTES + 1);
+    checked = await whenPdfCheckIsFree(async () => {
+      // One byte more than allowed is enough to see that a file is too large.
+      const file = await readAtMost(incoming, MAX_PDF_BYTES + 1);
+      if (!file) return "missing";
+      return { file, result: await validatePdfDeck(file, cycle.maxSlides) };
+    });
   } catch (error) {
     return storageFailed(error);
   }
-  if (!file) {
+  if (!checked) {
+    // The upload is still there, so the same request can simply be made again.
+    return NextResponse.json(
+      { error: "We're checking many decks right now. Please try again in a minute." },
+      { status: 503 }
+    );
+  }
+  if (checked === "missing") {
     return NextResponse.json(
       { error: "Your deck didn't arrive. Please try again." },
       { status: 409 }
     );
   }
-  const validation = await validatePdfDeck(file, cycle.maxSlides);
+  const { file, result: validation } = checked;
   if (!validation.ok) {
-    return discard(
-      NextResponse.json(
-        { error: validation.error, pageCount: validation.pageCount },
-        { status: 400 }
-      )
-    );
+    return discard(NextResponse.json({ error: validation.error }, { status: 400 }));
   }
 
   // Save the bytes that were just checked, not the stored file: that one could be replaced
