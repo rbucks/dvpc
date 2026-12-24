@@ -141,6 +141,7 @@ export default async function AdminPage({
             secondary: tenant.theme.secondary,
           },
         }}
+        canEditDomain={roles.isSuperAdmin}
         activeCycle={serializeCycle(activeCycle)}
         allCycles={allCycles.map(serializeCycle)}
       />

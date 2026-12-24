@@ -144,10 +144,12 @@ function localDatetimeToIso(raw: string): string | null {
 
 export function AdminConsoleClient({
   tenant: initialTenant,
+  canEditDomain,
   activeCycle: initialCycle,
   allCycles: initialAllCycles,
 }: {
   tenant: TenantData;
+  canEditDomain: boolean;
   activeCycle: AdminCycleData;
   allCycles: AdminCycleData[];
 }) {
@@ -561,7 +563,7 @@ export function AdminConsoleClient({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        customDomain: customDomain.trim() || null,
+        ...(canEditDomain ? { customDomain: customDomain.trim() || null } : {}),
         requirePhoneVerification: reqPhone,
         theme: { primary: primaryColor, secondary: secondaryColor },
       }),
@@ -1561,8 +1563,10 @@ export function AdminConsoleClient({
               <input className="portal-input" value={`/${tenant.slug}`} disabled />
             </div>
             <div>
-              <label className="portal-label">Custom Domain</label>
-              <input className="portal-input" value={customDomain} onChange={(e) => setCustomDomain(e.target.value)} placeholder="www.4cdpitch.com" />
+              <label className="portal-label">
+                Custom Domain{canEditDomain ? "" : " (set by a platform super-admin)"}
+              </label>
+              <input className="portal-input" disabled={!canEditDomain} value={customDomain} onChange={(e) => setCustomDomain(e.target.value)} placeholder="www.4cdpitch.com" />
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div>

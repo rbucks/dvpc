@@ -30,6 +30,9 @@ const patchSettingsSchema = z.object({
   marketingContent: z.record(z.string(), z.unknown()).optional(),
 });
 
+const normalizeDomain = (domain: string | null) =>
+  domain?.trim().toLowerCase() || null;
+
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ tenant: string }> }
@@ -61,7 +64,21 @@ export async function PATCH(
   if (parsed.name !== undefined) updates.name = parsed.name.trim();
   if (parsed.shortName !== undefined) updates.shortName = parsed.shortName.trim();
   if (parsed.customDomain !== undefined) {
-    updates.customDomain = parsed.customDomain?.trim().toLowerCase() || null;
+    const customDomain = normalizeDomain(parsed.customDomain);
+    if (customDomain !== normalizeDomain(tenant.customDomain)) {
+      // Sign-up and sign-in are trusted on this domain, so a school's own admins may
+      // see it but not change it.
+      if (!roles.isSuperAdmin) {
+        return NextResponse.json(
+          {
+            error:
+              "Only a platform super-admin can set, change or clear the custom domain. Nothing was saved.",
+          },
+          { status: 403 }
+        );
+      }
+      updates.customDomain = customDomain;
+    }
   }
   if (parsed.requirePhoneVerification !== undefined) {
     updates.requirePhoneVerification = parsed.requirePhoneVerification;
