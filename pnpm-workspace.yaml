@@ -1,0 +1,6 @@
+packages:
+  - "."
+
+# Only install package versions that have been public for at least 7 days.
+# The value is in minutes and also covers indirect dependencies.
+minimumReleaseAge: 10080
