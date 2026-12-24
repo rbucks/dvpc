@@ -433,7 +433,9 @@ async function seed() {
         subtitle: "Diablo Valley College · 2027",
         isActive: true,
         phase: "open",
-        opensAt: new Date("2027-09-15T09:00:00-07:00"),
+        // Set opensAt in the past so the seeded `open` 2027 cycle is immediately usable
+        // for local dev testing while `opensAt` enforcement is active. Update in Admin for prod.
+        opensAt: new Date("2026-01-01T09:00:00-08:00"),
         deadlineAt: new Date("2027-11-01T23:59:59-07:00"),
         finalistsAnnouncedAt: new Date("2027-11-05T09:00:00-07:00"),
         finalEventAt: new Date("2027-11-19T08:30:00-08:00"),

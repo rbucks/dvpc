@@ -9,6 +9,13 @@ import {
   cycleRoles,
   user as userTable,
 } from "@/db/schema";
+import {
+  isDeadlineOpenForCycle as isDeadlineOpenForCycleDomain,
+  getCycleApplicationWindowStatus,
+  isFinalistActionLocked,
+} from "@/lib/domain/cycle";
+
+export { getCycleApplicationWindowStatus, isFinalistActionLocked };
 
 export type AppUser = typeof userTable.$inferSelect;
 export type TenantRow = typeof tenants.$inferSelect;
@@ -175,13 +182,5 @@ export function isDeadlineOpenForCycle(
   cycle: CycleRow,
   overrideUntil?: Date | null
 ): boolean {
-  const now = new Date();
-  if (overrideUntil && overrideUntil.getTime() > now.getTime()) {
-    return true;
-  }
-  if (cycle.phase !== "open") return false;
-  if (cycle.deadlineAt && cycle.deadlineAt.getTime() < now.getTime()) {
-    return false;
-  }
-  return true;
+  return isDeadlineOpenForCycleDomain(cycle, overrideUntil);
 }

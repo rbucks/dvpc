@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { desc, eq, isNull, or } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { communicationLogs } from "@/db/schema";
 import {
@@ -27,12 +27,7 @@ export async function GET(
   const logs = await db
     .select()
     .from(communicationLogs)
-    .where(
-      or(
-        eq(communicationLogs.tenantId, tenant.id),
-        isNull(communicationLogs.tenantId)
-      )
-    )
+    .where(eq(communicationLogs.tenantId, tenant.id))
     .orderBy(desc(communicationLogs.createdAt))
     .limit(100);
 

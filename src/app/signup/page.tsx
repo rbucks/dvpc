@@ -9,6 +9,10 @@ function SignupForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextUrl = searchParams.get("next") || "/4cd/apply";
+  const tenantParam = searchParams.get("tenant") || "";
+  const querySuffix = tenantParam
+    ? `next=${encodeURIComponent(nextUrl)}&tenant=${encodeURIComponent(tenantParam)}`
+    : `next=${encodeURIComponent(nextUrl)}`;
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -36,7 +40,7 @@ function SignupForm() {
         return;
       }
 
-      router.push(`/verify-phone?next=${encodeURIComponent(nextUrl)}`);
+      router.push(`/verify-phone?${querySuffix}`);
       router.refresh();
     } catch {
       setError("Signup failed. Please try again.");
@@ -83,7 +87,7 @@ function SignupForm() {
             <span>The 4CD Pitch Competition</span>
           </Link>
           <Link
-            href={`/login?next=${encodeURIComponent(nextUrl)}`}
+            href={`/login?${querySuffix}`}
             className="cta-btn ghost sm"
             style={{ color: "#fff", borderColor: "rgba(255,255,255,0.4)" }}
           >
@@ -227,7 +231,7 @@ function SignupForm() {
           >
             Already have an account?{" "}
             <Link
-              href={`/login?next=${encodeURIComponent(nextUrl)}`}
+              href={`/login?${querySuffix}`}
               style={{ color: "var(--green)", fontWeight: 700 }}
             >
               Sign in →

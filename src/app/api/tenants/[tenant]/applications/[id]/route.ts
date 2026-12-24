@@ -8,6 +8,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
   isDeadlineOpenForCycle,
+  isFinalistActionLocked,
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
 import { newId } from "@/lib/id";
@@ -133,6 +134,15 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    if (isFinalistActionLocked(cycle.phase)) {
+      return NextResponse.json(
+        {
+          error:
+            "Finalist attendance confirmations and withdrawals are locked once the live final begins.",
+        },
+        { status: 403 }
+      );
+    }
     const now = new Date();
     const [updated] = await db
       .update(applications)
@@ -151,6 +161,15 @@ export async function PATCH(
   }
 
   if (app.status === "finalist" && parsed.youtubeVideoUrl !== undefined) {
+    if (isFinalistActionLocked(cycle.phase)) {
+      return NextResponse.json(
+        {
+          error:
+            "Finalist video links are locked once the live final begins.",
+        },
+        { status: 403 }
+      );
+    }
     const cleaned = parsed.youtubeVideoUrl?.trim() || null;
     if (cleaned) {
       try {

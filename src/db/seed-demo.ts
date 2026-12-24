@@ -472,7 +472,8 @@ async function seedDemo() {
       subtitle: "Sierra Valley College · 2027",
       isActive: true,
       phase: "open",
-      opensAt: new Date("2027-09-01T09:00:00-07:00"),
+      // Set opensAt in the past so the seeded `open` demo cycle is immediately usable locally.
+      opensAt: new Date("2026-01-01T09:00:00-08:00"),
       deadlineAt: new Date("2027-11-10T23:59:59-08:00"),
       finalistsAnnouncedAt: new Date("2027-11-14T09:00:00-08:00"),
       finalEventAt: new Date("2027-11-28T09:00:00-08:00"),

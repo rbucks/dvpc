@@ -1,9 +1,11 @@
+import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, applicationMembers, cycles } from "@/db/schema";
 import {
   getCurrentUser,
+  getCycleApplicationWindowStatus,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
@@ -59,6 +61,56 @@ export default async function EditApplicationPage({
         timeZone: "America/Los_Angeles",
       }).format(cycle.deadlineAt)} PT`
     : "See schedule";
+
+  const windowStatus = getCycleApplicationWindowStatus(
+    cycle,
+    app.deadlineOverrideUntil
+  );
+  const canEditStatus = app.status === "draft" || app.status === "submitted";
+
+  if (!windowStatus.isOpen || !canEditStatus) {
+    return (
+      <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
+        <PortalNav
+          tenantSlug={tenant.slug}
+          tenantName={tenant.shortName}
+          logoUrl={tenant.theme.logoLightUrl}
+          cycleYear={cycle.year}
+          cyclePhase={cycle.phase}
+          user={user}
+          roles={roles}
+        />
+        <main style={{ maxWidth: 680, margin: "56px auto", padding: "0 24px" }}>
+          <div className="portal-card" style={{ display: "grid", gap: 14 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <span className="portal-badge amber">Editing Locked</span>
+              <span className="portal-badge">{app.status.replace("_", " ")}</span>
+              <span className="portal-badge">{cycle.year}</span>
+            </div>
+            <h1
+              className="font-display"
+              style={{ fontSize: 38, lineHeight: 1, color: "var(--navy)", margin: 0 }}
+            >
+              {app.businessName}
+            </h1>
+            <p style={{ margin: 0, color: "var(--ink-2)" }}>
+              {!canEditStatus
+                ? `This entry is currently "${app.status.replace("_", " ")}" and can no longer be edited here.`
+                : `Applications for the ${cycle.year} ${tenant.name} are currently closed (deadline: ${deadlineLabel}).`}
+            </p>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <Link href={`/${tenant.slug}/dashboard`} className="cta-btn">
+                Back to Dashboard →
+              </Link>
+              <Link href={`/${tenant.slug}`} className="cta-btn ghost">
+                Competition Homepage
+              </Link>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--paper)" }}>

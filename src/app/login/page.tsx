@@ -9,6 +9,10 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextUrl = searchParams.get("next") || "/4cd/dashboard";
+  const tenantParam = searchParams.get("tenant") || "";
+  const querySuffix = tenantParam
+    ? `next=${encodeURIComponent(nextUrl)}&tenant=${encodeURIComponent(tenantParam)}`
+    : `next=${encodeURIComponent(nextUrl)}`;
 
   const [mode, setMode] = useState<"password" | "magic">("password");
   const [email, setEmail] = useState("");
@@ -89,7 +93,7 @@ function LoginForm() {
             <span>The 4CD Pitch Competition</span>
           </Link>
           <Link
-            href={`/signup?next=${encodeURIComponent(nextUrl)}`}
+            href={`/signup?${querySuffix}`}
             className="cta-btn sm"
           >
             Create account
@@ -229,7 +233,7 @@ function LoginForm() {
           >
             New applicant?{" "}
             <Link
-              href={`/signup?next=${encodeURIComponent(nextUrl)}`}
+              href={`/signup?${querySuffix}`}
               style={{ color: "var(--green)", fontWeight: 700 }}
             >
               Create a student account →

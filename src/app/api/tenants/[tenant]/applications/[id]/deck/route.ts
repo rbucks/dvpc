@@ -6,6 +6,7 @@ import {
   getCurrentUser,
   getTenantBySlug,
   isDeadlineOpenForCycle,
+  isFinalistActionLocked,
   isPhoneVerifiedForTenant,
 } from "@/lib/session";
 import { validatePdfDeck } from "@/lib/domain/pdf";
@@ -71,6 +72,15 @@ export async function POST(
     if (app.status !== "finalist") {
       return NextResponse.json(
         { error: "Final-draft decks can only be uploaded by finalists." },
+        { status: 403 }
+      );
+    }
+    if (isFinalistActionLocked(cycle.phase)) {
+      return NextResponse.json(
+        {
+          error:
+            "Final-draft deck uploads are locked once the live final begins.",
+        },
         { status: 403 }
       );
     }

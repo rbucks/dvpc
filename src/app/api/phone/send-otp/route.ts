@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { phoneVerifications } from "@/db/schema";
+import { phoneVerifications, tenants } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
 import {
   normalizePhoneToE164,
@@ -19,6 +19,7 @@ export const runtime = "nodejs";
 const bodySchema = z.object({
   phoneNumber: z.string().min(7).max(32),
   tenantId: z.string().optional(),
+  tenantSlug: z.string().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -84,10 +85,30 @@ export async function POST(req: NextRequest) {
     expiresAt,
   });
 
+  // Resolve tenant context so SMS logs stay strictly scoped to the tenant
+  let resolvedTenant: { id: string; name: string; shortName: string } | null =
+    null;
+  if (parsed.tenantId) {
+    const [row] = await db
+      .select({ id: tenants.id, name: tenants.name, shortName: tenants.shortName })
+      .from(tenants)
+      .where(eq(tenants.id, parsed.tenantId))
+      .limit(1);
+    resolvedTenant = row ?? null;
+  } else if (parsed.tenantSlug) {
+    const [row] = await db
+      .select({ id: tenants.id, name: tenants.name, shortName: tenants.shortName })
+      .from(tenants)
+      .where(eq(tenants.slug, parsed.tenantSlug.toLowerCase().trim()))
+      .limit(1);
+    resolvedTenant = row ?? null;
+  }
+
+  const brandLabel = resolvedTenant?.name || "Pitch Competition Portal";
   const smsResult = await sendSms({
-    tenantId: parsed.tenantId ?? null,
+    tenantId: resolvedTenant?.id ?? null,
     to: e164,
-    body: `Your 4CD Pitch Competition verification code is ${code}. It expires in ${OTP_EXPIRY_MINUTES} minutes.`,
+    body: `Your ${brandLabel} verification code is ${code}. It expires in ${OTP_EXPIRY_MINUTES} minutes.`,
   });
 
   if (!smsResult.ok) {

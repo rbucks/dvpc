@@ -1,9 +1,77 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { magicLink } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { sendEmail } from "@/lib/comms";
+
+const RESERVED_AUTH_SEGMENTS = new Set([
+  "login",
+  "signup",
+  "verify-phone",
+  "forgot-password",
+  "reset-password",
+  "account",
+  "platform",
+  "invite",
+  "api",
+]);
+
+function extractTenantSlugFromUrlString(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw, "http://localhost:3000");
+    const explicit = u.searchParams.get("tenant");
+    if (explicit && /^[a-z0-9-]+$/i.test(explicit)) {
+      return explicit.toLowerCase();
+    }
+    const nested =
+      u.searchParams.get("callbackURL") ||
+      u.searchParams.get("next") ||
+      u.searchParams.get("redirectTo");
+    if (nested) {
+      const fromNested = extractTenantSlugFromUrlString(nested);
+      if (fromNested) return fromNested;
+    }
+    const first = u.pathname.split("/").filter(Boolean)[0];
+    if (
+      first &&
+      !RESERVED_AUTH_SEGMENTS.has(first.toLowerCase()) &&
+      /^[a-z0-9-]+$/i.test(first)
+    ) {
+      return first.toLowerCase();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function resolveTenantIdFromAuthContext(
+  url?: string,
+  requestOrCtx?: Request | { request?: Request; headers?: Headers } | null
+): Promise<string | null> {
+  const req =
+    requestOrCtx && "request" in requestOrCtx
+      ? requestOrCtx.request
+      : requestOrCtx instanceof Request
+      ? requestOrCtx
+      : undefined;
+  const hdrs =
+    requestOrCtx && "headers" in requestOrCtx ? requestOrCtx.headers : req?.headers;
+  const slug =
+    extractTenantSlugFromUrlString(url) ||
+    extractTenantSlugFromUrlString(hdrs?.get("referer")) ||
+    extractTenantSlugFromUrlString(req?.url);
+  if (!slug) return null;
+  const [tenant] = await db
+    .select({ id: schema.tenants.id })
+    .from(schema.tenants)
+    .where(eq(schema.tenants.slug, slug))
+    .limit(1);
+  return tenant?.id ?? null;
+}
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -85,8 +153,10 @@ export const auth = betterAuth({
   plugins: [
     magicLink({
       expiresIn: 60 * 15,
-      sendMagicLink: async ({ email, url }) => {
+      sendMagicLink: async ({ email, url }, request) => {
+        const tenantId = await resolveTenantIdFromAuthContext(url, request);
         await sendEmail({
+          tenantId,
           to: email,
           subject: "Your sign-in link — Pitch Competition Portal",
           text: `Click the link below to sign in (valid for 15 minutes):\n\n${url}\n\nIf you didn't request this link, you can safely ignore this email.`,

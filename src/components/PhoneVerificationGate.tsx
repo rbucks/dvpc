@@ -6,6 +6,7 @@ import { CheckCircle2, Phone, ShieldCheck } from "lucide-react";
 interface PhoneVerificationGateProps {
   initialPhone?: string | null;
   tenantId?: string;
+  tenantSlug?: string;
   onVerified?: (phoneE164: string) => void;
   title?: string;
 }
@@ -13,6 +14,7 @@ interface PhoneVerificationGateProps {
 export function PhoneVerificationGate({
   initialPhone,
   tenantId,
+  tenantSlug,
   onVerified,
   title = "Verify your mobile phone number",
 }: PhoneVerificationGateProps) {
@@ -42,6 +44,7 @@ export function PhoneVerificationGate({
         body: JSON.stringify({
           phoneNumber: phoneInput,
           tenantId,
+          tenantSlug,
         }),
       });
       const data = await res.json();

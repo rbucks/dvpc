@@ -7,6 +7,7 @@ import {
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
+  isDeadlineOpenForCycle,
 } from "@/lib/session";
 import { PortalNav } from "@/components/PortalNav";
 import { ApplicantDashboardClient } from "@/components/ApplicantDashboardClient";
@@ -37,7 +38,12 @@ export default async function TenantDashboardPage({
       summary: applications.summary,
       college: applications.college,
       status: applications.status,
+      deadlineOverrideUntil: applications.deadlineOverrideUntil,
       cycleYear: cycles.year,
+      cyclePhase: cycles.phase,
+      cycleOpensAt: cycles.opensAt,
+      cycleDeadlineAt: cycles.deadlineAt,
+      cycleMaxSlides: cycles.maxSlides,
       initialDeckUrl: applications.initialDeckUrl,
       initialDeckSlideCount: applications.initialDeckSlideCount,
       finalDeckUrl: applications.finalDeckUrl,
@@ -57,6 +63,40 @@ export default async function TenantDashboardPage({
       )
     )
     .orderBy(desc(applications.updatedAt));
+
+  const activeCycleOpen = activeCycle
+    ? isDeadlineOpenForCycle(activeCycle)
+    : false;
+
+  const formattedApps = appRows.map((a) => ({
+    id: a.id,
+    businessName: a.businessName,
+    summary: a.summary,
+    college: a.college,
+    status: a.status,
+    cycleYear: a.cycleYear,
+    cyclePhase: a.cyclePhase,
+    cycleMaxSlides: a.cycleMaxSlides,
+    canEdit:
+      (a.status === "draft" || a.status === "submitted") &&
+      isDeadlineOpenForCycle(
+        {
+          phase: a.cyclePhase,
+          opensAt: a.cycleOpensAt,
+          deadlineAt: a.cycleDeadlineAt,
+        } as Parameters<typeof isDeadlineOpenForCycle>[0],
+        a.deadlineOverrideUntil
+      ),
+    initialDeckUrl: a.initialDeckUrl,
+    initialDeckSlideCount: a.initialDeckSlideCount,
+    finalDeckUrl: a.finalDeckUrl,
+    finalDeckSlideCount: a.finalDeckSlideCount,
+    youtubeVideoUrl: a.youtubeVideoUrl,
+    finalistConfirmed: a.finalistConfirmed,
+    pitchOrder: a.pitchOrder,
+    awardRank: a.awardRank,
+    isPeoplesChoiceWinner: a.isPeoplesChoiceWinner,
+  }));
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--paper)" }}>
@@ -83,10 +123,11 @@ export default async function TenantDashboardPage({
                 year: activeCycle.year,
                 phase: activeCycle.phase,
                 maxSlides: activeCycle.maxSlides,
+                isOpen: activeCycleOpen,
               }
             : null
         }
-        applications={appRows}
+        applications={formattedApps}
       />
     </div>
   );

@@ -253,6 +253,7 @@ export function ApplicationFormClient({
         </div>
         <PhoneVerificationGate
           tenantId={tenantId}
+          tenantSlug={tenantSlug}
           initialPhone={initialPhoneNumber}
           onVerified={() => {
             setPhoneVerified(true);

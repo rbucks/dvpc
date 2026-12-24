@@ -1,6 +1,8 @@
 import { put } from "@vercel/blob";
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { validateUploadKeySegments } from "@/lib/domain/uploads";
 
 export const LOCAL_UPLOAD_ROOT = path.resolve(process.cwd(), ".local-uploads");
 
@@ -21,7 +23,13 @@ export async function uploadPdfFile(params: {
   const contentType = params.contentType || "application/pdf";
 
   if (process.env.BLOB_READ_WRITE_TOKEN) {
-    const result = await put(safeKey, params.buffer, {
+    // Note: @vercel/blob@1.x only supports `access: "public"` (no private/signed mode yet).
+    // We combine `addRandomSuffix: true` with a random unguessable prefix segment so URLs
+    // cannot be enumerated; if strict private storage is required later, migrate to an
+    // S3/R2 bucket or private blob tier behind `/api/uploads/[...key]`.
+    const randomToken = crypto.randomBytes(12).toString("hex");
+    const blobKey = `${randomToken}/${safeKey}`;
+    const result = await put(blobKey, params.buffer, {
       access: "public",
       contentType,
       addRandomSuffix: true,
@@ -40,16 +48,18 @@ export async function uploadPdfFile(params: {
 
 export async function readLocalUpload(
   keySegments: string[]
-): Promise<{ buffer: Buffer; resolvedPath: string } | null> {
-  const safeKey = sanitizeKey(keySegments.join("/"));
-  if (!safeKey) return null;
-  const resolved = path.resolve(LOCAL_UPLOAD_ROOT, safeKey);
+): Promise<{ buffer: Buffer; resolvedPath: string; normalizedKey: string } | null> {
+  const checked = validateUploadKeySegments(keySegments, LOCAL_UPLOAD_ROOT);
+  if (!checked.ok || !checked.normalizedKey) {
+    return null;
+  }
+  const resolved = path.resolve(LOCAL_UPLOAD_ROOT, checked.normalizedKey);
   if (!resolved.startsWith(LOCAL_UPLOAD_ROOT + path.sep)) {
     return null;
   }
   try {
     const buffer = await fs.readFile(resolved);
-    return { buffer, resolvedPath: resolved };
+    return { buffer, resolvedPath: resolved, normalizedKey: checked.normalizedKey };
   } catch {
     return null;
   }
