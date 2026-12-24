@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { cycleRoles, user as userTable } from "@/db/schema";
 import {
@@ -103,7 +103,13 @@ export async function POST(
       })
       .onConflictDoUpdate({
         target: [cycleRoles.cycleId, cycleRoles.invitedEmail, cycleRoles.role],
+        // Someone still active keeps the entry. Otherwise it goes back to the invited
+        // address: whoever accepted the earlier link may have been a different person.
         set: {
+          userId: sql`CASE WHEN ${cycleRoles.isActive} AND ${cycleRoles.userId} IS NOT NULL
+            THEN ${cycleRoles.userId} ELSE excluded.user_id END`,
+          acceptedAt: sql`CASE WHEN ${cycleRoles.isActive} AND ${cycleRoles.userId} IS NOT NULL
+            THEN ${cycleRoles.acceptedAt} ELSE excluded.accepted_at END`,
           isActive: true,
           isStandIn: parsed.isStandIn,
           displayName: parsed.displayName?.trim() || existingUser?.name || email,
