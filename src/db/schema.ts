@@ -395,6 +395,28 @@ export const applicationMembers = pgTable(
 
 // ---------- Round 1: Screening ----------
 
+/**
+ * Permission to upload one deck, given before the file is sent straight to storage. It is
+ * used up when the file is attached. An entry has at most one for each kind of deck, so a
+ * new upload replaces one that was never finished.
+ */
+export const deckUploads = pgTable(
+  "deck_uploads",
+  {
+    id: text("id").primaryKey(),
+    applicationId: text("application_id")
+      .notNull()
+      .references(() => applications.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"initial" | "final">().notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [uniqueIndex("deck_uploads_app_kind_uq").on(t.applicationId, t.kind)]
+);
+
 export const screeningAssignments = pgTable(
   "screening_assignments",
   {
