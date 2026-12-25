@@ -1,6 +1,6 @@
 # Runbook — Launching and Running the 4CD Pitch Competition
 
-Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`)** rather than by editing HTML files. The homepage (`/` and `/4cd`), timelines, prizes, agenda, keynote, rubrics, Current Finalists showcase, People's Choice voting, and winners archive all update straight from Postgres.
+Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`)** rather than by editing HTML files. The homepage (`/` and `/4cd`), timelines, prizes, agenda, keynote, Current Finalists showcase, People's Choice voting, and winners archive all update straight from Postgres. The scoring rubrics cannot be changed in the console: each cycle has the ones it was created with.
 
 ---
 
@@ -260,7 +260,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 - **Removing or deactivating a judge** keeps every score they submitted. **Deliberation & Results** marks those as from a removed judge and still counts them in the averages. Their drafts do not count. If the same person comes back with the same account, by **Reactivate** or a new invite to the same address, they are an ordinary judge again with the scores they had. If they come back with a different account, both sets of scores count, so invite the address they used before.
 - **Missing scores:** above the winners in **Deliberation & Results**, and again before you publish, the console names each judge whose score for a team is not in: no score, only a draft, or an invite not accepted. It is a warning. You can still go on. A stand-in is listed only once they have started scoring. To clear a judge who will not come, **Deactivate** their entry.
 - **Averages and ties:** averages have two decimals, and ranks use the same two decimals. Teams that show the same average have the same rank, and in the final a **Tie** mark. With fewer than 13 judges, that means their averages really are equal. The console does not break ties: the organizer chooses.
-- **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again. If the deleted score had been submitted, **Deliberation & Results** and the publish confirmation name the judge and the team, because the averages have changed.
+- **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again; section 4 has the way to undo a real mistake in the database. If the deleted score had been submitted, **Deliberation & Results** and the publish confirmation name the judge and the team, because the averages have changed.
 - **Judging closes when results are published.** Judges can still look at their scores, but the site refuses new scores, drafts and recusals. **Save Draft Awards** takes the results down again and judging can go on; judges reload the page first.
 - **Decks after a recusal:** a screener or judge who recuses can no longer open that team's decks, in either role, even with a link they had saved. A copy they downloaded, or a link the team gave to its own slides elsewhere, cannot be taken back. An organizer who recuses as a judge can still open decks as an organizer.
 - **One account with two judge entries** (for example, invited at two addresses and both links opened in one account) counts as one judge. The roster marks both entries, and **Deliberation & Results** names them. The entry that counts is the ordinary one rather than a stand-in one, then the one accepted first; only its name is shown. The person stays a judge until every entry of theirs is removed or deactivated. An invite nobody has accepted belongs to no account yet, so it is listed as missing even if it was meant for the same person: remove it.
@@ -279,7 +279,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 
 **On the day, before doors open**
 
-4. Take a backup (section 1, step 11). Do not deploy, migrate or change settings until the results are out.
+4. Take a backup (section 1, step 11). Until the results are out, do not deploy, merge into `main`, migrate, change settings, or roll back (section 7 says why).
 5. In **Overview & Cycle**, set the phase to `final`. From then on finalists can no longer change their deck, confirm or withdraw.
 6. On the venue's network, have every judge sign in and open the first deck. Keep the decks on a laptop as well, in case the network fails.
 7. Show the vote QR code from **Deliberation & Results** on the big screen and scan it with a phone that uses mobile data.
@@ -292,11 +292,37 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 **Before the awards**
 
 10. Click **Close Voting**.
-11. In **Deliberation & Results**, wait until the yellow notice about missing scores is gone, or decide to go on without the scores it names. Drafts do not count.
-12. Let **one** person choose the winners and publish. Read all four names in the confirmation aloud to a second person first.
-13. Open the homepage on a phone and check the winners there before announcing them.
+11. In **Deliberation & Results**, wait until the yellow notice about missing scores is gone, or decide to go on without the scores it names. Drafts do not count. Press **Refresh Live Scores** to update it: the page does not update by itself.
+12. Tell the judges to **stop**: no more scores, changes or recusals. Wait until each has said they are done.
+13. Press **Refresh Live Scores** once more, and only then choose the winners. Look at the ranks, any **Tie**, and any notice that a recusal removed a submitted score.
+14. Let **one** person choose the winners and publish. The confirmation loads the newest warnings and vote counts, but not the averages. Read all four names in it aloud to a second person first. If it shows a warning you have not seen, or a judge has changed anything, cancel and go back to 13.
+15. Open the homepage on a phone and check the winners there before announcing them. From now on the site refuses new scores, drafts and recusals from judges.
 
-If something is wrong after publishing, choose the right winners and publish again. The homepage shows the new ones at once.
+**If something is wrong after publishing**
+
+- **A wrong winner:** choose the right winners and press **Publish Results to Homepage** again. The homepage shows the new ones at once, and judging stays closed.
+- **A judge must still change a score:** press **Save Draft Awards**. This **takes the results down**: the homepage shows neither winners nor finalists until you publish again. Judges reload their page and can go on. Afterwards start again at 12.
+- So do not press **Save Draft Awards** after publishing unless you want that.
+
+**If a judge recused from a team by mistake**
+
+The site cannot undo it. Whoever runs the database can, in Neon's SQL Editor for the production database. First list the recusals of the active cycle:
+
+```sql
+SELECT r.id, a.business_name, u.name AS judge, u.email, r.reason, r.removed_score, r.created_at
+FROM judge_recusals r
+JOIN applications a ON a.id = r.application_id JOIN "user" u ON u.id = r.judge_user_id
+JOIN cycles c ON c.id = r.cycle_id JOIN tenants t ON t.id = r.tenant_id
+WHERE t.slug = '4cd' AND c.is_active ORDER BY r.created_at DESC;
+```
+
+Check the team and the judge with a second person, copy the `id` of that one row, and delete it:
+
+```sql
+DELETE FROM judge_recusals WHERE id = '<id from the list>';
+```
+
+It must say that **one** row was deleted. The judge reloads the page and can open the deck and score the team again. **The score they had given does not come back**, not even a draft: they must enter it again and submit. Until they do, they are listed under missing scores. Do this only for a real mistake, not to bring back a judge with a conflict of interest.
 
 ---
 
