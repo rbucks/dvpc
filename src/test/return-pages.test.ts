@@ -45,8 +45,6 @@ it("someone sent to sign in before phone verification keeps only a safe page", a
 
 describe.each(ELSEWHERE)("a return address in an emailed link: %j", (callbackURL) => {
   const goesTo = (res: Response) => new URL(res.headers.get("location") ?? "/", BASE).origin;
-  // better-auth lets these three through. A browser opens each as a page on this site.
-  const staysHere = ["/%255Cevil.example", "/%252Fevil.example", "/..//evil.example"].includes(callbackURL);
   it("cannot lead to another site", async () => {
     const email = `m${ELSEWHERE.indexOf(callbackURL)}@school.edu`;
     const { cookie } = await signUp(email);
@@ -57,15 +55,37 @@ describe.each(ELSEWHERE)("a return address in an emailed link: %j", (callbackURL
       ["/request-password-reset", { email, redirectTo: callbackURL }],
     ] as const) {
       const { status } = await authRequest(path, { body, cookie });
-      if (!staysHere) expect(status, path).toBe(403);
+      expect(status, path).toBe(403);
     }
     // The link that was sent, with its return address changed.
     const link = new URL(lastLink(email));
     link.searchParams.set("callbackURL", callbackURL);
     const opened = await authRequest(String(link));
     expect(goesTo(opened)).toBe(BASE);
-    if (!staysHere) expect(cookieFrom(opened)).toBe("");
+    expect(cookieFrom(opened)).toBe("");
   });
+
+  // An out-of-date link sends people on by a different way.
+  it.each(["/verify-email", "/magic-link/verify", "/reset-password/old"])("cannot lead there from an out-of-date %s link", async (path) => {
+    for (const field of ["callbackURL", "errorCallbackURL", "newUserCallbackURL"]) {
+      for (const address of [callbackURL, `/x/../${callbackURL}`, `${BASE}${callbackURL}`]) {
+        const query = new URLSearchParams({ token: "old", callbackURL: "/", [field]: address });
+        expect(goesTo(await authRequest(`${path}?${query}`)), `${field} ${address}`).toBe(BASE);
+      }
+    }
+  });
+});
+
+it("control: out-of-date and working links still lead to pages on this site", async () => {
+  const old = await authRequest("/verify-email?token=old&callbackURL=%2Fback%2Fjudge%3Fx%3D1");
+  expect(new URL(old.headers.get("location")!, BASE).href).toMatch(`${BASE}/back/judge?x=1&error=`);
+  const email = "works@school.edu";
+  for (const callbackURL of ["/back/dashboard?emailVerified=1", `${BASE}/back/dashboard`]) {
+    expect((await authRequest("/sign-in/magic-link", { body: { email, callbackURL } })).status).toBe(200);
+    const opened = await authRequest(lastLink(email));
+    expect(new URL(opened.headers.get("location")!, BASE).href).toBe(new URL(callbackURL, BASE).href);
+    expect(cookieFrom(opened)).not.toBe("");
+  }
 });
 
 it.each(ELSEWHERE)("the short address resolver does not go to %j", async (to) => {

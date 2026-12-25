@@ -1,5 +1,5 @@
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink } from "better-auth/plugins";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -13,6 +13,7 @@ import {
 import { sendEmail } from "@/lib/comms";
 import { html } from "@/lib/domain/email-html";
 import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
+import { safeNextPath } from "@/lib/domain/safe-next";
 import { clearPhone, deletePhoneCodes, NO_PHONE } from "@/lib/phone-lock";
 import { authSecret, setting } from "@/lib/settings";
 import { trustedOriginsFor } from "@/lib/trusted-origins";
@@ -61,6 +62,24 @@ function withCleanName<T extends { name?: string }>(data: T): T {
   return { ...data, name };
 }
 
+/**
+ * Stops an auth request whose return address could lead to another site. better-auth has a
+ * check of its own, but lets "/..//evil.com" through and then sends people to "//evil.com"
+ * when a link is out of date. It also refuses full addresses of other sites, so only the
+ * path of a full address is checked here.
+ */
+const checkReturnAddress = createAuthMiddleware(async (ctx) => {
+  const sent = { ...ctx.query, ...ctx.body };
+  for (const field of ["callbackURL", "errorCallbackURL", "newUserCallbackURL", "redirectTo"]) {
+    const address = sent[field];
+    if (address === undefined || address === null) continue;
+    const path = String(address).replace(/^https?:\/\/[^/\\?#]+(?=\/|$)/i, "") || "/";
+    if (typeof address !== "string" || !safeNextPath(path, "")) {
+      throw new APIError("FORBIDDEN", { message: "That return address is not allowed." });
+    }
+  }
+});
+
 /*
  * None of the emails below contains the account's name. Anyone can sign up with someone
  * else's address and then have these sent to it, with any text they like as the name.
@@ -74,6 +93,7 @@ const MAGIC_LINK_PATH = "/magic-link/verify";
 
 export const auth = betterAuth({
   database: authDatabase,
+  hooks: { before: checkReturnAddress },
   databaseHooks: {
     session: {
       create: { before: async (_session, ctx) => mayCreateSession(ctx?.path) },
