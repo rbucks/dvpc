@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, ShieldAlert } from "lucide-react";
+import { RecusalWarning } from "@/components/RecusalWarning";
 import type { RubricCriterion } from "@/lib/domain/rubric";
 
 interface ScreeningItem {
@@ -68,6 +69,7 @@ export function ScreenerWorkspaceClient({
     setMsg(null);
     setErr(null);
     setShowRecuse(false);
+    setRecuseReason("");
   }
 
   const maxPts = rubric.reduce((s, r) => s + r.maxPoints, 0);
@@ -421,15 +423,20 @@ export function ScreenerWorkspaceClient({
                   </button>
                 ) : (
                   <div style={{ border: "1px solid #dc2626", background: "#fff", padding: 12, display: "grid", gap: 8 }}>
-                    <label className="portal-label" style={{ color: "#991b1b" }}>Reason for recusal</label>
+                    <RecusalWarning hasScore={selected.myScore !== null} />
+                    <label className="portal-label" htmlFor="recuse-reason" style={{ color: "#991b1b" }}>
+                      Reason for recusal
+                    </label>
                     <input
+                      id="recuse-reason"
                       className="portal-input"
                       value={recuseReason}
+                      maxLength={500}
                       onChange={(e) => setRecuseReason(e.target.value)}
                       placeholder="e.g., Family member / current student in my section"
                     />
                     <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" className="cta-btn danger sm" onClick={submitRecusal} disabled={saving}>
+                      <button type="button" className="cta-btn danger sm" onClick={submitRecusal} disabled={saving || recuseReason.trim().length < 3}>
                         Confirm Recusal
                       </button>
                       <button type="button" className="cta-btn ghost sm" onClick={() => setShowRecuse(false)}>

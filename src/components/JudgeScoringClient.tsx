@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, ListOrdered } from "lucide-react";
+import { RecusalWarning } from "@/components/RecusalWarning";
 import { JUDGING_CLOSED } from "@/lib/domain/judging";
 import type { RubricCriterion } from "@/lib/domain/rubric";
 
@@ -418,11 +419,7 @@ export function JudgeScoringClient({
                 {canScore &&
                   (recusing ? (
                     <div style={{ border: "1px solid #dc2626", background: "#fff", padding: 12, display: "grid", gap: 8 }}>
-                      <p style={{ margin: 0, fontSize: 14, color: "#991b1b" }}>
-                        You will not be able to score this team
-                        {selected.myScore ? ", and the score you gave it is deleted" : ""}. This
-                        cannot be undone.
-                      </p>
+                      <RecusalWarning hasScore={selected.myScore !== null} />
                       <label className="portal-label" htmlFor="recuse-reason" style={{ color: "#991b1b" }}>
                         Reason for recusal
                       </label>
