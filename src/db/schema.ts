@@ -97,6 +97,8 @@ export interface ArchivedFinalistEntry {
   teamName: string;
   badge: string;
   awardKind?: "winner-1" | "winner-2" | "winner-3" | "winner-pc" | "finalist";
+  /** A second award, for a team that won a place and People's Choice. */
+  secondBadge?: string;
   description: string;
   founders: string;
   collegeOrCity?: string;

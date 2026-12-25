@@ -83,6 +83,11 @@ describe("buildLiveResultBadge & buildLivePublishedEntries", () => {
       badge: "People's Choice · $50",
       awardKind: "winner-pc",
     });
+    expect(buildLiveResultBadge("2nd", true, samplePrizes)).toEqual({
+      badge: "2nd · $500",
+      awardKind: "winner-2",
+      secondBadge: "People's Choice · $50",
+    });
     expect(buildLiveResultBadge(null, false, samplePrizes)).toEqual({
       badge: "Finalist",
       awardKind: "finalist",

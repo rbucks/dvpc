@@ -60,17 +60,23 @@ export function buildLiveResultBadge(
 ): {
   badge: string;
   awardKind: NonNullable<ArchivedFinalistEntry["awardKind"]>;
+  secondBadge?: string;
 } {
   const prizeByRank = new Map<string, string | null>();
   for (const p of prizes) {
     prizeByRank.set(p.rank, formatPrizeAmount(p.amount));
   }
 
+  const choiceAmount = prizeByRank.get("peoples_choice");
+  const choiceBadge = choiceAmount ? `People's Choice · ${choiceAmount}` : "People's Choice";
+  const second = isPeoplesChoiceWinner ? { secondBadge: choiceBadge } : {};
+
   if (awardRank === "1st") {
     const amt = prizeByRank.get("1st");
     return {
       badge: amt ? `1st · ${amt}` : "1st Place",
       awardKind: "winner-1",
+      ...second,
     };
   }
   if (awardRank === "2nd") {
@@ -78,6 +84,7 @@ export function buildLiveResultBadge(
     return {
       badge: amt ? `2nd · ${amt}` : "2nd Place",
       awardKind: "winner-2",
+      ...second,
     };
   }
   if (awardRank === "3rd") {
@@ -85,14 +92,11 @@ export function buildLiveResultBadge(
     return {
       badge: amt ? `3rd · ${amt}` : "3rd Place",
       awardKind: "winner-3",
+      ...second,
     };
   }
   if (isPeoplesChoiceWinner) {
-    const amt = prizeByRank.get("peoples_choice");
-    return {
-      badge: amt ? `People's Choice · ${amt}` : "People's Choice",
-      awardKind: "winner-pc",
-    };
+    return { badge: choiceBadge, awardKind: "winner-pc" };
   }
 
   return { badge: "Finalist", awardKind: "finalist" };
@@ -119,15 +123,14 @@ export function buildLivePublishedEntries(
   });
 
   return sorted.map((r) => {
-    const { badge, awardKind } = buildLiveResultBadge(
+    const awards = buildLiveResultBadge(
       r.awardRank,
       r.isPeoplesChoiceWinner,
       prizes
     );
     return {
       teamName: r.businessName,
-      badge,
-      awardKind,
+      ...awards,
       description: r.summary,
       founders: formatFounderNames(r.members),
       collegeOrCity: r.college,

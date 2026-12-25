@@ -876,6 +876,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                       className={`finalist ${entry.awardKind ?? "finalist"}`}
                     >
                       <div className="rank-badge">{entry.badge}</div>
+                      {entry.secondBadge && <div className="rank-badge">{entry.secondBadge}</div>}
                       <h4>{entry.teamName}</h4>
                       <p>{entry.description}</p>
                       {(entry.founders || entry.collegeOrCity) && (
