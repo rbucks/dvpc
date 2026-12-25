@@ -18,7 +18,7 @@ import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { isFinalistActionLocked } from "@/lib/domain/cycle";
 import { canWithdrawApplication } from "@/lib/domain/application";
-import { uploadDeck } from "@/lib/upload-deck";
+import { STILL_CHECKING, uploadDeck } from "@/lib/upload-deck";
 
 interface AppSummary {
   id: string;
@@ -211,7 +211,9 @@ export function ApplicantDashboardClient({
     setErrorMsg(null);
     setFailedDeck(null);
     setFeedback("Uploading your final deck. Please keep this page open.");
-    const result = await uploadDeck(tenantSlug, appId, "final", file);
+    const result = await uploadDeck(tenantSlug, appId, "final", file, () =>
+      setFeedback(STILL_CHECKING)
+    );
     setBusyId(null);
     if (!result.ok) {
       setFeedback(null);

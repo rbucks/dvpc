@@ -20,7 +20,7 @@ import {
 import { hideDraftAwards } from "@/lib/domain/results";
 import { readJson } from "@/lib/request-body";
 import { getCaller } from "@/lib/session";
-import { deleteUnused, readAtMost, uploadPdfFile } from "@/lib/storage";
+import { deleteUnused, hasArrived, readAtMost, uploadPdfFile } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -72,6 +72,19 @@ export async function POST(
   const refused = refuseUpload(kind, app, cycle, receivedAt);
   if (refused) return discard(refused);
 
+  // The time above counts only for a file that is already here. The store never replaces a
+  // file, so what is read after a wait is what had arrived when this request did.
+  try {
+    if (!(await hasArrived(incoming))) {
+      return NextResponse.json(
+        { error: "Your deck didn't arrive. Please try again." },
+        { status: 409 }
+      );
+    }
+  } catch (error) {
+    return storageFailed(error);
+  }
+
   let turn: { value: { file: Buffer; result: PdfValidationResult } | "missing" } | NoTurn;
   try {
     turn = await whenPdfCheckIsFree(caller.user.id, async () => {
@@ -86,7 +99,7 @@ export async function POST(
   // The upload is still there in both cases, so the same request can simply be made again.
   if (turn === "own check running") {
     return NextResponse.json(
-      { error: "Your last check is still running. Please wait a moment and try again." },
+      { error: "Your last deck is still being checked, so this one is not attached yet. Please wait a minute and try again." },
       { status: 429 }
     );
   }
@@ -97,12 +110,8 @@ export async function POST(
     );
   }
   const checked = turn.value;
-  if (checked === "missing") {
-    return NextResponse.json(
-      { error: "Your deck didn't arrive. Please try again." },
-      { status: 409 }
-    );
-  }
+  // An earlier request used this upload while this one waited.
+  if (checked === "missing") return uploadIsOver();
   const { file, result: validation } = checked;
   if (!validation.ok) {
     return discard(NextResponse.json({ error: validation.error }, { status: 400 }));
@@ -120,10 +129,12 @@ export async function POST(
     return storageFailed(error);
   }
 
+  let permissionLeft = true;
   const result = await whileSignedIn(caller, async (tx) => {
     const locked = await lockForUpload(tx, caller, tenant.id, app.id, kind, receivedAt);
     // Deleting the permission uses it up, so only one request can ever attach this file.
     const [permission] = await tx.delete(deckUploads).where(thisUpload).returning();
+    permissionLeft = false;
     if (locked instanceof NextResponse) return locked;
     if (!permission) return uploadIsOver();
     const [updated] = await tx
@@ -146,7 +157,8 @@ export async function POST(
       .returning();
     return hideDraftAwards(updated, locked.cycle.resultsPublished);
   });
-  await deleteUnused(incoming);
+  // While the permission is there the file stays too, or another could take its place.
+  if (!permissionLeft) await deleteUnused(incoming);
   if (result instanceof NextResponse) {
     await deleteUnused(saved.url.replace("/api/uploads/", ""));
     return result;

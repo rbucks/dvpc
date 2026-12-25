@@ -28,30 +28,58 @@ const MAX_WAIT_MS = 30_000;
 
 const WORKER_FILE = path.join(process.cwd(), "src/workers/pdf-check.cjs");
 
+/** How long a request waits for the same account's earlier check. */
+const MAX_OWN_WAIT_MS = 60_000;
+
 let running = 0;
 const waiting: (() => void)[] = [];
-/** Accounts with a check running or waiting. Each has one at a time, whatever the entry. */
-const accounts = new Set<string>();
+/**
+ * Accounts with a check under way. Each has one at a time, whatever the entry, and one more
+ * request that waits for it: `next` tells that one to go on, or to give up.
+ */
+const accounts = new Map<string, { next?: (goOn: boolean) => void }>();
 
 /** Why a check did not run: the server is busy, or the account's last one is not finished. */
 export type NoTurn = "busy" | "own check running";
 
 /**
- * Runs `check` for an account when fewer than MAX_RUNNING are under way. Load the deck
- * inside `check`, so that decks waiting their turn use no memory. The limits are for this
- * server process. However `check` ends, its place and its account are free again.
+ * Runs `check` for an account when its own last check is over and fewer than MAX_RUNNING are
+ * under way. The newest request of an account is the one that waits, because a new upload to
+ * an entry replaces the one before it. Load the deck inside `check`, so that decks waiting
+ * their turn use no memory. The limits are for this server process. However `check` ends, its
+ * place and its account are free again.
  */
 export async function whenPdfCheckIsFree<T>(
   accountId: string,
   check: () => Promise<T>
 ): Promise<{ value: T } | NoTurn> {
-  if (accounts.has(accountId)) return "own check running";
-  accounts.add(accountId);
+  const own = accounts.get(accountId) ?? {};
+  if (accounts.has(accountId)) {
+    if (!(await afterOwnCheck(own))) return "own check running";
+  } else {
+    accounts.set(accountId, own);
+  }
   try {
     return await inTurn(check);
   } finally {
-    accounts.delete(accountId);
+    // The account stays taken when another request goes on in its place.
+    if (own.next) own.next(true);
+    else accounts.delete(accountId);
   }
+}
+
+/** Waits for the account's check to end. False: a newer request came, or it took too long. */
+function afterOwnCheck(own: { next?: (goOn: boolean) => void }): Promise<boolean> {
+  own.next?.(false);
+  return new Promise((resolve) => {
+    const next = (goOn: boolean) => {
+      clearTimeout(timer);
+      own.next = undefined;
+      resolve(goOn);
+    };
+    const timer = setTimeout(() => next(false), MAX_OWN_WAIT_MS);
+    own.next = next;
+  });
 }
 
 async function inTurn<T>(check: () => Promise<T>): Promise<{ value: T } | "busy"> {

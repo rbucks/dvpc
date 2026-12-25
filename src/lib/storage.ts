@@ -1,11 +1,13 @@
 import {
   BlobAccessError,
+  BlobNotFoundError,
   BlobServiceNotAvailable,
   BlobServiceRateLimited,
   BlobStoreNotFoundError,
   BlobStoreSuspendedError,
   del,
   get,
+  head,
   issueSignedToken,
   presignUrl,
   put,
@@ -231,6 +233,24 @@ export async function readUpload(
     return new Uint8Array(await fs.readFile(path.resolve(LOCAL_UPLOAD_ROOT, checked.normalizedKey)));
   } catch {
     return null;
+  }
+}
+
+/** Whether a file a browser sent is in storage. Throws StorageError if storage fails. */
+export async function hasArrived(pathname: string): Promise<boolean> {
+  const credentials = storeCredentials();
+  if (!credentials) {
+    return fs.access(path.join(LOCAL_UPLOAD_ROOT, sanitizeKey(pathname))).then(
+      () => true,
+      () => false
+    );
+  }
+  try {
+    await head(pathname, { ...credentials, abortSignal: AbortSignal.timeout(10_000) });
+    return true;
+  } catch (error) {
+    if (error instanceof BlobNotFoundError) return false;
+    throw describeFailure("find", error);
   }
 }
 

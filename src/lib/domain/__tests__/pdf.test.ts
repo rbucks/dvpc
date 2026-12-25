@@ -155,6 +155,35 @@ describe("whenPdfCheckIsFree", () => {
     expect(await whenPdfCheckIsFree("late", async () => "free")).toEqual({ value: "free" });
   });
 
+  it("never runs two checks of one account at once, and goes on after one that fails", async () => {
+    let now = 0;
+    const check = async () => {
+      expect(++now).toBe(1);
+      await new Promise((resolve) => setImmediate(resolve));
+      now -= 1;
+      throw new Error("no");
+    };
+    const both = await Promise.allSettled([whenPdfCheckIsFree("a", check), whenPdfCheckIsFree("a", check)]);
+    expect(both.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(await whenPdfCheckIsFree("a", async () => "free")).toEqual({ value: "free" });
+  });
+
+  it("stops waiting for the account's own check after a minute", async () => {
+    vi.useFakeTimers();
+    let release = () => {};
+    const first = whenPdfCheckIsFree("a", () => new Promise<void>((resolve) => (release = resolve)));
+    let answer: unknown = "waiting";
+    const second = whenPdfCheckIsFree("a", async () => "ran").then((r) => (answer = r));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(answer).toBe("waiting");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await second).toBe("own check running");
+    release();
+    await first;
+    vi.useRealTimers();
+    expect(await whenPdfCheckIsFree("a", async () => "free")).toEqual({ value: "free" });
+  });
+
   it("gives each account one check at a time, running or waiting", async () => {
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -164,10 +193,14 @@ describe("whenPdfCheckIsFree", () => {
       ran.push(name);
     });
     const first = ["a", "b", "waits"].map(check);
-    expect(await Promise.all(["a", "b", "waits"].map(check))).toEqual(Array(3).fill("own check running"));
+    const second = ["a", "b", "waits"].map(check);
+    // Only one more request waits for each account: the newest one.
+    const third = ["a", "b", "waits"].map(check);
+    expect(await Promise.all(second)).toEqual(Array(3).fill("own check running"));
+    expect(ran).toEqual([]);
     release();
-    await Promise.all(first);
-    expect(ran).toEqual(["a", "b", "waits"]);
+    expect(await Promise.all([...first, ...third])).toEqual(Array(6).fill({ value: undefined }));
+    expect(ran.sort()).toEqual(["a", "a", "b", "b", "waits", "waits"]);
     expect(await check("waits")).toEqual({ value: undefined });
   });
 });

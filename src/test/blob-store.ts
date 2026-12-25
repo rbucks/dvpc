@@ -110,6 +110,11 @@ export const server = http.createServer(async (req, res) => {
         validUntil: JSON.parse(body.toString()).validUntil,
       });
     }
+    if (req.method === "GET") {
+      const pathname = url.searchParams.get("url") ?? "";
+      const file = files.get(linkTo(pathname));
+      return file ? json(200, { url: linkTo(pathname), pathname, size: file.length }) : fail(404, "not_found");
+    }
     if (req.method === "POST") {
       for (const u of JSON.parse(body.toString()).urls) {
         files.delete(u);

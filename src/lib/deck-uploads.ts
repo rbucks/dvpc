@@ -22,7 +22,8 @@ import type { Tx } from "@/lib/tenant-admins";
  *   2. the browser sends the file straight to storage
  *   3. POST .../deck/finish   checks both again, checks the file, and attaches it
  *
- * Only step 3 changes an entry. Nothing the browser says about the file is trusted.
+ * If this person's last deck is still being checked, step 3 waits for that check on the
+ * server, so its own time of arrival counts. Only step 3 changes an entry. Nothing the browser says about the file is trusted.
  */
 
 export type DeckKind = "initial" | "final";

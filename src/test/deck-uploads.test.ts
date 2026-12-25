@@ -296,31 +296,37 @@ describe("what changes after the upload was allowed", () => {
       expect(res.status).toBe(status);
       expect(await row()).toEqual(before!);
       expect(before![`${kind}DeckUrl`]).toBe(url);
-      const early = when.startsWith("before") && /session|owner/.test(_name);
-      // Someone who may no longer touch the entry cannot delete anything either: the store
+      const early = /session/.test(_name) || (when.startsWith("before") && /owner/.test(_name));
+      // Someone who is signed out or may no longer touch the entry deletes nothing: the store
       // deletes that file by itself. In every other case the refused file is gone.
       expect(stored().filter((link) => link !== linkOf(url)).map((link) => expires.get(link))).toEqual(early ? [1] : []);
     });
   });
 });
 
+let release = () => {};
+afterEach(() => release());
+/** Holds the files of these entries or uploads that a check reads. Resolves when all have begun. */
+function holdReads(...ids: string[]) {
+  const held = new Promise<void>((r) => (release = r));
+  const waitingFor = new Set(ids);
+  return new Promise<void>((started) => {
+    settings.before = ({ method, path }) => {
+      const id = ids.find((i) => path.includes(i));
+      if (method !== "GET" || !path.startsWith("/incoming/") || !id) return;
+      waitingFor.delete(id);
+      if (waitingFor.size === 0) started();
+      return held;
+    };
+  });
+}
+/** Resolves when the last step of this upload has seen its file and waits for its turn. */
+async function waitsForStorage(uploadId: string) {
+  await vi.waitFor(() => expect(requests.some((r) => r.host === "vercel.com" && r.method === "GET" && r.path.includes(uploadId))).toBe(true));
+  await new Promise((r) => setTimeout(r, 50));
+}
+
 describe("one check at a time for each account", () => {
-  let release = () => {};
-  afterEach(() => release());
-  /** Holds the files that these entries' checks read. Resolves when all have begun. */
-  function holdReads(...ids: string[]) {
-    const held = new Promise<void>((r) => (release = r));
-    const waitingFor = new Set(ids);
-    return new Promise<void>((started) => {
-      settings.before = ({ method, path }) => {
-        const id = ids.find((i) => path.includes(`/incoming/${i}`));
-        if (method !== "GET" || !id) return;
-        waitingFor.delete(id);
-        if (waitingFor.size === 0) started();
-        return held;
-      };
-    });
-  }
   /** A second entry of the same person, in another year. */
   async function secondEntry() {
     const [tenant] = await db.select().from(s.tenants).where(eq(s.tenants.slug, slug));
@@ -330,20 +336,58 @@ describe("one check at a time for each account", () => {
     return { id: entry.id, params: { tenant: slug, id: entry.id } };
   }
 
-  it("refuses a second one for another entry, keeps its upload, and accepts it afterwards", async () => {
+  it("lets a second one for another entry wait, and accepts both", async () => {
     const second = await secondEntry();
     const uploads = [await sendDeck(owner, p, "initial", pdf), await sendDeck(owner, second.params, "initial", newer)];
     const started = holdReads(app.id);
     const first = finish(owner, p, uploads[0]);
     await started;
-    const soon = await finish(owner, second.params, uploads[1]);
-    expect([soon.status, soon.json.error]).toEqual([429, expect.stringContaining("Your last check is still running")]);
+    const next = finish(owner, second.params, uploads[1]);
+    await waitsForStorage(uploads[1]);
     expect((await row(second.id)).initialDeckUrl).toBeNull();
     release();
     expect((await first).status).toBe(200);
-    const again = await finish(owner, second.params, uploads[1]);
-    expect(again.status, again.text).toBe(200);
-    expect((await row(second.id)).initialDeckUrl).toBe(again.json.url);
+    const res = await next;
+    expect(res.status, res.text).toBe(200);
+    expect((await row(second.id)).initialDeckUrl).toBe(res.json.url);
+  });
+
+  it("attaches the newest of three decks sent to one entry, and is free afterwards", async () => {
+    const ids = [await sendDeck(owner, p, "initial", pdf)];
+    const started = holdReads(ids[0]);
+    const answers = [finish(owner, p, ids[0])];
+    await started;
+    for (const file of [pdf, newer]) {
+      ids.push(await sendDeck(owner, p, "initial", file));
+      answers.push(finish(owner, p, ids.at(-1)!));
+      await waitsForStorage(ids.at(-1)!);
+    }
+    // The second gives up its place to the third at once, while the first is still checked.
+    const second = await answers[1];
+    expect([second.status, second.json.error]).toEqual([429, expect.stringContaining("Your last deck is still being checked")]);
+    release();
+    expect((await answers[0]).status).toBe(409);
+    const third = await answers[2];
+    expect(third.status, third.text).toBe(200);
+    expect((await row()).initialDeckUrl).toBe(third.json.url);
+    await isDeck(third.json.url, newer);
+    expect((await uploadDeck(owner, p, "initial", pdf)).status).toBe(200);
+  });
+
+  it("does not hold up the same person on another server process", async () => {
+    const first = await sendDeck(owner, p, "initial", pdf);
+    const started = holdReads(first);
+    const running = finish(owner, p, first);
+    await started;
+    const second = await sendDeck(owner, p, "initial", newer);
+    vi.resetModules();
+    const elsewhere = await import("@/app/api/tenants/[tenant]/applications/[id]/deck/finish/route");
+    expect(elsewhere.POST).not.toBe(finishRoute);
+    const res = await call(elsewhere.POST, owner, p, { body: { uploadId: second } });
+    expect(res.status, res.text).toBe(200);
+    release();
+    expect((await running).status).toBe(409);
+    expect((await row()).initialDeckUrl).toBe(res.json.url);
   });
 
   it("lets two accounts be checked at once", async () => {
@@ -403,6 +447,78 @@ describe("the deadline and a check that takes time", () => {
     const res = await call(finishRoute, owner, p, { body: { uploadId, receivedAt: early, at: early } });
     expect([res.status, res.json.error]).toEqual([403, expect.stringContaining("deadline")]);
     expect((await row()).initialDeckUrl).toBeNull();
+  });
+
+  /** The first deck is being checked, and stays so until `release`. */
+  async function checkingFirst() {
+    const id = await sendDeck(owner, p, "initial", pdf);
+    const started = holdReads(id);
+    const answer = finish(owner, p, id);
+    await started;
+    return { answer };
+  }
+  const closeIn = async (ms: number) => {
+    const deadline = Date.now() + ms;
+    await setCycle({ deadlineAt: new Date(deadline) });
+    return () => new Promise((r) => setTimeout(r, Math.max(0, deadline + 50 - Date.now())));
+  };
+
+  it("accepts a second deck that arrived in time and waited for the first one's check", async () => {
+    const first = await checkingFirst();
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    const passed = await closeIn(1500);
+    const second = finish(owner, p, uploadId);
+    await waitsForStorage(uploadId);
+    await passed();
+    release();
+    expect((await first.answer).status).toBe(409);
+    const res = await second;
+    expect(res.status, res.text).toBe(200);
+    expect((await row()).initialDeckUrl).toBe(res.json.url);
+    await isDeck(res.json.url, newer);
+  });
+
+  it("refuses a file sent after the deadline, even if the request for it came before", async () => {
+    const first = await checkingFirst();
+    const { json } = await start(owner, p, "initial");
+    const passed = await closeIn(1000);
+    const early = await finish(owner, p, json.uploadId);
+    expect([early.status, early.json.error]).toEqual([409, expect.stringContaining("didn't arrive")]);
+    await passed();
+    expect((await send(owner, p, json.uploadUrl, newer)).status).toBe(200);
+    release();
+    expect((await first.answer).status).toBe(409);
+    expect((await finish(owner, p, json.uploadId)).status).toBe(403);
+    expect((await row()).initialDeckUrl).toBeNull();
+  });
+
+  it("uses the file that was there when the request came, not one sent while it waits", async () => {
+    const first = await checkingFirst();
+    const { json } = await start(owner, p, "initial");
+    await send(owner, p, json.uploadUrl, pdf);
+    const passed = await closeIn(1000);
+    const waits = finish(owner, p, json.uploadId);
+    await waitsForStorage(json.uploadId);
+    await passed();
+    expect((await send(owner, p, json.uploadUrl, newer)).status).toBe(400);
+    release();
+    await first.answer;
+    const res = await waits;
+    expect(res.status, res.text).toBe(200);
+    await isDeck(res.json.url, pdf);
+  });
+
+  it("keeps the file while its upload can still be finished", async () => {
+    const { json } = await start(owner, p, "initial");
+    await send(owner, p, json.uploadUrl, pdf);
+    const real = db.transaction.bind(db);
+    vi.spyOn(db, "transaction").mockImplementationOnce((async (fn: never) => {
+      await db.delete(s.session).where(eq(s.session.userId, owner.id));
+      return real(fn);
+    }) as never);
+    expect((await finish(owner, p, json.uploadId)).status).toBe(401);
+    expect(await permissions()).toHaveLength(1);
+    expect((await send(owner, p, json.uploadUrl, newer)).status).toBe(400);
   });
 
   it("still refuses when an organizer closes applications during the check", async () => {
@@ -524,7 +640,7 @@ describe("a permission", () => {
   it("used twice at once attaches one file", async () => {
     const uploadId = await sendDeck(owner, p, "initial", newer);
     const both = await Promise.all([finish(owner, p, uploadId), finish(owner, p, uploadId)]);
-    expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
     const url = (await row()).initialDeckUrl!;
     expect(url).toBe(both.find((r) => r.status === 200)!.json.url);
     await isDeck(url, newer);
@@ -674,6 +790,30 @@ describe("the browser's part", () => {
     expect(await upload(await makePdf(6))).toMatchObject({
       ok: false, canRetry: false, error: expect.stringContaining("more than 5 slides"),
     });
+  });
+
+  it("says that a deck is still waiting to be checked", async () => {
+    const first = await sendDeck(owner, p, "initial", pdf);
+    const started = holdReads(first);
+    const running = finish(owner, p, first);
+    await started;
+    const said = await new Promise<string>((resolve) => {
+      const done = uploadInBrowser(slug, app.id, "initial", asFile(newer), () => {
+        resolve("still checking");
+        release();
+      });
+      done.then((r) => resolve(JSON.stringify(r)));
+    });
+    expect(said).toBe("still checking");
+    await running;
+    await vi.waitFor(async () => expect((await row()).initialDeckSlideCount).toBe(2), 5000);
+  });
+
+  it("does not say so for an ordinary upload", async () => {
+    const onSlow = vi.fn();
+    await uploadInBrowser(slug, app.id, "initial", asFile(newer), onSlow);
+    await new Promise((r) => setTimeout(r, 3200));
+    expect(onSlow).not.toHaveBeenCalled();
   });
 
   it("offers a retry when storage is down", async () => {

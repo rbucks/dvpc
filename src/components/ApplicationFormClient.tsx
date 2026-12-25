@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Plus, Trash2, Upload } from "lucide-react";
 import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
-import { uploadDeck } from "@/lib/upload-deck";
+import { STILL_CHECKING, uploadDeck } from "@/lib/upload-deck";
 import {
   DESCRIPTION_MAX_LENGTH,
   RATIONALE_MAX_LENGTH,
@@ -342,8 +342,11 @@ export function ApplicationFormClient({
     }
 
     setUploading(true);
-    const result = await uploadDeck(tenantSlug, currentId, "initial", file);
+    const result = await uploadDeck(tenantSlug, currentId, "initial", file, () =>
+      setStatusMsg(STILL_CHECKING)
+    );
     setUploading(false);
+    setStatusMsg(null);
     if (!result.ok) {
       setFailedDeck(result.canRetry ? file : null);
       setFieldErrors((prev) => ({ ...prev, deck: result.error }));
