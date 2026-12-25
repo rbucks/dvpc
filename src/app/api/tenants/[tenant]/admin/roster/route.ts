@@ -15,6 +15,7 @@ import { newId, newToken } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
 import { sendEmail } from "@/lib/comms";
 import { html, oneLine, typed } from "@/lib/domain/email-html";
+import { sameJudge } from "@/lib/domain/judging";
 import {
   cancelInvitesSentBy,
   grantTenantAdmin,
@@ -74,8 +75,11 @@ export async function GET(
     .where(
       and(eq(cycleRoles.tenantId, tenant.id), eq(cycleRoles.cycleId, cycle.id))
     );
+  const judges = rows.map((r) => r.entry).filter((e) => e.role === "judge");
   const roster = rows.map(({ entry, senderName, senderEmail }) => ({
     ...forViewer(entry, user.id),
+    /** Set when this judge's account has another judge entry. They count once. */
+    sameJudge: entry.role === "judge" ? sameJudge(entry, judges) : null,
     invitedByName: senderEmail && `${senderName} (${senderEmail})`,
   }));
 

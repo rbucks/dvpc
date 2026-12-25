@@ -16,7 +16,7 @@ import {
   Trash2,
   Trophy,
 } from "lucide-react";
-import type { MissingScores } from "@/lib/domain/judging";
+import type { MissingScores, SameJudge } from "@/lib/domain/judging";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
 import {
   nextAlternateOrder,
@@ -89,6 +89,7 @@ interface RosterMember {
   inviteToken: string | null;
   invitedByName?: string | null;
   needsNewInvite: boolean;
+  sameJudge: SameJudge | null;
 }
 
 interface LeaderboardRow {
@@ -115,7 +116,7 @@ interface LeaderboardRow {
 
 interface DeliberationData {
   cycle: { id: string };
-  judges: { userId: string; name: string; removed?: boolean }[];
+  judges: { userId: string; name: string; removed?: boolean; otherEntries: string[] }[];
   leaderboard: {
     applicationId: string;
     businessName: string;
@@ -190,6 +191,34 @@ function MissingScoresNotice({ missing, judges }: { missing: MissingScores[]; ju
       )}
     </div>
   );
+}
+
+/** Judges with more than one roster entry. They count once, so the organizer is told. */
+function SameJudgeNotice({ judges }: { judges: DeliberationData["judges"] }) {
+  const twice = judges.filter((j) => j.otherEntries.length > 0);
+  if (!twice.length) return null;
+  return (
+    <div role="status" style={{ background: "var(--bone)", border: "1px solid var(--rule)", padding: 12, fontSize: 14, marginBottom: 14 }}>
+      <strong>One account, more than one judge entry.</strong> Each of these judges counts once.
+      <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+        {twice.map((j) => (
+          <li key={j.userId}>
+            <strong>{j.name}</strong> is also on the roster as {j.otherEntries.join(", ")}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function sameJudgeText({ countsAs, others }: SameJudge, isActive: boolean): string {
+  const list = others
+    .map((o) => `${o.name} (${o.email}${o.isActive ? "" : ", inactive"})`)
+    .join(", ");
+  const effect = isActive
+    ? `They count as one judge, ${countsAs}.`
+    : `They can still judge, as ${countsAs}.`;
+  return `Same account as ${list}. ${effect}`;
 }
 
 /** Says which admin invites were cancelled because the admin who sent them was removed. */
@@ -1295,6 +1324,11 @@ export function AdminConsoleClient({
                             again.
                           </div>
                         )}
+                        {m.sameJudge && (
+                          <div style={{ color: "#b45309" }}>
+                            {sameJudgeText(m.sameJudge, m.isActive)}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -1630,6 +1664,7 @@ export function AdminConsoleClient({
               <h2 className="font-display" style={{ fontSize: 30, color: "var(--navy)", margin: "0 0 12px" }}>
                 Live Final Judge Leaderboard
               </h2>
+              {deliberation && <SameJudgeNotice judges={deliberation.judges} />}
               {!deliberation || deliberation.leaderboard.length === 0 ? (
                 <p style={{ color: "var(--ink-3)" }}>Promote finalists first to see the live deliberation matrix.</p>
               ) : (
@@ -1898,10 +1933,14 @@ export function AdminConsoleClient({
                     {confirmAction.member.displayName || confirmAction.member.invitedEmail}
                   </strong>{" "}
                   ({confirmAction.member.role}) from this cycle&apos;s roster?
-                  {confirmAction.member.role === "judge" && (
-                    <> Scores they submitted still count and are marked as from a removed
-                    judge. Their drafts do not count.</>
-                  )}
+                  {confirmAction.member.role === "judge" &&
+                    (confirmAction.member.sameJudge?.others.some((o) => o.isActive) ? (
+                      <> They stay a judge, with the same scores, through the other entry of
+                      their account.</>
+                    ) : (
+                      <> Scores they submitted still count and are marked as from a removed
+                      judge. Their drafts do not count.</>
+                    ))}
                   {confirmAction.member.role === "admin" && (
                     <> Any admin invites they sent that are still pending are cancelled.</>
                   )}

@@ -12,6 +12,70 @@ export interface JudgeInput {
   name: string;
   /** No longer an active judge. Their submitted scores still count. */
   removed?: boolean;
+  /** Other active entries of the same account, which do not count again. */
+  otherEntries?: string[];
+}
+
+/** A judge's place on the roster. One account can have several, each from its own invite. */
+export interface JudgeEntry {
+  id: string;
+  userId: string | null;
+  invitedEmail: string;
+  displayName: string | null;
+  isActive: boolean;
+  isStandIn: boolean;
+  acceptedAt: Date | null;
+}
+
+export const entryName = (e: Pick<JudgeEntry, "displayName" | "invitedEmail">) =>
+  e.displayName || e.invitedEmail;
+
+/**
+ * Whether `a` speaks for an account rather than `b`. An ordinary entry comes before a
+ * stand-in one, because that judge owes a score for every team. After that the entry
+ * accepted first, so that a later invite does not rename a judge during the final.
+ */
+function comesFirst(a: JudgeEntry, b: JudgeEntry): number {
+  if (a.isStandIn !== b.isStandIn) return a.isStandIn ? 1 : -1;
+  return (
+    (a.acceptedAt?.getTime() ?? Infinity) - (b.acceptedAt?.getTime() ?? Infinity) ||
+    (a.id < b.id ? -1 : 1)
+  );
+}
+
+/**
+ * The active judges, one entry for each account, so that nobody counts twice. An invite
+ * nobody has accepted belongs to no account yet and is kept as it is.
+ */
+export function onePerAccount<T extends JudgeEntry>(entries: T[]): (T & { others: T[] })[] {
+  const active = entries.filter((e) => e.isActive);
+  return active.flatMap((e) => {
+    const same = active.filter((x) => x.id === e.id || (e.userId && x.userId === e.userId));
+    const [first, ...others] = same.sort(comesFirst);
+    return first.id === e.id ? [{ ...e, others }] : [];
+  });
+}
+
+export interface SameJudge {
+  /** The name of the entry that counts. */
+  countsAs: string;
+  others: { name: string; email: string; isActive: boolean }[];
+}
+
+/**
+ * For a judge entry whose account has another one, of which at least one is active: the
+ * other entries and the name the judge counts under. Otherwise null.
+ */
+export function sameJudge(entry: JudgeEntry, judges: JudgeEntry[]): SameJudge | null {
+  if (!entry.userId) return null;
+  const all = judges.filter((j) => j.userId === entry.userId);
+  const [counted] = onePerAccount(all);
+  const others = all.filter((j) => j.id !== entry.id);
+  if (!counted || others.length === 0) return null;
+  return {
+    countsAs: entryName(counted),
+    others: others.map((o) => ({ name: entryName(o), email: o.invitedEmail, isActive: o.isActive })),
+  };
 }
 
 export interface JudgeScoreRecord {
@@ -111,7 +175,7 @@ export function judgesWithRemoved(
   for (const s of scores) {
     if (known.has(s.judgeUserId) || !s.judgeName || !isSubmitted(s)) continue;
     known.add(s.judgeUserId);
-    removed.push({ userId: s.judgeUserId, name: s.judgeName, removed: true });
+    removed.push({ userId: s.judgeUserId, name: s.judgeName, removed: true, otherEntries: [] });
   }
   return [...active, ...removed];
 }

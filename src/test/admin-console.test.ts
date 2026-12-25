@@ -120,6 +120,11 @@ const text = (node: unknown): string =>
   Array.isArray(node) ? node.map(text).join("")
   : typeof node === "string" || typeof node === "number" ? String(node)
   : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+/** The output of each child component with this name. */
+const components = (node: unknown, name: string) =>
+  [...elements(node)]
+    .filter((e) => typeof e.type === "function" && e.type.name === name)
+    .map((e) => (e.type as (props: unknown) => unknown)(e.props));
 const buttons = (within: unknown = render()) => [...elements(within)].filter((e) => e.type === "button");
 const dialog = () => [...elements(render())].find((e) => e.props.role === "dialog");
 const rowOf = (name: string) =>
@@ -191,6 +196,24 @@ it("does not let a team win two places", async () => {
   await click("Publish Results");
   expect(text(dialog())).toContain("Beta is chosen for more than one place");
   expect(buttons(dialog()).find((b) => text(b).includes("Yes, Publish"))!.props.disabled).toBe(true);
+});
+
+it("says when two judge entries belong to one account", async () => {
+  await makeRole(cycle, lead.email, "judge", { userId: lead.id, displayName: "Lee", acceptedAt: new Date(1) });
+  const spare = await makeRole(cycle, `lee${n}@home.test`, "judge", {
+    userId: lead.id, displayName: "Lee Home", acceptedAt: new Date(2),
+  });
+  await settle();
+  await click("Deliberation & Results");
+  expect(text(components(render(), "SameJudgeNotice")[0])).toContain(
+    `Lee is also on the roster as Lee Home (lee${n}@home.test)`
+  );
+  await click("Screening & Roster");
+  expect(text(render())).toContain(`Same account as Lee (${lead.email}). They count as one judge, Lee.`);
+  const removeSpare = [...elements(render())].find((e) => e.props["aria-label"] === "Remove Lee Home")!;
+  (removeSpare.props.onClick as () => void)();
+  expect(text(dialog())).toContain("They stay a judge, with the same scores");
+  expect(spare.isActive).toBe(true);
 });
 
 it("does not carry picks into another cycle", async () => {

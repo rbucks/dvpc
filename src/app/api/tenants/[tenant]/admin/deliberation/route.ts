@@ -17,8 +17,10 @@ import {
 import {
   computeFinalLeaderboard,
   computePeoplesChoiceTally,
+  entryName,
   findMissingScores,
   judgesWithRemoved,
+  onePerAccount,
 } from "@/lib/domain/judging";
 
 export const runtime = "nodejs";
@@ -70,12 +72,16 @@ export async function GET(
       )
     );
 
-  const activeJudges = judgeRoleRows
-    .filter((j): j is typeof j & { userId: string } => Boolean(j.userId))
-    .map((j) => ({
-      userId: j.userId,
-      name: j.displayName || j.invitedEmail,
-    }));
+  const judgeEntries = onePerAccount(judgeRoleRows);
+  const activeJudges = judgeEntries.flatMap((j) =>
+    j.userId
+      ? [{
+          userId: j.userId,
+          name: entryName(j),
+          otherEntries: j.others.map((o) => `${entryName(o)} (${o.invitedEmail})`),
+        }]
+      : []
+  );
 
   const rawScores = await db
     .select()
@@ -114,9 +120,9 @@ export async function GET(
   );
   const missingScores = findMissingScores(
     finalists,
-    judgeRoleRows.map((j) => ({
+    judgeEntries.map((j) => ({
       userId: j.userId,
-      name: j.displayName || j.invitedEmail,
+      name: entryName(j),
       isStandIn: j.isStandIn,
     })),
     scores,
