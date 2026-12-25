@@ -75,7 +75,7 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
 **Open**
 
 15. In `/4cd/admin` → **Overview & Cycle**, check every date, the venue, prizes and limits of the 2027 cycle. When everything above has passed, set the phase to `open`. Applications start at the **opening date**, even if the phase is already `open`, and stop at the deadline.
-16. Submit one complete test entry as an applicant with a real deck, look at it in the console, then withdraw it.
+16. As soon as applications have started, and before you announce it, submit one complete test entry as an applicant with a real deck. Look at it in the console, then withdraw it. The site takes no entries before the opening date, so to try this earlier, set an earlier opening date in step 15 and put the real one back afterwards.
 
 ---
 
