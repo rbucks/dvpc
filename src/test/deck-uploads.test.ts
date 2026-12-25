@@ -14,7 +14,7 @@ import {
 } from "./fake-blob";
 import { circularPageTree, compressedBomb, doublingPageTree, tinyObjects } from "./crafted-pdfs";
 import {
-  actAs, BASE, call, db, eq, makeApp, makeCycle, makeTenant, s, testState, verifiedUser,
+  actAs, BASE, call, db, eq, hold, makeApp, makeCycle, makeTenant, s, testState, verifiedUser,
 } from "./helpers";
 import { finish, makePdf, removeIncoming, send, sendDeck, start, uploadDeck, type Kind } from "./upload-steps";
 
@@ -519,6 +519,16 @@ describe("the deadline and a check that takes time", () => {
     expect((await finish(owner, p, json.uploadId)).status).toBe(401);
     expect(await permissions()).toHaveLength(1);
     expect((await send(owner, p, json.uploadUrl, newer)).status).toBe(400);
+  });
+
+  it("counts a request from when all of it is here", async () => {
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    const passed = await closeIn(1000);
+    const slow = await hold(finishRoute, owner, p, { body: { uploadId } });
+    await passed();
+    const res = await slow.finish();
+    expect([res.status, res.json.error]).toEqual([403, expect.stringContaining("deadline")]);
+    expect((await row()).initialDeckUrl).toBeNull();
   });
 
   it("still refuses when an organizer closes applications during the check", async () => {
