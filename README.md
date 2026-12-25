@@ -1,96 +1,96 @@
-# The 4CD Pitch Competition — Website
+# The 4CD Pitch Competition — Multi-Tenant Web App
 
-Single-page static site for The 4CD Pitch Competition — the pitch competition of the Contra Costa Community College District. Production domain: **www.4cdpitch.com**.
+A unified, multi-tenant **Next.js 15 (App Router)** web application that combines the public marketing site for [www.4cdpitch.com](https://www.4cdpitch.com) with the complete pitch competition workflow: persistent student accounts with mandatory **SMS OTP phone verification**, applications with **automatic 15-slide PDF validation**, **2-screener blind screening**, **isolated live-final judge scoring**, **People's Choice audience voting**, and **organizer / platform administration**.
 
-**2026 application form:** <https://forms.cloud.microsoft/r/RB7gvjDQPZ> — a Microsoft Form. It is the source of truth for every rule, date, and deadline on this site; if the two disagree, the form wins and the site gets corrected. The URL appears nine times in `index.html` and four times in `slides/index.html` — change it in every one of them together (`grep -rn RB7gvjDQPZ .`).
+---
 
-## Hosting on GitHub Pages
+## Architecture
 
-1. Create a new repository on GitHub (e.g. `diablo-valley-pitch`).
-2. Push this folder to it:
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial site"
-   git branch -M main
-   git remote add origin git@github.com:<your-username>/diablo-valley-pitch.git
-   git push -u origin main
-   ```
-3. In the repo on github.com → **Settings → Pages**:
-   - **Source:** Deploy from a branch
-   - **Branch:** `main` / `/ (root)`
-4. Wait ~1 minute. Your site will be live at `https://<your-username>.github.io/diablo-valley-pitch/`.
+- **Framework:** Next.js 15 (App Router, React 19, TypeScript, Tailwind CSS v4 + CSS custom property brand tokens)
+- **Database:** PostgreSQL + Drizzle ORM (`drizzle-orm/node-postgres` — local Homebrew Postgres in dev, **Neon Postgres** pooled `DATABASE_URL` on Vercel)
+- **Auth:** [Better Auth](https://www.better-auth.com/) in Postgres (Email + Password + Magic Link invites for screeners, judges, and co-admins; works with any email address)
+- **Phone OTP Verification:** Dedicated `phone_verifications` table with HMAC-SHA256 6-digit OTPs, 10-min expiry, 5-attempt cap, 60-sec resend cooldown. Sends via **Twilio SMS** in production; logs to stdout + `communication_logs` (with a dev-mode banner outside production) when Twilio env vars are unset.
+- **File Storage (Pitch Decks):** a **private Vercel Blob** store on every deployment, including previews; `.local-uploads/` (gitignored) in local dev without a store. Browsers send decks straight to the store, and a deck is attached only after the server has checked the stored file. Both are read only through the authenticated `/api/uploads/[...key]` route. Validates `%PDF-` magic bytes, ≤ 20 MB, and **≤ `cycle.maxSlides` (15) pages** via `pdf-lib`.
+- **Transactional Email:** **Resend** (`RESEND_API_KEY`) in production; logs to stdout when unset. Every email is also recorded in `communication_logs` (viewable in `/[tenant]/admin` → **Settings & Logs**) with reset, sign-in, verification and invite links removed. In local dev, copy those links from the server console.
+- **Static Assets Preserved:** `public/assets/`, `public/flyers/`, `public/slides/` (rewritten at `/slides`), and `public/print/`.
 
-To use the custom domain, add a `CNAME` file containing `www.4cdpitch.com` on a single line, then point a CNAME record for `www` at `<your-username>.github.io` in your DNS provider. (No `CNAME` file is committed right now — add it when DNS is ready.)
+---
 
-## Editing the site
+## Multi-Tenancy
 
-**Resetting the site for a new competition year? Follow [RUNBOOK.md](RUNBOOK.md)** — it covers rolling the dates, re-checking the rules against the application form, archiving finalists, adding gallery photos, and rebuilding the flyers.
+Every school/organization gets an isolated handle (`/[tenant]`):
 
-Everything lives in `index.html`. There is no build step, no framework, no dependencies beyond Google Fonts (loaded from a CDN at runtime).
+- `/4cd` — The 4CD Pitch Competition (also served directly at `/` on `www.4cdpitch.com`, `4cdpitch.com`, and `localhost:3000` via `DEFAULT_TENANT_SLUG=4cd`)
+- `/4cd/dashboard` — Persistent applicant dashboard & finalist action center (shorthand `/dashboard` redirects here)
+- `/4cd/apply` — Application form (server-enforced SMS OTP gate + PDF slide check; shorthand `/apply` redirects here)
+- `/4cd/screen` — Round 1 blind screening queue with inline PDF viewer (50-pt rubric)
+- `/4cd/judge` — Round 2 live final judging scorecard (strictly isolated from Round 1)
+- `/4cd/vote` — Public mobile People's Choice ballot (anti-duplicate signed cookie)
+- `/4cd/admin` — Organizer console (cycle controls, applications + verified phone numbers + CSV export, screening roster/auto-assign/leaderboard, deliberation + live People's Choice tally + QR code, publish results to homepage, settings & message logs)
+- `/sample-college` — Demo second school tenant (burgundy/gold palette) included in `db:seed:demo`
+- `/platform` — Super-admin console to onboard additional schools with custom handles, domains, and themes
+- `/account` — Cross-cycle & cross-tenant persistent account page
 
-Major sections, in order, marked with HTML comments:
+---
 
-- `DISTRICT BAR` — spells out 4CD and lists the three member colleges
-- `TOP BAR` — sticky nav
-- `HERO` — headline, lede, save-the-date card
-- `KEY DATES RAIL` — the three milestone dates
-- `ABOUT` — regional expansion explanation + city list
-- `THE ROOM` — the examples band (`.valley-statement`) + the Main Street / science-and-product columns (`.kinds`)
-- `TIMELINE` — Sept 15 → Nov 20
-- `AGENDA` — the Nov 20 run of show (`.tl-row` rows with times) and the keynote speaker card (`.keynote`; photo in `assets/images/speakers/`)
-- `PRIZES` — four cash prizes
-- `JUDGING + CRITERIA` — past judges, how scoring works
-- `SCORING RUBRIC` — the two published rubrics (screening elevator pitch, final presentations), 50 points each
-- `FINALISTS / PAST WINNERS` — current results and prior years
-- `GALLERY` — event photos, with a `<dialog>` lightbox
-- `FAQ` — accordion
-- `APPLY` — bottom CTA
-- `FOOTER`
+## Local Development
 
-### Common edits
+### Prerequisites
+- Node.js 20+ and `pnpm`
+- Local PostgreSQL 14+ running (e.g., `brew services start postgresql@14`)
 
-- **Update the dates / year** — search `Nov 20` (live final, Friday), `Nov 2` (application deadline, 11:59pm PT), `Nov 6` (finalists named), `2026`. Note the two-week mentoring claim is load-bearing: finalists must be named on Nov 6 for `Nov 6 → 20` to be a true fourteen days.
-- **Application contents** — per the application itself, an entry is exactly two things: a short description of the business idea and a slide presentation of no more than 15 slides. No video at this stage; a video appears only at the finalist stage (optional 1-minute YouTube). Search `15 slides` and `video` before changing either.
-- **Entry rules** — the rules from the live application form (enrollment, the 11:59pm PT Nov 2 deadline, the two deliverables, max 5 per team, the $25,000 assets/revenue ceiling for existing businesses, repeat entrants needing a new concept, multiple entries but one pitch) are stated in the `.rules-strip` block in the `SCORING RUBRIC` section and answered individually in the FAQ. Change both together — the application form is the source of truth.
-- **Eligibility copy** — the rule is "enrolled in any 4CD course, credit or non-credit Community Education." It appears in the hero lede, About, both track cards, and the first three FAQ entries.
-- **Add or remove colleges** — find the `<ul class="city-list">` block in the About section (still uses the `city-list` class; the items are now 4CD campuses).
-- **Edit the Main Street / science example lists** — find the `.kinds-cols` block in the `THE ROOM` section.
-- **Edit the city line** — the `.vs-places` div inside `.valley-statement`.
-- **Positioning** — use concrete examples in `.valley-statement` to show that local businesses and technology ideas are both welcome.
-- **Change the application link** — `grep -rn RB7gvjDQPZ index.html slides/` finds every hit. In `index.html`: the nav button, the hero button, the `Application` cell in the key-dates rail, the `Sept 15` timeline row, the `Where to apply` bullet in `.rules-strip`, two FAQ answers ("How do I apply?" and "What does the application include?"), the `APPLY` CTA button, and the footer's Event list. In `slides/index.html`: slides 2, 4 and 11, plus the `Apply →` link in the bottom bar. Every link is `target="_blank" rel="noopener"`.
-- **Change the pitch deck template link** — the template is a view-only Google Slides deck. `grep -rn 17qdEgdf index.html slides/` finds every hit. In `index.html`: the `.hero-start` "Start here" box under the hero buttons, the `Application` cell, the `Nov 2` timeline row, the `What you submit` bullet in `.rules-strip`, the FAQ "Is there a pitch deck template?", and the `Get the deck template` button in the `APPLY` section. In `slides/index.html`: the `Nov 2` row on slide 4. The FAQ answer and the hero box describe the template's slides (a title slide plus 9 content slides), so update them if the template changes.
-- **Change the live-final Zoom livestream link** — the 2026 registration is archived in Resources. For the next event, update Resources, the hero, key dates, the FAQ, and the bottom call to action as needed. Once the final is over, point visitors to the results and gallery.
-- **Edit the Resources section** — `<section id="resources">` is a `.resources-list` of linked rows: the final’s Zoom registration, the pitch deck template, the weekly Zoom drop-in, and the Discord. The Zoom day and time (currently Wednesday, 4pm PT) also appear in the FAQ "Is there a weekly Zoom session I can join?" and in the `COMMUNITY` section's bullet and button.
-- **Put the site back into "not open yet" mode** — the pre-launch state is: nav reads `Applications soon`, hero reads `Applications coming soon`, and the `APPLY` CTA is a non-clickable `<span class="cta-btn lg is-soon">` with a `.note-line` paragraph pointing at the Discord. The `.is-soon` style was removed when the 2026 form went live; restore it (dashed border, `cursor: default`, transparent background) if you need that state again.
-- **Edit prize sponsors** — each `.prize` card in `PRIZES` ends with a `.sponsor` block: a logo on a white chip (files in `assets/sponsors/`), or for third place a dashed "Sponsor this prize" `mailto:` link. When a third-place sponsor signs, replace that `.sponsor-open` link with a `.sponsor-logo` like the other two.
-- **Update prize amounts** — find the `prizes-grid` block. Each `.prize` card has an `.amount` div.
-- **Edit the scoring rubrics** — find the `SCORING RUBRIC` section. Each stage is a `.rubric` block (`.rubric.final` is the green live-final variant) wrapping one `<table>`: category `<th>`, `td.desc`, and `td.pts`. If you change point values, update the `tfoot` total and the `.rubric-head .max` badge to match.
-- **Swap accent color** — change the `--accent` and `--accent-ink` CSS custom properties at the top of the `<style>` block.
-- **Edit the FAQ** — each Q is a `<details>` element; the `<summary>` is the question, the `<p>` is the answer.
-- **Add gallery photos** — put the full-resolution originals in `assets/images/event/_originals/` (gitignored, never published), then generate the three web derivatives per photo with ImageMagick:
+### Setup
 
-  ```
-  magick IN.JPG -auto-orient -strip -resize 1600x -unsharp 0x0.6+0.6+0.01 -quality 78 -define webp:method=6 event-YYYY-NN.webp
-  magick IN.JPG -auto-orient -strip -resize 800x  -unsharp 0x0.6+0.6+0.01 -quality 76 -define webp:method=6 event-YYYY-NN-800.webp
-  magick IN.JPG -auto-orient -strip -resize 1200x -unsharp 0x0.6+0.6+0.01 -quality 80 -sampling-factor 4:2:0 -interlace JPEG event-YYYY-NN.jpg
-  ```
+```bash
+pnpm install
+cp .env.example .env.local
+# Edit .env.local with your DATABASE_URL and generated BETTER_AUTH_SECRET
 
-  `-strip` drops EXIF (camera and any GPS data) — keep it. Then copy a `<figure class="shot">` block in the `GALLERY` section: the 800px WebP is the grid image, the 1600px WebP is what the lightbox opens (the `href`), and the JPEG is the fallback. Keep `width`/`height` on the `<img>` matching the 3:2 crop so the page does not shift while loading, and keep the `data-caption` and `<figcaption>` text identical.
-- **The lightbox** — one `<dialog id="lightbox">` near the end of `<body>` plus ~35 lines of vanilla JS. Apart from the Google tag, it is the only script on the site. With JS off, each photo is still a plain link to the full-size WebP.
-- **Google Analytics** — the GA4 tag (`G-QZKRRGETLX`) sits at the top of `<head>` in `index.html` and `slides/index.html`. The flyer sources deliberately don't carry it, so headless-Chrome renders don't count as visits. To change the property, `grep -rn G-QZKRRGETLX .` and replace both hits in each file.
-- **Slide deck** — `slides/index.html`, eleven 16:9 slides (one per nav section, plus a cover and a closing card), keyboard-driven, print-to-PDF one slide per page. Self-contained and independent of `index.html`, so dates and rules must be updated there too. Linked from the FAQ at `/slides/` — don't rename the file.
-- **Event-day print pieces** — `print/program.html` (half-fold program, two landscape Letter pages: outside, then inside), `print/certificates.html` (one landscape page per finalist, built from the `FINALISTS` list at the bottom of the file) and `print/judge-tent-cards.html` (one landscape page per judge, folded along the long centre line, built from the `JUDGES` list). Each carries its own copy of the palette. Render all of them with `print/render.sh` (standard and print-shop `-press` PDFs, with previews); the full yearly process is Phase 6c of [RUNBOOK.md](RUNBOOK.md).
-- **Printable flyers** — sources are `flyers/flyer-full.html` (one 8.5×11in sheet) and `flyers/flyer-quarter.html` (four 4.25×5.5in handbills, 2×2, dashed cut lines). Both carry their own copy of the palette and do not read `index.html`, so dates and prizes must be updated in them separately. Re-render to 300 dpi JPEG with the headless-Chrome recipe in [RUNBOOK.md](RUNBOOK.md); the output filenames are linked from the FAQ, so keep them.
+createdb pitch4cd
+pnpm db:migrate
+pnpm db:seed        # Production-safe: 4CD tenant + 2024/2025/2026 archives + 2027 cycle (closed)
+pnpm db:seed:demo   # Local dev only: demo accounts, sample PDF decks, /sample-college tenant; opens 2027
+pnpm dev
+```
 
-### Type stack
+Open [http://localhost:3000](http://localhost:3000).
 
-- Display: Newsreader (Google Fonts)
-- Body: IBM Plex Sans (Google Fonts)
-- Mono / labels: JetBrains Mono (Google Fonts)
+### Demo Accounts (from `pnpm db:seed:demo`)
 
-All three are free for commercial use.
+The command prints one new password for all demo accounts, once, each time it runs. Set `DEMO_PASSWORD` in `.env.local` to choose it yourself. The command works only on a database on your own computer (`localhost`, `127.0.0.1` or `::1`).
 
-## License / credit
+| Role | Email | Notes |
+|---|---|---|
+| Super-Admin & Organizer | `admin@example.com` | Access to `/4cd/admin` and `/platform` |
+| Screener 1 | `screener1@example.com` | Blind Round 1 screening queue |
+| Screener 2 | `screener2@example.com` | Blind Round 1 screening queue |
+| Judge 1 | `judge1@example.com` | Isolated Round 2 live final scorecard |
+| Judge 2 | `judge2@example.com` | Isolated Round 2 live final scorecard |
+| Student (Phone Verified) | `student@example.com` | Has 3 sample 2027 applications |
+| Student (Unverified Phone) | `newstudent@example.com` | Tests mandatory SMS OTP gate |
 
-Site copy and event details are based on the 2025 4CD Business Pitch Competition recap (East Bay Times, January 2026) and the existing DVC Business Pitch Competition Notion page.
+---
+
+## Verification Scripts
+
+```bash
+pnpm test        # Unit tests, plus route and session tests against a throwaway local Postgres
+pnpm typecheck   # tsc --noEmit
+pnpm lint        # ESLint
+pnpm build       # Production Next.js build
+```
+
+The database tests start their own temporary Postgres with `initdb` and `pg_ctl` (both must be on `PATH`) and delete it afterwards. They never read `DATABASE_URL` or any `.env` file, and email and network calls are stubbed.
+
+---
+
+## Deploying to Vercel
+
+Follow **[section 1 of RUNBOOK.md](RUNBOOK.md#1-first-launch-in-this-order)** from top to bottom. It is the only list of launch steps: services, settings, database, first admin, and the checks to make before opening applications.
+
+Two rules that are easy to miss:
+
+- **Migrate the database before you deploy** code that needs it. The other way round, the site fails until the migration has run.
+- **Every deployment, previews included, needs its own settings, and a preview never uses the production database.** Without `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` the app refuses to run, and the Vercel runtime log names what is missing. Nothing is needed for `pnpm dev` beyond the local setup above.
+
+`pnpm db:seed:demo` is for your own computer and refuses any other database. One of its accounts is a super-admin.

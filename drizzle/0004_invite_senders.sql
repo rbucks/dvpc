@@ -1,0 +1,2 @@
+ALTER TABLE "cycle_roles" ADD COLUMN "invited_by" text;--> statement-breakpoint
+ALTER TABLE "cycle_roles" ADD CONSTRAINT "cycle_roles_invited_by_user_id_fk" FOREIGN KEY ("invited_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;

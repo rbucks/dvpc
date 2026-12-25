@@ -1,0 +1,1 @@
+ALTER TABLE "judge_recusals" ADD COLUMN "removed_score" boolean;

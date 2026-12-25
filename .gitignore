@@ -4,4 +4,17 @@
 # Full-resolution camera originals — kept locally, not published.
 # Web-sized derivatives live alongside them as event-*.webp / event-*.jpg.
 assets/images/**/_originals/
+public/assets/images/**/_originals/
 .playwright-mcp/
+
+# Next.js / Vercel / local dev
+node_modules/
+.next/
+out/
+.vercel/
+.local-uploads/
+.env
+.env.local
+.env.*.local
+tsconfig.tsbuildinfo
+next-env.d.ts

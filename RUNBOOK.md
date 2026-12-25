@@ -1,543 +1,509 @@
-# Annual runbook — resetting the site for a new competition year
+# Runbook — Launching and Running the 4CD Pitch Competition
 
-Everything the site needs for a new cycle lives in five places: `index.html`,
-`assets/images/event/`, `flyers/`, `slides/`, and `print/` (the event-day
-program, certificates, and judges' name tents — Phase 6c). There is no build step, no framework, and
-no CMS. Edit, preview locally, commit, push — GitHub Pages serves `main` at
-[4cdpitch.com](https://www.4cdpitch.com).
-
-Work through the phases in order. Each one is independent enough to ship on its
-own, so you can push the date changes in the spring and come back for the
-gallery in December.
+Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`)** rather than by editing HTML files. The homepage (`/` and `/4cd`), timelines, prizes, agenda, keynote, Current Finalists showcase, People's Choice voting, and winners archive all update straight from Postgres. The scoring rubrics cannot be changed in the console: each cycle has the ones it was created with.
 
 ---
 
-## Before you start
+## 1. First Launch, in This Order
 
-```bash
-git pull
-python3 -m http.server 8777
-```
+> **Do not merge this app into `main`, and do not turn GitHub Pages off, before step 15.** Today `www.4cdpitch.com` is served by GitHub Pages from the root of `main`. The app's branch deletes `index.html`, so merging it early takes the live homepage down.
 
-Then open <http://localhost:8777>. Leave the server running while you edit;
-refresh to see changes. Kill it with `pkill -f "http.server 8777"` when done.
+Do every step once, from top to bottom. Do not open applications (step 17) until every check before it has passed. Start steps 3 and 4 early: approval for email and texts can take days.
 
-**The one rule:** the live application form is the source of truth for every
-rule, date, and deadline on this site. If the form and the site disagree, the
-form wins and the site gets corrected — not the other way round.
+`<...>` marks something you fill in. Keep the real values in Vercel or a password manager, never in this repo, a ticket or a chat.
 
-The 2026 form is <https://forms.cloud.microsoft/r/RB7gvjDQPZ>.
+**What visitors see, and the way back**
 
----
-
-## Phase 1 — Roll the dates
-
-Five dates drive the whole page. Work out the new ones first, then search and
-replace. Write them down here before you touch anything:
-
-| What | 2026 | New year |
+| After step | Visitors see | Way back |
 |---|---|---|
-| Applications open | Sept 15 | |
-| Application deadline | Mon, Nov 2, 11:59pm PT | |
-| Finalists announced | Fri, Nov 6 | |
-| Live final | Fri, Nov 20 — doors 8:30am, welcome 9:00am, pitches 9:15am | |
-| Year label | 2026 | |
+| 1–12 | the old page on GitHub Pages | Nothing to undo. Stop and fix. |
+| 13, domain moved | the new site, as each network notices the change | Put the DNS records you wrote down back. GitHub Pages is still on and `main` is untouched, so the old page returns. |
+| 15, merged | the new site | A bad deployment: **Instant Rollback** in Vercel. The old page: revert the merge on `main`, wait until GitHub Pages has published it, then put the old DNS records back. |
+| 16, Pages off | the new site | The same, and first turn Pages on again: **Settings → Pages → Deploy from a branch**, `main`, `/ (root)`, custom domain `www.4cdpitch.com`. |
 
-### Constraints to respect
+Two things to know before you go back to GitHub Pages:
 
-- **The final is a Friday.** Check the day of week before you commit to a date.
-- **Finalists must be named exactly two weeks before the final.** The site
-  promises "a full two weeks of intensive support" in three separate places and
-  the timeline literally reads `Nov 6 → 20`. If you shorten the gap, that copy
-  becomes a lie — fix it or move the announcement date.
-- **The deadline is a Monday at 11:59pm PT**, and the timeline says the
-  screening panel "begins review the next morning." Keep those consistent.
+- **The certificate can take up to an hour,** above all after step 16. Until GitHub has made a new one, browsers show a warning. People who have already visited the new site cannot click past it, because Vercel tells browsers to use only https for the domain, for two years. In GitHub → Settings → Pages, wait until the certificate is ready. If nothing happens after several minutes, click **Remove** next to the custom domain, enter it again and save. So for a fault in the app, use **Instant Rollback** and leave the domain where it is.
+- **Reverting the merge has a second half.** On GitHub, open the merged pull request and click **Revert**, then merge the pull request this makes. Git still counts the app's commits as merged, so merging the app's branch again later does not bring the app back. First revert the revert in the same way, then merge anything new.
 
-### Where the dates appear
+**Tools on your computer**
 
-Search for each old string and replace every hit. Rough counts from the 2026
-cycle, so you know when you've found them all:
+Check each one before you start. Everything here runs in a terminal.
 
-| Search for | Hits | Notes |
+| Tool | Version | How to check |
 |---|---|---|
-| `Nov 20` | ~15 | Also `<title>`, the hero save-the-date card, section headings |
-| `Nov 2` | ~10 | Careful: `Nov 20` contains `Nov 2` — search `Nov 2<`, `Nov 2,`, `Nov 2.`, `Nov 2 ` |
-| `11:59pm` | 11 | Key-dates rail, timeline, scoring lede, entry rules, rubric band, FAQ (×3), apply CTA |
-| `Nov 6` | ~8 | |
-| `Sept 15` | ~3 | |
-| `2026` | ~20 | Includes the `2026` year chips on the flyers |
+| git | any recent one | `git --version` |
+| Node.js | 22 (this app is tested with 22.22) | `node --version` |
+| pnpm | 10.16 or a later 10 (tested with 10.25) | `pnpm --version` |
+| `pg_dump` and `psql` | the same major version as the Neon databases, or newer | `pg_dump --version`, `psql --version` |
 
-Then check these by eye, because they are worded rather than templated:
+`pg_dump` refuses to copy a database that is newer than itself, and a computer that has had Postgres for a while often has an old one, such as 14. On a Mac, `brew install libpq` installs the current tools without touching a Postgres you already have. They are not found by themselves, so run this first in every terminal window you use for backups: `export PATH="$(brew --prefix libpq)/bin:$PATH"`.
 
-- `<title>` and the `<meta name="description">` in the `<head>`
-- The `KEY DATES RAIL` — three `.date-cell` blocks
-- The `TIMELINE` section — five `.tl-row` blocks
-- The final’s date in the Timeline section (`#timeline`)
-- The `.rules-strip` entry-rules panel in Scoring (`#scoring`)
-- The `.deadline` line in the `APPLY` CTA
-- The FAQ entry "How do I apply?", which repeats the deadline
+**Services**
 
-**Verify:** `grep -c "Nov 20" index.html` should return zero hits for the old
-date after you're done. Run `grep -in "nov \|sept \|11:59" index.html` and read
-every line.
+1. **Project.** Import this repo as a project in Vercel. Its first deployment comes from `main` and shows the old page on a `vercel.app` address; no visitor is sent there. Then, before anything else:
+   - **Settings → Environments → Production → Branch Tracking:** enter the name of the app's branch and save. From now on a push to that branch makes a production deployment.
+   - **Framework Preset** must be **Next.js** and the Node.js version 22. Vercel chose them by looking at `main`, which holds no app.
+2. **Databases.** Create **two** Neon Postgres databases: one for Production, one for Preview. A preview must never use the production database. Choose the same Postgres version for both. Each has two connection URLs, and you need both:
+   - The **pooled** one (its host contains `-pooler`) is for the site: `DATABASE_URL` in Vercel.
+   - The **direct** one (switch **Connection pooling** off in the **Connect** window) is for every command you run on your own computer. Below it is called the direct URL.
+
+   Try a backup now, while there is nothing to lose. This must print the server's version and then `ok`:
+
+   ```bash
+   psql "<production direct URL>" -Atc "show server_version"
+   pg_dump --no-owner --no-acl "<production direct URL>" > /dev/null && echo ok
+   ```
+
+   If it says `server version mismatch`, your `pg_dump` is too old: see "Tools" above.
+3. **Email.** In Resend, add the domain you will send from, add the DNS records it shows, and wait until it says the domain is verified. Then create an API key. Leave the records for `www` and the bare domain alone.
+4. **Texts.** In Twilio, buy a number that can send texts to the US and complete the registration Twilio asks for (A2P 10DLC for a local number, or toll-free verification). Unregistered numbers are blocked by phone companies. Applicants cannot submit without a code sent by text.
+5. **Private file store.** Follow "Set up" in section 8. The store must be **Private**.
+
+**Settings**
+
+6. In Vercel → Settings → Environment Variables, set these for **Production** only. Preview gets its own values: see "The preview site" at the end of this section.
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the **pooled** Neon URL of that environment's own database |
+   | `BETTER_AUTH_SECRET` | output of `openssl rand -hex 32`; different for each environment |
+   | `BETTER_AUTH_URL` | the site's address: for now the project's own `https://<project>.vercel.app`, from step 13 on `https://www.4cdpitch.com` |
+   | `NEXT_PUBLIC_APP_URL` | the same address |
+   | `OTP_SECRET` | another `openssl rand -hex 32` |
+   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | from step 3; the sender must be on the verified domain |
+   | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | from step 4 |
+   | `DEFAULT_TENANT_SLUG` | `4cd` |
+   | `BLOB_STORE_ID` | added by Vercel in step 5; check that it is there |
+
+   - Without the first four, the app refuses to run, and the runtime log names what is missing. A secret that is short or copied from this repo's code is refused too.
+   - The email, text and storage settings are **not** checked at start. Without the email or text ones the site says it sent a message and sends nothing, so do step 12.
+   - `NEXT_PUBLIC_APP_URL` is written into the site when it is built. After changing any setting, redeploy.
+   - Changing `BETTER_AUTH_SECRET` later signs everyone out. Changing `OTP_SECRET` cancels codes already sent and lets a phone that has voted vote again, so never change it during the final.
+
+**Database, then deployment**
+
+7. **Migrate before you deploy.** On your own computer, in a copy of this repo:
+
+   ```bash
+   pnpm install --frozen-lockfile
+   DATABASE_URL="<production direct URL>" pnpm db:migrate
+   DATABASE_URL="<production direct URL>" pnpm db:seed
+   ```
+
+   The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. `db:seed:demo` is only for a developer's own computer and refuses any other database.
+
+8. **Deploy.** The app's branch was on GitHub before this project existed, so it may have no deployment yet, and nothing new to push. In **Deployments**, click **Create Deployment** and enter the name of the app's branch; if Vercel asks which branch's settings to use, choose the same one. If that starts nothing, push an empty commit to the branch: `git commit --allow-empty -m "Start the first deployment"`, then `git push`. Wait until **Deployments** shows the branch's latest commit as **Production** and **Ready**. Open `https://<project>.vercel.app` and its `/login`. You must see the new site, not the old page. If you see an error, look for `[settings]` in the runtime log.
+
+**First organizer**
+
+9. Sign up on that address with the organizer's email and open the link in the verification email. Then, on your own computer:
+
+   ```bash
+   DATABASE_URL="<production direct URL>" pnpm db:admin <organizer email>
+   ```
+
+   It must say that the address "is now a super-admin and a 4CD admin". Anything else is an error that says what to do, and no access was given.
+10. Reload the site and open `/platform` and `/4cd/admin`. Then run the queries under "Check who has admin access" in section 7. Only people you expect may appear.
+
+**Checks before the domain moves**
+
+11. **Backup and rollback.** There are two ways to get data back. Practise both once.
+    - **In Neon**, check how far back the database can be restored. Restore to a new branch and look at the data. This is the quickest way.
+    - **Your own copy**, before every migration and before the final. Keep it somewhere private, because it holds applicants' personal details and sign-in data:
+
+      ```bash
+      pg_dump --no-owner --no-acl "<production direct URL>" > backup.sql && echo ok
+      ```
+
+      If it does not say `ok`, there is no backup. To load it, create a **new, empty** database in Neon, never the live one, and run:
+
+      ```bash
+      psql --single-transaction -v ON_ERROR_STOP=1 "<direct URL of the new database>" -f backup.sql && echo ok
+      psql "<direct URL of the new database>" -c "SELECT count(*) FROM applications"
+      ```
+
+      If anything goes wrong, nothing is loaded. Use a `psql` of the same version as the `pg_dump` that made the file, or newer. To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Everything saved after the backup is missing there. Delete practice copies.
+
+    If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone, but **do not roll back during judging**: section 7 says why.
+12. **Email, texts and files,** all on `https://<project>.vercel.app`.
+    - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
+    - Texts: verify a real mobile number on the site. The text must arrive and the code must work. Try phones on two different networks. If the page says it sent a code and none comes, check the `TWILIO_` settings and Twilio's own log.
+    - Files: do all of "Check that decks are private" in section 8. It needs an open application period; see step 18.
+
+**Domain, then merge**
+
+Do steps 13 and 14 on a quiet day. For a short time some visitors get the old page and some the new one, and a browser may warn about the certificate until Vercel has made it.
+
+13. **Move the domain.** GitHub Pages stays **on** and `main` stays as it is.
+    1. At the DNS provider, write down the current records of `www` and of the bare domain, with their values. They are the way back. Lower their TTL to 60 seconds, or the lowest value allowed, and wait until the old TTL has passed.
+    2. In Vercel → Settings → Domains, add `www.4cdpitch.com` and `4cdpitch.com`, with the bare domain redirecting to `www`. Vercel shows the records it wants. Nothing changes for visitors yet.
+    3. Change `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` for Production to `https://www.4cdpitch.com` and redeploy.
+    4. At the DNS provider, change only those records: the `CNAME` of `www` and the `A` records of the bare domain, and remove any `AAAA` records the bare domain has. Do not touch the mail records. Do not change the nameservers.
+
+    The file `CNAME` in this repo has nothing to do with this. It only tells GitHub Pages which domain it serves; it does not change DNS, and Vercel ignores it. Leave it, and leave the custom domain in GitHub's Pages settings, until step 16.
+14. **Check the domain.** All of these must be true, on your computer and on a phone with mobile data:
+    - Vercel shows both names as configured.
+    - `curl -sI https://www.4cdpitch.com | grep -i '^server'` says `Vercel`, not `GitHub.com`.
+    - `https://4cdpitch.com` goes to `https://www.4cdpitch.com`, without a certificate warning.
+    - You can sign in there, and a new **Forgot password** email has a link that opens `https://www.4cdpitch.com`.
+
+    Then wait a full day and check again, because some networks keep the old answer that long. If something is wrong, take the way back in the table above and set the two addresses in Vercel to `https://<project>.vercel.app` again.
+15. **Merge** the app's branch into `main` with the button on the GitHub pull request, choosing **Create a merge commit**. Do not merge or push `main` from the command line: that can leave `main` on a commit Vercel has already deployed, and then it makes no new deployment. Write down the last commit of `main` before the merge, and the merge commit after it. GitHub Pages now has no homepage any more, which nobody sees because the domain has moved. In Vercel the merge changes nothing for visitors: production still follows the app's branch, and the merge only makes a preview deployment of `main`. So, right after the merge:
+    1. In **Settings → Environments → Production → Branch Tracking**, change the branch to `main` and save. This alone deploys nothing.
+    2. In **Deployments**, find the deployment of `main` whose commit is the merge commit you wrote down. The newest one in the list can still be the old page. If there is none, use **Create Deployment** with `main`. Only then open its menu and choose **Promote to Production**. It is built again with the production settings.
+    3. Check the homepage, `/login` and `/4cd/admin`. If something is wrong, or you promoted the wrong deployment, use **Instant Rollback**.
+
+    From now on **every merge or push to `main` goes live**. Keep the app's branch until this has worked. After an Instant Rollback, new pushes do not go live until you promote a deployment again.
+16. **Turn GitHub Pages off**, only after step 14 has passed twice and step 15 is done. In GitHub → Settings → Pages, choose **Deploy from a branch**, set the branch to `None` and save. No DNS record may still point at GitHub then: someone else could publish a page on the domain. After that, the files `CNAME` and `.nojekyll` can be deleted.
+
+**Open**
+
+17. In `/4cd/admin` → **Overview & Cycle**, check every date, the venue, prizes and limits of the 2027 cycle. When everything above has passed, set the phase to `open`. Applications start at the **opening date**, even if the phase is already `open`, and stop at the deadline.
+18. As soon as applications have started, and before you announce it, submit one complete test entry as an applicant with a real deck. Look at it in the console, then withdraw it. The site takes no entries before the opening date, so to try this earlier, for example for step 12, set the phase to `open` and an earlier opening date, and put both back afterwards.
+
+### The preview site, for rehearsals
+
+Do this any time after step 8, and at least two weeks before the final. It is a second copy of the site with its own database, file store and address.
+
+**Two rules.** The preview must never use the production database: no production URL in its settings, and no copy of production data in its database, because a copy holds real people's addresses. In the Neon and Vercel settings, leave off any option that makes a database copy for each preview. And it sends real emails, so use only addresses of people who have agreed to take part, for every account, team, judge and screener you make there.
+
+a. **Branch.** Make a branch called `rehearsal` from the same commit that production runs, add an empty commit, and push it. Vercel does not build a commit again that it has already deployed, so without the empty commit there may be no preview.
+
+   ```bash
+   git switch -c rehearsal <commit that production runs>
+   git commit --allow-empty -m "Start the rehearsal site"
+   git push -u origin rehearsal
+   ```
+
+   Vercel makes a preview deployment for it. It shows an error page until the settings exist. If no deployment appears, use **Deployments → Create Deployment** with the branch name.
+
+b. **Fixed address.** In Vercel, open that deployment and copy its **branch** address. It looks like `https://<project>-git-rehearsal-<team>.vercel.app` and always shows the newest deployment of the branch. Copy it rather than typing it, because Vercel shortens long names. Do not use the address with random letters: that one belongs to a single deployment, so emailed links would open an old one.
+
+c. **Settings.** In Environment Variables, choose **Preview** and the branch `rehearsal` for each of these:
+
+   | Name | Value for the preview |
+   |---|---|
+   | `DATABASE_URL` | the pooled URL of the **preview** database |
+   | `BETTER_AUTH_SECRET`, `OTP_SECRET` | two new outputs of `openssl rand -hex 32`, not the production ones |
+   | `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` | the fixed address of step b, the same in both |
+   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | a second key from Resend, and the same sender. Without them nobody gets a verification email or invite, and the console still says "sent" |
+   | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | the same as production, or leave them out and switch phone verification off in step f |
+   | `DEFAULT_TENANT_SLUG` | `4cd` |
+   | `BLOB_STORE_ID` | added by Vercel when a private store is connected for Preview (section 8). Use a separate store |
+
+d. **Database.** On your own computer. Read the URL twice: it must be the preview one.
+
+   ```bash
+   DATABASE_URL="<preview direct URL>" pnpm db:migrate
+   DATABASE_URL="<preview direct URL>" pnpm db:seed
+   ```
+
+   Then redeploy the branch, because settings only reach new deployments.
+
+e. **Let phones in.** Vercel normally asks visitors of a preview to sign in to Vercel, which stops judges, voters and emailed links. In Settings → **Deployment Protection** → **Deployment Protection Exceptions**, add the fixed address. The preview is then open to anyone who knows it. Remove the exception after the rehearsal.
+
+f. **Organizer.** Sign up on the fixed address, open the emailed link (it must open the same address), and run:
+
+   ```bash
+   DATABASE_URL="<preview direct URL>" pnpm db:admin <organizer email>
+   ```
+
+   The production admin command does nothing here: each database has its own accounts. Without the `TWILIO_` settings, switch phone verification off in **Settings & Logs**.
+
+g. **Check before you invite anyone:** `/4cd/admin` shows none of the real applicants. If it does, stop, delete the preview's `DATABASE_URL` in Vercel and look at step c.
+
+h. **Test data.** In **Overview & Cycle**, set an opening date in the past and a deadline in the future, and set the phase to `open`. Enter at least four teams with made-up names, then invite two judges.
+
+When production gets a new version, merge it into `rehearsal` too, and migrate the preview database first.
 
 ---
 
-## Phase 2 — Confirm the rules against the application form
-
-Open the live application form and read it top to bottom. For the 2026 cycle
-the rules were:
-
-- Enrolled at Contra Costa College, Diablo Valley College, or Los Medanos
-  College — any course, credit or non-credit Community Education
-- Existing businesses eligible under $25,000 in total assets or annual revenue
-- No more than five people on a team; solo founders permitted
-- Repeat entrants must submit a different concept
-- Multiple applications allowed, but a finalist pitches only once
-- Submission is a short description of the business idea plus a slide
-  presentation of no more than 15 slides
-- Top 10 finalists advance
-
-Anything that changed needs updating in **both** places, which must always
-agree:
-
-1. The `.rules-strip` panel at the top of Scoring (`#scoring`) — the one-glance
-   summary
-2. The FAQ entries — "Does my idea need to be a real business already?", "Can I
-   apply with a co-founder or team?", "What does the application include?",
-   "Can I submit more than one application?", "I entered a previous year…"
-
-If the number of finalists changes from ten, note that "ten" is spelled out in
-the scoring section, the rubric bands, the timeline, and the key-dates rail.
+**Where this comes from:** Vercel on [the production branch](https://vercel.com/docs/git#production-branch), [the first deployment](https://vercel.com/docs/deployments/environments#first-deployment), [creating a deployment from a branch](https://vercel.com/docs/git#creating-a-deployment-from-a-git-reference), [commits it has already deployed](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step), [promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment), [Instant Rollback](https://vercel.com/docs/instant-rollback), [adding a domain](https://vercel.com/docs/domains/working-with-domains/add-a-domain), [redirecting a domain](https://vercel.com/docs/domains/working-with-domains/deploying-and-redirecting) and [DNS changes and TTL](https://vercel.com/docs/domains/troubleshooting#dns-record-propagation-times), [branch addresses](https://vercel.com/docs/deployments/generated-urls#generated-from-git), [settings for one preview branch](https://vercel.com/docs/environment-variables#preview-environment-variables) [the https-only header](https://vercel.com/docs/headers/response-headers#strict-transport-security) and [opening a preview to everyone](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/deployment-protection-exceptions); GitHub on [the ways to merge a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges), [the custom domain and the `CNAME` file](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#cname-errors), [certificates](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https#troubleshooting-certificate-provisioning-certificate-not-yet-created-error) and [how long they take](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#https-errors), [reverting a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/reverting-a-pull-request), [turning a Pages site off](https://docs.github.com/en/pages/getting-started-with-github-pages/deleting-a-github-pages-site) and [keeping the domain safe](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages#securing-the-custom-domain-for-your-github-pages-site). Git on [reverting a merge](https://git-scm.com/docs/git-revert#Documentation/git-revert.txt--mparent-number). Neon on [`pg_dump`](https://neon.com/docs/manage/backup-pg-dump) and [pooled and direct connections](https://neon.com/docs/connect/connection-pooling); Postgres on [which versions `pg_dump` accepts](https://www.postgresql.org/docs/current/app-pgdump.html). Read them again if a screen looks different.
 
 ---
 
-## Phase 2b — Point every CTA at the new form
+## 2. Roll to a New Competition Year (`/4cd/admin`)
 
-A new cycle means a new form and a new URL. The old one is
-<https://forms.cloud.microsoft/r/RB7gvjDQPZ>; find every hit with:
+1. Sign in as an organizer at `/login` and open **`/4cd/admin`**.
+2. In **Overview & Cycle**:
+   - Use **Create New Competition Cycle** to create the new year (e.g., `2028`) with its venue, milestone dates (`opensAt`, `deadlineAt`, `finalistsAnnouncedAt`, `finalEventAt`), and optional **Activate immediately** toggle.
+   - To switch to an existing cycle later, click **Activate Cycle** in the **All Cycles** list (atomically deactivates the prior active cycle).
+   - Click **Edit Dates, Venue, Prizes & Agenda** to update milestone dates, venue, hero labels, slide/team/finalist limits, keynote speaker, prizes, timeline milestones, and event-day agenda.
+3. **Timing constraints to keep consistent:**
+   - **Application deadline:** Monday at 11:59pm PT (screening begins the next morning).
+   - **Finalists announced:** Friday, **exactly two weeks before the live final** so teams receive a full two weeks of mentoring.
+   - **Live final:** Friday morning at Diablo Room, DVC Pleasant Hill campus.
+4. Set the lifecycle phase as the season progresses:
+   - `upcoming` → before applications open (`/[tenant]/apply` shows a closed notice with open/close dates)
+   - `open` → applicants can sign up, verify phone via SMS OTP, upload a validated PDF deck (≤ 15 slides), and submit; `opensAt` and `deadlineAt` are enforced automatically
+   - `screening` → application form locks automatically (organizers can grant per-applicant extensions via **Applications → Inspect → Per-Applicant Deadline Override**); invite screeners & run **Auto-Assign 2 Screeners**
+   - `mentoring` → promote Top 10 + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws (a team that has withdrawn can only be brought back with **Restore**, and an application that was never submitted cannot be given any of these statuses; see section 2); anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
+   - `final` → Finalist Action Center locks read-only; judges score live at `/4cd/judge` (strictly isolated from Round 1 scores); toggle **Open Live Voting** to activate `/4cd/vote` and project the stage QR code (the ballot lists finalists only in `mentoring`, in `final`, or after results are published; voting stays closed in any other phase even if the toggle is on)
+   - `completed` → assign 1st / 2nd / 3rd / People's Choice winners in **Deliberation & Results** and click **Publish Results to Homepage**. You pick the People's Choice winner yourself; the vote count is a guide and never fills it in. The confirmation lists all four winners and the current vote counts, and says when your choice replaces a saved one or a team you chose is no longer a finalist. Read it before you confirm. A team can win one place, plus People's Choice. If the active cycle changed while your screen was open, nothing is saved: reload the page and choose again. If a draft was saved before this rule, check that its People's Choice winner is the one you want. Founder names and prize badges populate automatically from `application_members` and `cycles.prizes`.
+
+---
+
+## 3. Managing Applications, Screeners, Judges & Stand-Ins
+
+- **Inspect Applications & Extensions:** In **`/4cd/admin` → Applications**, click any row (or **Inspect**) to review full written answers, team members, initial/final PDF decks, YouTube links, screener scores & coaching feedback, confirmation/withdrawal status, and to grant or clear a **Deadline Override** (`deadlineOverrideUntil`).
+- **Decks near the deadline:** an application deck is on time if the file and the browser's last request for it arrived before the deadline, even if the check of the file ends after it. Each account has one deck checked at a time, across all its entries. The next one waits for up to a minute and keeps its own time of arrival; the page then says that it is waiting. Of several decks sent to one entry, the newest is attached. If the applicant sees a message to try again, the new try must also arrive before the deadline, or needs a **Deadline Override**. An entry that is still a draft at the deadline cannot be submitted afterwards, even if its deck was on time: that needs a **Deadline Override** too.
+- **Panel Roster:** Invite screeners, judges, stand-ins, and co-admins in **`/4cd/admin` → Screening & Roster**. Use **Copy Invite Link** for pending invites, **Deactivate / Reactivate** to pause panelist access (deactivating an admin asks first), or **Remove** (confirmed) to delete a roster entry.
+- **Removing or deactivating** someone ends that role straight away, including school-wide admin access, and their old invite link stops working. Anything they were still sending at that moment is refused. To bring the same person back, use **Reactivate**. If the wrong person accepted an invite, **Deactivate** or **Remove** their entry and invite the address again: the entry then belongs only to the invited address. A new judge or screener link works for whoever you send it to. After a new invite, someone who had accepted with a different address must open the new link. Do not use **Reactivate** for this, because it brings back the account that accepted. Reviews they already submitted are kept. Anyone can be removed, including yourself and the last admin; a platform super-admin can then restore access.
+- An **admin invite works only for the address you invited**, once that person has verified it. If they sign up with a different address, the link refuses them and nothing changes: invite the address they use, then **Remove** the first invite. Judge and screener links still work for whoever opens them, so send them with care. Once an account has accepted an invite, the entry belongs to that account alone, and the invited address gets no access from it. If someone cannot get in because another account opened their link, **Remove** that entry and invite their address again.
+- The roster shows who sent each invite. **Copy Invite Link** appears only for the admin who sent the invite. To send someone else's invite again, invite the address yourself: the earlier link stops working and the invite becomes yours.
+- **Removing or deactivating an admin also cancels every invite they sent** that nobody has accepted yet: judges, screeners, stand-ins and admins, in every cycle of the school. Links those people already received stop working. Both **Remove** and **Deactivate** first show a confirmation that names each of these invites with its role, and its year if it is another one. The message afterwards lists them once more, until you reload the page. **Reactivate** gives the admin their access back but not the invites, so note the ones you still want and send them again. Do not remove or deactivate an organizer shortly before the final without checking this list. Invites sent by other admins, and people who have accepted, are not affected. Admins they invited who have already accepted keep their access, and so does anyone who already had a verified account when they were invited, because they become an admin at once. The message also names the admins they invited who still have access. Check each one, and remove those who should not have it.
+- An **admin invite for the active cycle** also covers the whole school, so that person keeps access when you activate the next cycle. An invite for a past cycle covers only that cycle. An admin carried over this way is not listed on the new cycle's roster; to remove them, invite them as an admin of the current cycle and then **Remove** that entry.
+- **Invitees must verify their email address** before any screener, judge or admin access works. Someone who signs up with a password should open the verification link in the same browser. Opened anywhere else, it clears that password (it may have been set by a stranger), and they can set a new one with **Forgot password** or sign in with a magic link.
+- Invites send an invite link by email. **Settings & Logs** shows that the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
+- Screeners who have a conflict of interest can click **Recuse myself** on any assignment. The page first says that their score is deleted, that the deck closes to them, that organizers see the reason (in **Applications → Inspect**), that it also holds for the live final, and that they cannot undo it. Afterwards, re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
+- **A screener's recusal carries over to the final.** Whoever recused from a team as a screener cannot open its deck or score it as a judge in the same cycle. It goes by the account, so it does not matter whether they became a judge before or after, by which entry or invited address, or whether they were removed and invited again. The judge sees the team marked as recused, with their reason. **Deliberation & Results** shows **Recused in screening** and does not list the score as missing. If they had already scored the team as a judge, that score or draft is deleted, and a submitted one is named like any other score a recusal removed. While results are published, a screener who has given the team a final score cannot recuse from it. An invite nobody has accepted belongs to no account yet, so it is listed as missing for every team. A person with two accounts must recuse in each.
+- **Decision emails:** the leaderboard shows what happened to the email about a team's current status.
+  - **Email sent:** the email service accepted it. It is not sent again.
+  - **Email failed:** it was rejected and not delivered. The team's status is saved. Click **Send Email Again**.
+  - **Email not confirmed:** the reply was lost, so it may have arrived. Ask the team first, then use **Send Email Again** and confirm.
+  - Nothing is shown if no email was sent for the current status, or if the status was set before this record existed (see section 7).
+- **Restoring a team that withdrew by mistake:** click **Restore** on its leaderboard row and confirm.
+  - It goes back to under review, or to a draft if it was never submitted. It does not become a finalist or alternate again, and no email is sent. Promote it as usual afterwards.
+  - Removed: its finalist or alternate place, pitch order, attendance confirmation and any award. If it had a place in published results, choose the winners again.
+  - Judge scores go back to drafts, keeping what each judge wrote last. Each judge must submit again for them to count.
+  - Kept: screening scores, decks, video link and audience votes. The votes count again if it is promoted.
+  - If you promote it again, the team must confirm again, which is not possible once the phase is `final`.
+  - A draft restored after the deadline needs a **Deadline Override** before the team can submit it.
+- **Judge scores and drafts:** a submitted score counts until the judge submits a new one. **Save Draft** afterwards keeps the changes separately, and the judge sees both numbers. A score that was never submitted is only a draft and does not count.
+- **Removing or deactivating a judge** keeps every score they submitted. **Deliberation & Results** marks those as from a removed judge and still counts them in the averages. Their drafts do not count. If the same person comes back with the same account, by **Reactivate** or a new invite to the same address, they are an ordinary judge again with the scores they had. If they come back with a different account, both sets of scores count, so invite the address they used before.
+- **Missing scores:** above the winners in **Deliberation & Results**, and again before you publish, the console names each judge whose score for a team is not in: no score, only a draft, or an invite not accepted. It is a warning. You can still go on. A stand-in is listed only once they have started scoring. To clear a judge who will not come, **Deactivate** their entry.
+- **Scores that are not counted:** the same two places name every submitted score whose account is not a judge on the roster, with the team and the account's address. The averages leave it out. To count it, invite that address as a judge; if another account had opened their invite, **Remove** that entry first. The score then counts without being entered again.
+- **Averages and ties:** averages have two decimals, and ranks use the same two decimals. Teams that show the same average have the same rank, and in the final a **Tie** mark. With fewer than 13 judges, that means their averages really are equal. The console does not break ties: the organizer chooses.
+- **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again; section 4 has the way to undo a real mistake in the database, also for a screener. If the deleted score had been submitted, **Deliberation & Results** and the publish confirmation name the judge and the team, because the averages have changed.
+- **Judging closes when results are published.** Judges can still look at their scores, but the site refuses new scores, drafts and recusals. **Save Draft Awards** takes the results down again and judging can go on; judges reload the page first.
+- **Decks after a recusal:** a screener or judge who recuses can no longer open that team's decks, in either role, even with a link they had saved. A copy they downloaded, or a link the team gave to its own slides elsewhere, cannot be taken back. An organizer who recuses as a judge can still open decks as an organizer.
+- **One account with two judge entries** (for example, invited at two addresses and both links opened in one account) counts as one judge. The roster marks both entries, and **Deliberation & Results** names them. The entry that counts is the ordinary one rather than a stand-in one, then the one accepted first; only its name is shown. The person stays a judge until every entry of theirs is removed or deactivated. An invite nobody has accepted belongs to no account yet, so it is listed as missing even if it was meant for the same person: remove it. If the two entries are really two people, one of them opened the other's link: **Remove** the entry of the person who is missing and invite their address again.
+- Only people on the roster as a judge can save scores. An organizer who also judges needs a judge entry of their own.
+- After removing or deactivating a screener, re-run **Auto-Assign 2 Screeners** too. It hands their unfinished reviews to other screeners and keeps the reviews they completed.
+
+---
+
+## 4. The Night of the Final
+
+**A week before**
+
+1. Rehearse on the preview site (end of section 1): score as two judges, vote from a few phones, choose winners and publish.
+2. Invite every judge and stand-in. Ask each to sign in once on the device they will bring, and check that the roster says **Accepted** for all of them and that each sees the judge page in their own account.
+3. In **Screening & Roster**, check that every team has confirmed, that its final deck opens, and that the pitch order is right.
+
+**On the day, before doors open**
+
+4. Take a backup (section 1, step 11). Until the results are out, do not deploy, merge into `main`, migrate, change settings, or roll back (section 7 says why).
+5. In **Overview & Cycle**, set the phase to `final`. From then on finalists can no longer change their deck, confirm or withdraw.
+6. On the venue's network, have every judge sign in and open the first deck. Keep the decks on a laptop as well, in case the network fails.
+7. Show the vote QR code from **Deliberation & Results** on the big screen and scan it with a phone that uses mobile data.
+
+**During the pitches**
+
+8. In **Overview & Cycle**, click **Open Live Voting** after the last pitch, or when you announce it. The page counts one vote per device, so treat the result as a guide.
+9. Have paper score sheets ready, one per judge and team. If a judge cannot sign in: resend the magic link, then try another device, then paper. If the network fails, collect everything on paper and enter it later.
+
+**Before the awards**
+
+10. Click **Close Voting**.
+11. In **Deliberation & Results**, wait until the yellow notice about missing scores is gone, or decide to go on without the scores it names. Drafts do not count. Press **Refresh Live Scores** to update it: the page does not update by itself.
+12. Tell the judges to **stop**: no more scores, changes or recusals. Wait until each has said they are done.
+13. Press **Refresh Live Scores** once more, and only then choose the winners. Look at the ranks, any **Tie**, and any notice that a recusal removed a submitted score or that a score is not counted.
+14. Let **one** person choose the winners and publish. The confirmation loads the newest warnings and vote counts, but not the averages. Read all four names in it aloud to a second person first. If it shows a warning you have not seen, or a judge has changed anything, cancel and go back to 13.
+15. Open the homepage on a phone and check the winners there before announcing them. From now on the site refuses new scores, drafts and recusals from judges.
+
+**If something is wrong after publishing**
+
+- **A wrong winner:** choose the right winners and press **Publish Results to Homepage** again. The homepage shows the new ones at once, and judging stays closed.
+- **A judge must still change a score:** press **Save Draft Awards**. This **takes the results down**: the homepage shows neither winners nor finalists until you publish again. Judges reload their page and can go on. Afterwards start again at 12.
+- So do not press **Save Draft Awards** after publishing unless you want that.
+
+**If a judge or screener recused from a team by mistake**
+
+The site cannot undo it. Whoever runs the database can, in Neon's SQL Editor for the production database. First list the recusals of the active cycle:
+
+```sql
+SELECT 'judge' AS recused_as, r.id, a.business_name, u.name, u.email, r.reason
+FROM judge_recusals r
+JOIN applications a ON a.id = r.application_id JOIN "user" u ON u.id = r.judge_user_id
+JOIN cycles c ON c.id = r.cycle_id JOIN tenants t ON t.id = r.tenant_id
+WHERE t.slug = '4cd' AND c.is_active AND r.id NOT LIKE 'jr\_screening\_%'
+UNION ALL
+SELECT 'screener', s.id, a.business_name, u.name, u.email, s.recusal_reason
+FROM screening_assignments s
+JOIN applications a ON a.id = s.application_id JOIN "user" u ON u.id = s.screener_user_id
+JOIN cycles c ON c.id = s.cycle_id JOIN tenants t ON t.id = s.tenant_id
+WHERE t.slug = '4cd' AND c.is_active AND s.status = 'recused'
+ORDER BY 3, 5, 1;
+```
+
+Someone who recused in both roles has two rows for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person, then copy the `id` of the row.
+
+**Recused as a judge:** delete that row. It must say that **one** row was deleted.
+
+```sql
+DELETE FROM judge_recusals WHERE id = '<id from the list>';
+```
+
+**Recused as a screener:** put the assignment back. This ends the recusal for the final too, and removes the note about a final score it had deleted. It must say that **one** row was updated.
+
+```sql
+WITH chosen AS (SELECT '<id from the list>'::text AS id),
+note AS (DELETE FROM judge_recusals r USING chosen WHERE r.id = 'jr_screening_' || chosen.id)
+UPDATE screening_assignments s SET status = 'assigned', recusal_reason = NULL
+FROM chosen WHERE s.id = chosen.id AND s.status = 'recused';
+```
+
+They reload the page and can open the deck and score the team again. **The scores they had given do not come back**, neither for screening nor for the final, not even a draft: they must enter them again and submit. Until they do, a judge is listed under missing scores, and a screener's review of the team is open again, even if someone else has taken the slot. Do this only for a real mistake, not to bring back someone with a conflict of interest.
+
+---
+
+## 5. Optional Print Pieces, Flyers & Slide Deck (4CD Only)
+
+4CD's static print/display assets are preserved under `public/` and gated strictly to the `4cd` tenant on the homepage FAQ:
+
+- **Slide deck:** `/slides` (`public/slides/index.html`) — 11-slide 16:9 deck (arrow keys to advance, `F` fullscreen).
+- **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the 4CD homepage FAQ; re-export static `.jpg`/`.png` renders if you change dates).
+- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — update team/judge lists in the HTML templates and run `public/print/render.sh` if you need printed handouts for the Diablo Room.
+
+---
+
+## 6. Onboarding Additional Schools (Multi-Tenant)
+
+Super-admins can open **`/platform`** to create new school tenants with:
+- A unique handle (e.g., `/laney-college`)
+- Optional custom domain (e.g., `pitch.laney.edu` — shorthand routes `/apply`, `/dashboard`, `/vote`, `/screen`, `/judge`, `/admin` resolve the host automatically via `/api/tenant-redirect` or optional `TENANT_HOST_MAP`)
+  - Only a super-admin can set, change or clear a school's custom domain, when creating the school or later in that school's **Settings & Logs**. School admins see it there but cannot edit it.
+  - Sign-up and sign-in work on that domain as soon as it is saved here and points at the site over https. Emailed links (verify, sign in, reset password) always open on the main site. Someone who signed up with a password on the school's domain therefore sets a new password after verifying, and signs in separately on each domain.
+- Custom primary/secondary brand colors and campus/college list (propagated into `/login`, `/signup`, `/verify-phone`, `/forgot-password`, `/reset-password`, `/account`, and SMS OTP copy)
+- Independent cycles, applicants, screeners, judges, voting ballots, and tenant-scoped message logs
+
+---
+
+## 7. Production Database Migrations
+
+Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate` runs only the ones a database has not had yet. For every release that adds one:
+
+1. Take a backup (section 1, step 11).
+2. Run `DATABASE_URL="<production direct URL>" pnpm db:migrate`.
+3. **Then** deploy. New code on the old database fails for everyone.
+
+Do the same for the preview database, with its own direct URL. (Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file.)
+
+**Rolling back.** The older code runs on the new database, so a migration never has to be undone. That does not make rolling back harmless: the older code does not know the newer rules, and what it saves stays.
+
+**Do not roll back during judging,** from the first judge's score until the results are out. Depending on how old the version is:
+
+- A judge who recused can open the deck and score the team again, and that score counts until this version is back. Then it is left out and named like a score the recusal removed. If the recusal is undone, it counts.
+- Someone who recused as a screener can score that team as a judge, with the same effect.
+- **Save Draft** turns a score that was already submitted back into a draft and overwrites its numbers. They cannot be brought back.
+- Changes a judge saved after submitting are not shown, and can come back later as an old draft.
+- Scores of a removed judge drop out of the averages, so ranks change.
+- A judge with two entries is counted twice.
+- If another account opened a judge's invite, that judge can still score, and the score is left out without a notice.
+- Judges can change scores after the results are published.
+
+If the site breaks during judging, go on with the paper score sheets and fix the newest version. If judging has started on a version you must leave, take a backup first, and compare every score with the judges afterwards.
+
+At other times a short rollback is fine. Then fix the problem and deploy again, and look at what was saved in between.
+
+**`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
+
+**`0003_deck_uploads`** adds one empty table that holds permission to upload a deck until the upload is finished. Run it **before** deploying the code that uses it: without it, no deck can be uploaded. The older code ignores it. Existing entries and decks are not changed.
+
+**`0004_invite_senders`** adds one empty column that records who sent each invite. Run it **before** deploying the code that uses it; the older code ignores it. No existing row is changed. Admins who have accepted keep their access, and existing judge and screener invites still work. An admin invite that was still pending has no recorded sender, so it **stops working**, both by its link and by signing up at that address. The roster marks it; invite the address again.
+
+**`0005_judge_drafts`** adds one empty column for changes a judge saves after submitting. Run it **before** deploying the code that uses it; the older code ignores it. No existing score is changed. The older code turned a submitted score into a draft whenever the judge saved a draft, and overwrote the submitted numbers, so those cannot be brought back. They stay drafts: ask each judge listed here to submit again.
+
+```sql
+SELECT t.slug, a.business_name, u.email FROM judge_scores s
+JOIN applications a ON a.id = s.application_id JOIN tenants t ON t.id = s.tenant_id
+JOIN "user" u ON u.id = s.judge_user_id
+WHERE s.is_draft AND s.submitted_at IS NOT NULL;
+```
+
+**`0006_removed_judges`** adds one column that keeps a removed judge's name with their scores, and fills it in for existing scores. Run it **before** deploying the code that uses it; the older code ignores it. No score is changed. Submitted scores of judges who were removed earlier count again, so look at the averages once more if a final is being judged. The one exception is a judge who is also an organizer and was already deleted from the roster as a judge: those scores stay out until you add them back as a judge, and the console lists them.
+
+**`0007_judge_recusals`** adds one empty table for judges who step back from a team. Run it **before** deploying the code that uses it: without it, the judge page, the deliberation page and deck links fail. The older code ignores it.
+
+**`0008_recusal_removed_score`** adds one empty column that records whether a judge's recusal deleted a submitted score. Run it **before** deploying the code that uses it: without it, the judge page and the deliberation page fail. The older code ignores it. For a recusal made before this, or by the older code, nobody knows whether it deleted a score; the console lists it and says so.
+
+**Check who has admin access** after migration `0004`, before launch, and whenever an organizer leaves:
+
+```sql
+-- Everyone who is an admin of a school. Remove anyone you do not recognise.
+SELECT t.slug, u.email FROM tenant_memberships m
+JOIN tenants t ON t.id = m.tenant_id JOIN "user" u ON u.id = m.user_id
+WHERE m.role = 'tenant_admin'
+UNION
+SELECT t.slug, coalesce(u.email, r.invited_email) FROM cycle_roles r
+JOIN tenants t ON t.id = r.tenant_id LEFT JOIN "user" u ON u.id = r.user_id
+WHERE r.role = 'admin' AND r.is_active AND r.user_id IS NOT NULL ORDER BY 1, 2;
+-- Platform super-admins.
+SELECT email FROM "user" WHERE is_super_admin;
+-- Invites nobody has accepted, and who sent them. An admin invite without a sender does not work.
+SELECT t.slug, r.role, r.invited_email, s.email AS sent_by FROM cycle_roles r
+JOIN tenants t ON t.id = r.tenant_id LEFT JOIN "user" s ON s.id = r.invited_by
+WHERE r.user_id IS NULL ORDER BY 1, 2, 3;
+```
+
+Super-admin is taken away in the database, not on the roster, so that does not cancel the invites the person sent. Remove those by hand from the last list.
+
+*(Verify `pnpm test && pnpm typecheck && pnpm lint && pnpm build` pass before deploying.)*
+
+---
+
+## 8. Private Storage for Pitch Decks
+
+Uploaded decks are kept in a **private** Vercel Blob store. People open them only through the site (`/api/uploads/...`), which checks who is asking every time. On Vercel, both production and preview deployments need a private store. If it is missing or public, uploads fail with a plain message before the browser sends the deck, and nothing is saved anywhere else.
+
+Decks can be up to 20 MB. Vercel does not accept a request that large by default, so the browser sends the file straight to the store, with a link that works for 15 minutes, for one new PDF. The site then reads the stored file, checks it, saves the checked copy under a new name and attaches that. Until then the entry keeps its earlier deck.
+
+In the store you will see:
+
+- `store-check.txt`: a tiny file the site saves before each upload, to be sure the store is private. Leave it.
+- `incoming/`: files that are not attached to any entry. The site deletes them once they are attached or refused. If someone closes the page halfway, Vercel deletes the file by itself after a day or two. Never link to these files.
+- Everything else: attached decks, and older ones that have since been replaced.
+
+**Set up (once, before launch):**
+
+1. In the Vercel project, open **Storage → Create Storage → Blob → Continue**, set access to **Private**, and create it. A store cannot be switched from public to private later, so create a new one if the current store is public.
+2. Connect the store to this project for **Production** and **Preview**. Use a separate store for Preview if test decks should stay apart from real ones.
+3. Check that **Settings → Environment Variables** now lists `BLOB_STORE_ID`. Vercel adds it and signs the site in by itself. If you connect with a read-write token instead, `BLOB_READ_WRITE_TOKEN` must be the token of the private store. Remove both variables if they belong to an old public store.
+4. Redeploy.
+
+**Check that decks are private:**
+
+1. On the deployed site, upload a test deck **between 4.5 and 20 MB** as an applicant (a small one does not test the limit that matters). It should say the deck was uploaded, with the right number of slides. Open it from the dashboard and scroll to the last slide. Do the same with a finalist's final deck. No local test can show that the real store accepts uploads from a browser, so do not skip this.
+2. In Vercel, open the store, find the file and copy its URL. The host must end in `.private.blob.vercel-storage.com`.
+3. Open that URL in a private browser window, or run `curl -I '<url>'`. It must be refused (403). If the PDF opens, stop and do not launch.
+4. Open the deck's own site link (`/api/uploads/...`) in the private window. It must say `Unauthorized`.
+
+5. In the store, check that `incoming/` holds nothing from this test.
+6. Upload a PDF with too many slides. It must be refused with a message, and the earlier deck must still open.
+
+**If uploads or decks fail:** look for `[storage]` in the Vercel runtime logs. The line says what to fix. If the page says the deck didn't upload and there is no such line, the browser could not reach the store: open the browser's developer tools, repeat the upload and look at the failed `PUT` request to `vercel.com`. A school network or a browser extension can block it. The address of that request is a working upload link for 15 minutes, so do not paste it anywhere.
+
+**Slow connections:** an upload must finish within 15 minutes. A deck being opened must arrive within the site's function time limit (300 seconds by default on Vercel), which for 20 MB means about 0.6 Mbit/s.
+
+**Decks uploaded before this change:** they were saved with a public link. The site no longer shows or opens those links, so the entry looks as if it has no deck and the team must upload it again. The public link itself still opens for anyone who has it until you delete the file. Find these entries with:
+
+```sql
+SELECT id, business_name, status FROM applications
+WHERE initial_deck_url LIKE 'http%' OR final_deck_url LIKE 'http%';
+```
+
+Ask those teams to upload again (reopen the deadline with a **Deadline Override** if needed), then delete the old files, or the whole old public store, in Vercel.
+
+---
+
+## 9. Upgrading better-auth
+
+`better-auth` is pinned to an exact version because the protection against sign-in races depends on how it works inside. Before any upgrade, change the version on a branch and run:
 
 ```bash
-grep -rn RB7gvjDQPZ index.html slides/
+pnpm exec vitest run --project db src/test/sign-in-race.test.ts
 ```
 
-Nine in `index.html`, four in `slides/index.html`. Replace them all in one pass
-— a half-updated site sends some people to last year's closed form, and the
-form itself will not tell them it is the wrong year.
-
-Where they are in `index.html`:
-
-1. The nav button in the `TOP BAR`
-2. The hero button
-3. The `Application` cell in the `KEY DATES RAIL` (`p.cell-link`)
-4. The `Sept 15` row in the `TIMELINE`
-5. The `Where to apply` bullet in `.rules-strip`
-6. FAQ — "How do I apply?"
-7. FAQ — "What does the application include?"
-8. The `APPLY` CTA button
-9. The footer's `Event` list
-
-And in `slides/index.html`: the closing `foot-note` on slide 2, the `Sept 15`
-row on slide 4, the `.applyline` block on slide 11, and the `Apply →` link in
-the bottom bar. The slides print the URL as visible text as well as linking it,
-so the text has to change too.
-
-**Before the form opens.** If you are shipping the site ahead of the form going
-live, the pre-launch state is three edits: nav button reads `Applications
-soon`, hero button reads `Applications coming soon`, and the `APPLY` CTA
-becomes a non-clickable `<span class="cta-btn lg is-soon">` with a `.note-line`
-paragraph pointing people at the Discord. The `.is-soon` rule was deleted from
-the stylesheet when the 2026 form went live — restore it alongside
-`.apply .note-line` if you need it. Also set the `.deadline` line in the `APPLY`
-CTA back to `Not open yet · …`.
-
----
-
-## Phase 3 — Update the prizes
-
-The `PRIZES` section has four `.prize` cards. Each has an `.amount` div. There
-is a caveat paragraph under the grid noting the amounts are from the previous
-year — **once the current year's prizes are confirmed, delete that caveat and
-state them plainly.** Leaving a stale hedge on confirmed numbers is worse than
-having no hedge.
-
-The prize amounts are also printed on both flyers, so Phase 6 has to follow
-this one.
-
----
-
-## Phase 4 — Move last year's finalists into the archive
-
-The `PAST FINALISTS` section is a stack of `.year-block` divs, newest first.
-
-1. Copy the most recent `.year-block` as a template and put the new one at the
-   top of the stack.
-2. Set `.year-head .y` to the year, `.label` to the event name, and `.meta` to
-   the venue and date.
-3. One `.finalist` div per team. Winners get a `winner-1` / `winner-2` /
-   `winner-3` / `winner-pc` class, which colors the rank badge; everyone else
-   is a plain `.finalist` with a "Finalist" badge.
-4. Each card is: rank badge, `<h4>` team name, `<p>` one-sentence description,
-   `.by` line with the founder names and their city.
-
-Keep descriptions to one sentence. Use the words the team used about
-themselves, not a rewrite.
-
-If a past winner comes back and places again, it's worth saying so — the 2024
-entry for Scholarise.org notes it returned and placed third in 2025.
-
----
-
-## Phase 5 — Add photos to the gallery
-
-Photos live in `assets/images/event/`. Full-resolution camera originals go in
-`assets/images/event/_originals/`, which is **gitignored and never published**.
-Only the web derivatives get committed.
-
-### Generate the derivatives
-
-From `assets/images/event/`, for each photo (`NN` = 01, 02, 03…):
-
-```bash
-magick IN.JPG -auto-orient -strip -resize 1600x -unsharp 0x0.6+0.6+0.01 -quality 78 -define webp:method=6 event-YYYY-NN.webp
-magick IN.JPG -auto-orient -strip -resize 800x  -unsharp 0x0.6+0.6+0.01 -quality 76 -define webp:method=6 event-YYYY-NN-800.webp
-magick IN.JPG -auto-orient -strip -resize 1200x -unsharp 0x0.6+0.6+0.01 -quality 80 -sampling-factor 4:2:0 -interlace JPEG event-YYYY-NN.jpg
-```
-
-`-strip` removes EXIF, including camera model and any GPS coordinates. Keep it.
-The 2024 set went from 31MB to 1.3MB this way.
-
-### Wire them into the page
-
-Copy a `<figure class="shot">` block in the `GALLERY` section and change the six
-filenames, the `alt` text, the `data-caption`, and the `<figcaption>`. The
-`data-caption` and the `<figcaption>` must carry identical text — one shows in
-the grid, the other in the lightbox.
-
-- Keep `width="1600" height="1067"` on the `<img>` if the crop is 3:2, so the
-  page doesn't shift while images load.
-- Six photos fills two rows of three cleanly. Nine fills three rows.
-- Update the `.gallery-meta` line above the grid with the new year, venue, date.
-
-### Before you publish anyone's face
-
-Get permission. Photos of identifiable students go on a public site indexed by
-search engines. Write real `alt` text describing what's in the frame — it is
-what a screen-reader user gets instead of the photo. Don't name individuals in
-captions unless they've said yes to being named.
-
----
-
-## Phase 6 — Rebuild the flyers
-
-Sources are `flyers/flyer-full.html` and `flyers/flyer-quarter.html`. They are
-self-contained apart from Google Fonts and the logo at `../assets/`, and they
-carry their own copy of the brand palette — they do **not** read `index.html`,
-so every date, rule, and prize has to be updated in them separately.
-
-### Edit
-
-- **Full page** (`flyer-full.html`) — one `.sheet` at exactly 8.5×11in. Sections
-  top to bottom: district bar, green hero, navy date strip, four `.fact` cards,
-  four `.tl` timeline columns, four `.prize` cards, navy footer.
-- **Quarter page** (`flyer-quarter.html`) — four identical `.card` divs, each
-  4.25×5.5in, in a 2×2 grid with dashed cut lines. **Edit one card, then paste
-  it over the other three.** They must match.
-
-### Check it still fits before rendering
-
-The full-page sheet has no slack — content sums to exactly 1056px. If you add a
-line, something else has to give. With the local server running:
-
-```bash
-open http://localhost:8777/flyers/flyer-full.html
-```
-
-In the browser console:
-
-```js
-const s = document.querySelector('.sheet');
-[...s.children].reduce((h, c) => h + c.getBoundingClientRect().height, 0)
-```
-
-Must be **≤ 1056**. If it's over, the footer silently falls off the bottom of
-the render. Trim padding in `.hero`, `.body`, or `.foot`.
-
-Same check for the quarter page, against **528** per `.card`.
-
-### Render to JPEG
-
-With the server running:
-
-```bash
-CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-for f in full quarter; do
-  "$CHROME" --headless --disable-gpu --hide-scrollbars --virtual-time-budget=8000 \
-    --screenshot="/tmp/$f.png" --window-size=816,1056 --force-device-scale-factor=3.125 \
-    "http://localhost:8777/flyers/flyer-$f.html"
-  magick "/tmp/$f.png" -background white -alpha remove -alpha off \
-    -quality 92 -density 300 -units PixelsPerInch "flyers/4cd-pitch-flyer-$f.jpg"
-done
-magick identify flyers/*.jpg   # must both be 2550x3300
-```
-
-816×1056 CSS px at scale 3.125 is 2550×3300 — exactly 300 dpi on US Letter.
-`--virtual-time-budget` gives Google Fonts time to load; without it you get
-Impact instead of Anton.
-
-**Look at both JPEGs before committing.** A missing font or a dropped footer is
-obvious to the eye and invisible to the tooling.
-
-### Print test
-
-Print one of each at 100% / actual size — not "fit to page". Confirm the
-quarter-page cut lines land on the halves and that nothing important sits within
-a quarter inch of the paper edge.
-
-The filenames are linked from the FAQ ("Is there a flyer I can print about this
-competition?"), so keep them exactly as they are and the links keep working.
-
----
-
-## Phase 6b — Update the slide deck
-
-`slides/index.html` is one self-contained file: eleven 16:9 slides, one per nav
-section, plus a cover and a closing card. Like the flyers, it carries its own
-copy of the palette and does **not** read `index.html` — every date, rule, and
-prize has to be changed here too.
-
-Open it at <http://localhost:8777/slides/>. Arrow keys or space advance,
-<kbd>F</kbd> is full screen, `#7` in the URL jumps to slide 7.
-
-### What's on each slide
-
-| # | Slide | Pulls from |
-|---|---|---|
-| 1 | Cover | Hero + save-the-date card |
-| 2 | About | `#about`: eligibility and the three colleges |
-| 3 | The Room | `#room`: Main Street, trades, science and product |
-| 4 | Timeline | `#timeline`: all five dates |
-| 5 | Prizes | `#prizes`: four prize cards and caveat |
-| 6 | Scoring | `#judges` / `#scoring`: both rubrics, five categories each |
-| 7 | Finalists | `#finalists`: last year's four winners |
-| 8 | Gallery | `#gallery`: three photos from `assets/images/event/` |
-| 9 | FAQ | `#faq`: eight rules as Q&A |
-| 10 | Community | Discord and what it's for |
-| 11 | Closing | URL + the three key dates |
-
-### What to change each year
-
-- **Slides 1, 4, 11** carry dates. Slide 11 repeats the three key dates, so it
-  is the easiest one to forget.
-- **Slides 2, 4, 11** print the application URL as visible text, not just as a
-  link — see Phase 2b. So does the `Apply →` link in the bottom bar.
-- **The `← 4cdpitch.com` link** at the top left is the only way out of the deck
-  for anyone who opened it directly; the FAQ link on the main site opens the
-  deck in a new tab. Leave both in place.
-- **Slide 5** must match the prize cards in `index.html` and both flyers.
-- **Slide 9** must match the `.rules-strip` panel and the FAQ.
-- **Slide 7** needs last year's winners moved in — same content you wrote in
-  Phase 4, cut to one sentence each.
-- **Slide 8** needs three new photo filenames from Phase 5. It uses the
-  `-800.webp` variants; the paths are relative (`../assets/images/event/…`).
-- **Slide 6** only changes if the official rubric changes.
-
-### Check nothing overflows
-
-Slides silently clip at 720px. With the deck open, in the console:
-
-```js
-[...document.querySelectorAll('.slide')]
-  .map((s, i) => [i + 1, s.scrollHeight])
-  .filter(([, h]) => h > 720)
-```
-
-Must return an empty array. If a slide is over, cut a bullet — don't shrink the
-type below 15px, because it has to read from the back of a room.
-
-### Presenting and exporting
-
-The deck is meant to be presented from the browser, full screen. The **Print**
-button in the bottom bar (or ⌘P) lays it out one slide per page in landscape —
-"Save as PDF" from there gives you a shareable deck. Turn on "Background
-graphics" in the print dialog or every slide comes out white.
-
-The deck is linked from the FAQ ("Is there a flyer I can print about this
-competition?"), and the URL `4cdpitch.com/slides/` depends on the file staying
-at `slides/index.html`. Don't rename it.
-
----
-
-## Phase 6c — Event-day print pieces
-
-Three documents are printed for the live final. They live in `print/` and, like
-the flyers and the deck, carry their own copy of the palette and do **not**
-read `index.html`.
-
-| Source | Output | Pages | What it is |
-|---|---|---|---|
-| `print/program.html` | `4cd-pitch-YYYY-program.pdf` | 2 | Half-fold program: Letter landscape, page 1 is the outside (back cover left, front cover right), page 2 the inside (agenda, keynote, judges left; finalists, prizes right) |
-| `print/certificates.html` | `4cd-pitch-YYYY-certificates.pdf` | one per finalist **person** | Finalist certificates, Letter landscape |
-| `print/judge-tent-cards.html` | `4cd-pitch-YYYY-judge-tent-cards.pdf` | one per judge | Name tents: Letter landscape folded along the long centre line; the top half prints upside down so the name reads from both sides |
-
-Each also renders a `-press.pdf` version for a print shop (see *Render*
-below). `print/press.js` handles that; `print/render.sh` does all the
-rendering.
-
-### When to do this
-
-Start once finalists are named (Phase 1's "finalists announced" date) and the
-judges and keynote are confirmed. Expect to re-run it several times: in 2026
-two finalists withdrew and two alternates were added, and a judge named a
-stand-in, all in the last two weeks. Every change is an edit plus one
-`print/render.sh`. Leave at least three working days for a print shop.
-
-### Gather the inputs first
-
-Write these down before editing. Ask the organizer for anything you can't find.
-
-| Input | Where it comes from |
-|---|---|
-| Finalist teams: name, founders, college, one-line description | The 2026 finalists `year-block` in `#finalists` in `index.html`, which you update first (Phase 4). For a late addition, the application export from the Microsoft Form (a CSV the organizer downloads, e.g. `~/Downloads/4CD Business Pitch Competition (Fall YYYY)(Sheet1).csv`, columns *What is your name?*, *Which college(s)…*, *What is the name of your business idea?*, *Describe your business idea…*) and the applicant's pitch deck linked in that row. If the form's description is thin, write the line from the deck. |
-| Agenda times | Organizer. 2026: doors 8:30, welcome 9:00, pitches 9:15, judges' deliberation and keynote 11:00, awards and lunch 11:30. |
-| Pitch format | Organizer. 2026: five minutes to pitch, five for questions. This also appears on the website, the deck, and the full flyer — change all of them together. |
-| Keynote speaker: name, title, photo | Organizer; photo from the speaker's official bio page. |
-| Judges, including any stand-ins | Organizer. |
-| Prize amounts and sponsors | `#prizes` in `index.html`. |
-
-**Treat applicants' contact details as private.** The CSV holds student email
-addresses; never copy them into the repo.
-
-### What to change in `print/program.html`
-
-- **Year and date** — `grep -n -i "nov 20\|2026" print/program.html`. They
-  appear on the cover, the date strip, and the agenda heading.
-- **Team count** — the word ("Ten") appears three times: the cover `<h1>`, the
-  agenda's 9:15 `<small>` line, and the inside `<h2>`. It must match the
-  number of `.team` blocks and the current year’s cards under `#finalists` in `index.html`.
-  `grep -n -i -w "eight\|nine\|ten\|eleven\|twelve" print/program.html`.
-- **Cover lede** (`p.lede`) — states the pitch format.
-- **Agenda** — one `div.ag` per row; the pitches row is `div.ag.hot`.
-- **Keynote** — the `.keynote` block. Put the photo at
-  `assets/images/speakers/<first>-<last>.jpg` and `.webp`, cropped square,
-  640px, EXIF stripped:
-  ```bash
-  magick IN.jpg -auto-orient -strip -gravity center -crop "%[fx:min(w,h)]x%[fx:min(w,h)]+0+0" +repage \
-    -resize 640x640 -quality 82 -interlace JPEG assets/images/speakers/first-last.jpg
-  ```
-  The website's Agenda section shows the same photo.
-- **Judges** — the `<ul>` inside `.judges`, one `<li>` each. It lays out in two
-  columns that read left to right.
-- **Finalists** — one `div.team` each (`h3` team, `p` one line, `.by` founders ·
-  college), in alphabetical order. Keep each description to about 100
-  characters so ten or more teams fit. A team name starting with "The" was
-  sorted under its next word in 2026.
-- **Prizes and sponsors** — the `.prize` cards on the inside, and the sponsor
-  logos on the back cover (`assets/sponsors/`).
-- **District logo** — `assets/4cd-logo.png`, the only image the district
-  publishes, 200px wide. It prints at about 210 dpi, slightly soft. If the
-  district's communications office can supply a vector or larger file, swap
-  it in.
-
-### What to change in `print/certificates.html`
-
-Edit the `FINALISTS` list at the bottom of the file: **one row per person**,
-`["Full Name", "Team name"]`. A team of three founders gets three
-certificates — in 2026 ten teams made twelve certificates. The page count of
-the rendered PDF must equal the number of rows. The wording ("one of the YYYY
-finalists") and the date band are in the `<template>`. Long names shrink
-automatically to fit the line.
-
-### What to change in `print/judge-tent-cards.html`
-
-Edit the `JUDGES` list at the bottom. Include confirmed stand-ins as extra
-entries (the organizer prints only the cards needed on the day). Long names
-shrink automatically.
-
-### Render
-
-```bash
-print/render.sh              # all three pieces, standard and press
-print/render.sh --downloads  # ...and copy the PDFs to ~/Downloads
-```
-
-It starts its own local server, renders each piece twice — standard (11×8.5in
-pages, for an office printer) and press (`?bleed`: 0.125in bleed, crop marks,
-fold marks, 11.75×9.25in pages, for a print shop) — and prints a page-count
-table. It also writes a tall PNG preview of every page and prints the folder.
-
-Check the table: program **2**, certificates **= rows in `FINALISTS`**, tent
-cards **= entries in `JUDGES`**. Then **look at every preview page.** Things
-the table cannot catch:
-
-- the program's finalist list running into "The prizes" (trim descriptions,
-  or reduce `.team p` font size slightly);
-- a name or team that wrapped badly;
-- Anton missing (headlines in Impact means fonts didn't load — re-run).
-
-Do not render by hand with a long-lived Chrome profile. In 2026 a reused
-profile served cached HTML and produced a byte-identical PDF of the previous
-version; the script avoids that with a fresh profile and a cache-busting URL.
-
-### Print instructions to pass on
-
-- Print everything at **actual size**, never "fit to page".
-- **Program**: double-sided, flip on the **short edge**, then fold in half.
-- **Tent cards**: card stock, fold along the centre marks.
-- **Press files** are RGB; most shops convert to CMYK automatically, but ask
-  for a proof if the greens must match exactly.
-
-### Ship
-
-Commit the HTML sources and the six PDFs together. The PDFs are published at
-`4cdpitch.com/print/…` (nothing links to them), so judges' names are public
-once pushed.
-
----
-
-## Phase 7 — Judges, mentors, and sponsors
-
-- Judges (`#judges`) has a `.panel-list` of past judges. Add the previous
-  year's panel; the note underneath says when the new panel is announced —
-  update that month.
-- The scoring rubrics in `#scoring` come from the official rubric document. Do not
-  reword them to fit the layout. If the rubric changes, change the tables, the
-  `tfoot` totals, and the `.rubric-head .max` badge together.
-
----
-
-## Phase 8 — Ship it
-
-```bash
-grep -rin "11:59\|nov \|sept \|2026" index.html | less   # read every line
-python3 -c "import html.parser; html.parser.HTMLParser().feed(open('index.html').read())"
-```
-
-Then click through the live-ish local copy at three widths — 375px, 880px, and
-1400px — and check:
-
-- No horizontal scrollbar at any width (`document.documentElement.scrollWidth`
-  should equal `clientWidth`)
-- The gallery lightbox opens, arrows work, Esc closes
-- Every FAQ `<details>` opens
-- The flyer links download the right files, and `/slides/` opens and pages through
-
-Then:
-
-```bash
-git add -A
-git commit -m "Roll the site to the YYYY cycle"
-git push origin main
-```
-
-GitHub Pages rebuilds on push. Give it a minute, then load
-<https://www.4cdpitch.com> and check the deadline in the hero rail — it's the
-single most consequential number on the page.
-
----
-
-## Section headings and navigation
-
-Use a plain heading for each section rather than numbering it. Keep section IDs
-stable so navigation and shared links keep working. If you change the nav,
-check the top bar just above the desktop breakpoint and at a wide viewport.
+If a test fails, do not upgrade. If it passes, run the full test suite as well.
