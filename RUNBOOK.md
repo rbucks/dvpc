@@ -6,15 +6,28 @@ Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`
 
 ## 1. First Launch, in This Order
 
-Do every step once, from top to bottom. Do not open applications (step 15) until every check before it has passed. Start steps 3 and 4 early: approval for email and texts can take days.
+> **Do not merge this app into `main`, and do not turn GitHub Pages off, before step 15.** Today `www.4cdpitch.com` is served by GitHub Pages from the root of `main`. The app's branch deletes `index.html`, so merging it early takes the live homepage down.
+
+Do every step once, from top to bottom. Do not open applications (step 17) until every check before it has passed. Start steps 3 and 4 early: approval for email and texts can take days.
 
 `<...>` marks something you fill in. Keep the real values in Vercel or a password manager, never in this repo, a ticket or a chat.
 
+**What visitors see, and the way back**
+
+| After step | Visitors see | Way back |
+|---|---|---|
+| 1–12 | the old page on GitHub Pages | Nothing to undo. Stop and fix. |
+| 13, domain moved | the new site, as each network notices the change | Put the DNS records you wrote down back. GitHub Pages is still on and `main` is untouched, so the old page returns. |
+| 15, merged | the new site | A bad deployment: **Instant Rollback** in Vercel. The old page: revert the merge on `main`, wait until GitHub Pages has published it, then put the old DNS records back. |
+| 16, Pages off | the new site | The same, and first turn Pages on again: **Settings → Pages → Deploy from a branch**, `main`, `/ (root)`, custom domain `www.4cdpitch.com`. |
+
 **Services**
 
-1. **Project.** Import this repo as a project in Vercel. The first deployment will show an error page until the settings below exist. That is expected.
+1. **Project.** Import this repo as a project in Vercel. Its first deployment comes from `main` and shows the old page on a `vercel.app` address; no visitor is sent there. Then, before anything else:
+   - **Settings → Environments → Production → Branch Tracking:** enter the name of the app's branch and save. From now on a push to that branch makes a production deployment.
+   - **Framework Preset** must be **Next.js** and the Node.js version 22. Vercel chose them by looking at `main`, which holds no app.
 2. **Databases.** Create **two** Neon Postgres databases: one for Production, one for Preview. A preview must never use the production database. Copy the pooled connection URL of each.
-3. **Email.** In Resend, add the domain you will send from, add the DNS records it shows, and wait until it says the domain is verified. Then create an API key.
+3. **Email.** In Resend, add the domain you will send from, add the DNS records it shows, and wait until it says the domain is verified. Then create an API key. Leave the records for `www` and the bare domain alone.
 4. **Texts.** In Twilio, buy a number that can send texts to the US and complete the registration Twilio asks for (A2P 10DLC for a local number, or toll-free verification). Unregistered numbers are blocked by phone companies. Applicants cannot submit without a code sent by text.
 5. **Private file store.** Follow "Set up" in section 8. The store must be **Private**.
 
@@ -26,7 +39,7 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
    |---|---|
    | `DATABASE_URL` | the Neon URL of that environment's own database |
    | `BETTER_AUTH_SECRET` | output of `openssl rand -hex 32`; different for each environment |
-   | `BETTER_AUTH_URL` | the site's address, e.g. `https://www.4cdpitch.com` |
+   | `BETTER_AUTH_URL` | the site's address: for now the project's own `https://<project>.vercel.app`, from step 13 on `https://www.4cdpitch.com` |
    | `NEXT_PUBLIC_APP_URL` | the same address |
    | `OTP_SECRET` | another `openssl rand -hex 32` |
    | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | from step 3; the sender must be on the verified domain |
@@ -35,7 +48,7 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
    | `BLOB_STORE_ID` | added by Vercel in step 5; check that it is there |
 
    - Without the first four, the app refuses to run, and the runtime log names what is missing. A secret that is short or copied from this repo's code is refused too.
-   - The email, text and storage settings are **not** checked at start. Without the email or text ones the site says it sent a message and sends nothing, so do steps 13 and 14.
+   - The email, text and storage settings are **not** checked at start. Without the email or text ones the site says it sent a message and sends nothing, so do step 12.
    - `NEXT_PUBLIC_APP_URL` is written into the site when it is built. After changing any setting, redeploy.
    - Changing `BETTER_AUTH_SECRET` later signs everyone out. Changing `OTP_SECRET` cancels codes already sent and lets a phone that has voted vote again, so never change it during the final.
 
@@ -52,30 +65,59 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
    The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. `db:seed:demo` is only for a developer's own computer and refuses any other database.
 
    Do the same with the preview database URL.
-8. **Deploy** in Vercel (Redeploy, now that the settings exist). Open the site and `/login`. If you see an error, look for `[settings]` in the runtime log.
-9. **Domain.** Add `www.4cdpitch.com` and `4cdpitch.com` in Vercel → Settings → Domains and change the DNS records as it says. Wait until `https://www.4cdpitch.com` opens the new site before going on, because emailed links use that address.
+8. **Deploy.** Push to the app's branch, or redeploy its latest commit, now that the settings exist. Open `https://<project>.vercel.app` and its `/login`. You must see the new site, not the old page. If you see an error, look for `[settings]` in the runtime log.
 
 **First organizer**
 
-10. Sign up on the site with the organizer's address and open the link in the verification email. Then, on your own computer:
+9. Sign up on that address with the organizer's email and open the link in the verification email. Then, on your own computer:
 
-    ```bash
-    DATABASE_URL="<production database URL>" pnpm db:admin <organizer email>
-    ```
+   ```bash
+   DATABASE_URL="<production database URL>" pnpm db:admin <organizer email>
+   ```
 
-    It must say that the address "is now a super-admin and a 4CD admin". Anything else is an error that says what to do, and no access was given.
-11. Reload the site and open `/platform` and `/4cd/admin`. Then run the three queries under "Check who has admin access" in section 7. Only people you expect may appear.
+   It must say that the address "is now a super-admin and a 4CD admin". Anything else is an error that says what to do, and no access was given.
+10. Reload the site and open `/platform` and `/4cd/admin`. Then run the queries under "Check who has admin access" in section 7. Only people you expect may appear.
 
-**Checks with the real services**
+**Checks before the domain moves**
 
-12. **Backup and rollback.** In Neon, check how far back the database can be restored, and practise it once: restore to a new branch and look at the data. Before every migration also keep a copy: `pg_dump "<production database URL>" > backup.sql`, stored somewhere private, because it holds applicants' personal details. If a deployment goes wrong, use **Instant Rollback** in Vercel. Migrations do not need to be undone.
-13. **Email.** With an address at each college (their filters differ) and one Gmail address: sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder, and its link must open `https://www.4cdpitch.com`. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
-14. **Texts and files.** Verify a real mobile number on the site: the text must arrive and the code must work. Try phones on two different networks. If the page says it sent a code and none comes, check the `TWILIO_` settings and Twilio's own log. Then do all of "Check that decks are private" in section 8.
+11. **Backup and rollback.** In Neon, check how far back the database can be restored, and practise it once: restore to a new branch and look at the data. Before every migration also keep a copy: `pg_dump "<production database URL>" > backup.sql`, stored somewhere private, because it holds applicants' personal details. If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone.
+12. **Email, texts and files,** all on `https://<project>.vercel.app`.
+    - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
+    - Texts: verify a real mobile number on the site. The text must arrive and the code must work. Try phones on two different networks. If the page says it sent a code and none comes, check the `TWILIO_` settings and Twilio's own log.
+    - Files: do all of "Check that decks are private" in section 8. It needs an open application period; see step 18.
+
+**Domain, then merge**
+
+Do steps 13 and 14 on a quiet day. For a short time some visitors get the old page and some the new one, and a browser may warn about the certificate until Vercel has made it.
+
+13. **Move the domain.** GitHub Pages stays **on** and `main` stays as it is.
+    1. At the DNS provider, write down the current records of `www` and of the bare domain, with their values. They are the way back. Lower their TTL to 60 seconds, or the lowest value allowed, and wait until the old TTL has passed.
+    2. In Vercel → Settings → Domains, add `www.4cdpitch.com` and `4cdpitch.com`, with the bare domain redirecting to `www`. Vercel shows the records it wants. Nothing changes for visitors yet.
+    3. Change `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` for Production to `https://www.4cdpitch.com` and redeploy.
+    4. At the DNS provider, change only those records: the `CNAME` of `www` and the `A` records of the bare domain, and remove any `AAAA` records the bare domain has. Do not touch the mail records. Do not change the nameservers.
+
+    The file `CNAME` in this repo has nothing to do with this. It only tells GitHub Pages which domain it serves; it does not change DNS, and Vercel ignores it. Leave it, and leave the custom domain in GitHub's Pages settings, until step 16.
+14. **Check the domain.** All of these must be true, on your computer and on a phone with mobile data:
+    - Vercel shows both names as configured.
+    - `curl -sI https://www.4cdpitch.com | grep -i '^server'` says `Vercel`, not `GitHub.com`.
+    - `https://4cdpitch.com` goes to `https://www.4cdpitch.com`, without a certificate warning.
+    - You can sign in there, and a new **Forgot password** email has a link that opens `https://www.4cdpitch.com`.
+
+    Then wait a full day and check again, because some networks keep the old answer that long. If something is wrong, take the way back in the table above and set the two addresses in Vercel to `https://<project>.vercel.app` again.
+15. **Merge** the app's branch into `main`. Write down the last commit of `main` before the merge. GitHub Pages now has no homepage any more, which nobody sees because the domain has moved. In Vercel the merge changes nothing for visitors: production still follows the app's branch, and the merge only makes a preview deployment of `main`. So, right after the merge:
+    1. In **Settings → Environments → Production → Branch Tracking**, change the branch to `main` and save. This alone deploys nothing.
+    2. In **Deployments**, open the menu of the newest deployment of `main` and choose **Promote to Production**. It is built again with the production settings.
+    3. Check the homepage, `/login` and `/4cd/admin`. If something is wrong, use **Instant Rollback**.
+
+    From now on **every merge or push to `main` goes live**. Keep the app's branch until this has worked. After an Instant Rollback, new pushes do not go live until you promote a deployment again.
+16. **Turn GitHub Pages off**, only after step 14 has passed twice and step 15 is done. In GitHub → Settings → Pages, choose **Deploy from a branch**, set the branch to `None` and save. No DNS record may still point at GitHub then: someone else could publish a page on the domain. After that, the files `CNAME` and `.nojekyll` can be deleted.
 
 **Open**
 
-15. In `/4cd/admin` → **Overview & Cycle**, check every date, the venue, prizes and limits of the 2027 cycle. When everything above has passed, set the phase to `open`. Applications start at the **opening date**, even if the phase is already `open`, and stop at the deadline.
-16. As soon as applications have started, and before you announce it, submit one complete test entry as an applicant with a real deck. Look at it in the console, then withdraw it. The site takes no entries before the opening date, so to try this earlier, set an earlier opening date in step 15 and put the real one back afterwards.
+17. In `/4cd/admin` → **Overview & Cycle**, check every date, the venue, prizes and limits of the 2027 cycle. When everything above has passed, set the phase to `open`. Applications start at the **opening date**, even if the phase is already `open`, and stop at the deadline.
+18. As soon as applications have started, and before you announce it, submit one complete test entry as an applicant with a real deck. Look at it in the console, then withdraw it. The site takes no entries before the opening date, so to try this earlier, for example for step 12, set the phase to `open` and an earlier opening date, and put both back afterwards.
+
+**Where this comes from:** Vercel on [the production branch](https://vercel.com/docs/git#production-branch), [the first deployment](https://vercel.com/docs/deployments/environments#first-deployment), [promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment), [Instant Rollback](https://vercel.com/docs/instant-rollback), [adding a domain](https://vercel.com/docs/domains/working-with-domains/add-a-domain), [redirecting a domain](https://vercel.com/docs/domains/working-with-domains/deploying-and-redirecting) and [DNS changes and TTL](https://vercel.com/docs/domains/troubleshooting#dns-record-propagation-times); GitHub on [the custom domain and the `CNAME` file](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#cname-errors), [turning a Pages site off](https://docs.github.com/en/pages/getting-started-with-github-pages/deleting-a-github-pages-site) and [keeping the domain safe](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages#securing-the-custom-domain-for-your-github-pages-site). Read them again if a screen looks different.
 
 ---
 
@@ -148,7 +190,7 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
 
 **On the day, before doors open**
 
-4. Take a backup (section 1, step 12). Do not deploy, migrate or change settings until the results are out.
+4. Take a backup (section 1, step 11). Do not deploy, migrate or change settings until the results are out.
 5. In **Overview & Cycle**, set the phase to `final`. From then on finalists can no longer change their deck, confirm or withdraw.
 6. On the venue's network, have every judge sign in and open the first deck. Keep the decks on a laptop as well, in case the network fails.
 7. Show the vote QR code from **Deliberation & Results** on the big screen and scan it with a phone that uses mobile data.
@@ -195,7 +237,7 @@ Super-admins can open **`/platform`** to create new school tenants with:
 
 Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate` runs only the ones a database has not had yet. For every release that adds one:
 
-1. Take a backup (section 1, step 12).
+1. Take a backup (section 1, step 11).
 2. Run `DATABASE_URL="<production database URL>" pnpm db:migrate`.
 3. **Then** deploy. New code on the old database fails for everyone. The older code keeps working on the new database, so it is also safe to roll the site back in Vercel without undoing a migration.
 
