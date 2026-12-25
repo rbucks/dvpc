@@ -100,3 +100,21 @@ it.each(["screener", "judge"] as const)("a %s is told what recusing does, and it
     : await call(adminDetail, boss, { ...p, id: app.id });
   expect(seen.text).toContain("They are family");
 });
+
+it("a judge reads that judging is closed while results are published", async () => {
+  const p = { tenant: `warn${++n}` };
+  const cycle = await makeCycle((await makeTenant(p.tenant)).id, { phase: "completed", resultsPublished: true });
+  const person = await verifiedUser(`p${n}@school.edu`);
+  await makeRole(cycle, person.email, "judge", { userId: person.id });
+  await makeApp(cycle, person.id, { status: "finalist" });
+  actAs(person);
+  const page = async () => {
+    Object.assign(hooks, { slots: [], at: 0 });
+    const props = findProps(await JudgePage({ params: Promise.resolve(p) }), "JudgeScoringClient")!;
+    Object.assign(hooks, { slots: [], at: 0 });
+    return JSON.stringify([...elements(JudgeScoringClient(props as never))].map((e) => e.props.children));
+  };
+  expect(await page()).toContain("judging is closed");
+  await db.update(s.cycles).set({ resultsPublished: false }).where(eq(s.cycles.id, cycle.id));
+  expect(await page()).not.toContain("judging is closed");
+});

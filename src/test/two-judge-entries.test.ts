@@ -97,6 +97,12 @@ describe("one account with two judge entries", () => {
     expect(await board()).toMatchObject({ names: ["Ann", "Bob Home"], missing: ["Ann", "Bob Home"] });
   });
 
+  it("does not join invites that nobody has accepted", async () => {
+    await invite(`late${n}@school.edu`, "Late");
+    await invite(`later${n}@school.edu`, "Later");
+    expect((await board()).missing).toEqual(["Ann", "Bob", "Late", "Later"]);
+  });
+
   it("stays a judge, not a removed one, while either entry is active", async () => {
     const other = await second();
     await save(ann, 5);
