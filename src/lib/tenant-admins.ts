@@ -64,6 +64,16 @@ export function pendingInvitesSentBy(entryId: string, tenantId: string): SQL {
   )!;
 }
 
+/** Those invites, for the organizer to read before removing or deactivating the admin. */
+export async function listInvitesSentBy(entryId: string, tenantId: string) {
+  return db
+    .select({ email: cycleRoles.invitedEmail, role: cycleRoles.role, year: cycles.year })
+    .from(cycleRoles)
+    .innerJoin(cycles, eq(cycles.id, cycleRoles.cycleId))
+    .where(pendingInvitesSentBy(entryId, tenantId))
+    .orderBy(desc(cycles.year), cycleRoles.invitedEmail, cycleRoles.role);
+}
+
 /**
  * Cancels those invites, so an admin who is being removed leaves no way back in. Call it
  * before the entry itself changes, with the invites already locked.

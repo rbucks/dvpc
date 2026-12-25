@@ -91,6 +91,7 @@ interface RosterMember {
   invitedByName?: string | null;
   needsNewInvite: boolean;
   sameJudge: SameJudge | null;
+  pendingInvites: { email: string; role: string; year: number }[];
 }
 
 interface LeaderboardRow {
@@ -155,6 +156,7 @@ interface LogRow {
 
 const DIALOG = {
   remove_panelist: { title: "Remove Panelist?", confirm: "Yes, Remove" },
+  deactivate_admin: { title: "Deactivate Admin?", confirm: "Yes, Deactivate" },
   promote_alternate: { title: "Promote Alternate to Finalist?", confirm: "Yes, Promote & Notify" },
   publish_results: { title: "Publish Results?", confirm: "Yes, Publish" },
   restore: { title: "Restore This Team?", confirm: "Yes, Restore" },
@@ -214,6 +216,24 @@ function RemovedScoresNotice({ removed }: { removed: RemovedScore[] }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** What an admin's removal or deactivation cancels, before the organizer confirms it. */
+function InvitesToCancel({ invites, year }: { invites: RosterMember["pendingInvites"]; year: number }) {
+  if (!invites.length) return <p style={{ margin: "10px 0 0" }}>They have no pending invites to cancel.</p>;
+  return (
+    <div style={{ marginTop: 10 }}>
+      These invites they sent stop working, because nobody has accepted them yet:
+      <ul style={{ margin: "8px 0", paddingLeft: 20 }}>
+        {invites.map((i) => (
+          <li key={`${i.year}:${i.email}:${i.role}`}>
+            {i.email} ({i.role}{i.year !== year && `, ${i.year}`})
+          </li>
+        ))}
+      </ul>
+      Invite again the people you still want.
     </div>
   );
 }
@@ -324,6 +344,7 @@ export function AdminConsoleClient({
   // Confirmation modal for destructive / email-triggering admin actions
   const [confirmAction, setConfirmAction] = useState<
     | { kind: "remove_panelist"; member: RosterMember }
+    | { kind: "deactivate_admin"; member: RosterMember }
     | { kind: "promote_alternate"; app: LeaderboardRow }
     | { kind: "publish_results" }
     | { kind: "restore"; app: LeaderboardRow }
@@ -487,6 +508,28 @@ export function AdminConsoleClient({
     loadData("screening");
   }
 
+  /** Loads the roster again first, because the dialog names an admin's pending invites. */
+  async function askAboutPanelist(
+    kind: "remove_panelist" | "deactivate_admin",
+    member: RosterMember
+  ) {
+    if (member.role !== "admin") return setConfirmAction({ kind, member });
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(`/api/tenants/${tenant.slug}/admin/roster`);
+    const d = await r.json();
+    setBusy(false);
+    if (!r.ok) {
+      setError(d.error || "Could not load the roster.");
+      return;
+    }
+    setRoster(d.roster);
+    const current = (d.roster as RosterMember[]).find((m) => m.id === member.id);
+    if (current) setConfirmAction({ kind, member: current });
+    else setError("This person is no longer on the roster.");
+  }
+
   async function togglePanelistActive(member: RosterMember) {
     setBusy(true);
     setNotice(null);
@@ -498,6 +541,7 @@ export function AdminConsoleClient({
     });
     const d = await r.json();
     setBusy(false);
+    setConfirmAction(null);
     if (!r.ok) {
       setError(d.error || "Could not update panelist.");
       return;
@@ -868,6 +912,8 @@ export function AdminConsoleClient({
     switch (confirmAction.kind) {
       case "remove_panelist":
         return removePanelist(confirmAction.member);
+      case "deactivate_admin":
+        return togglePanelistActive(confirmAction.member);
       case "publish_results":
         return publishResults(true);
       case "promote_alternate":
@@ -1407,7 +1453,11 @@ export function AdminConsoleClient({
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => togglePanelistActive(m)}
+                        onClick={() =>
+                          m.isActive && m.role === "admin"
+                            ? askAboutPanelist("deactivate_admin", m)
+                            : togglePanelistActive(m)
+                        }
                         className="cta-btn ghost sm"
                       >
                         {m.isActive ? "Deactivate" : "Reactivate"}
@@ -1416,7 +1466,7 @@ export function AdminConsoleClient({
                         type="button"
                         disabled={busy}
                         aria-label={`Remove ${m.displayName || m.invitedEmail}`}
-                        onClick={() => setConfirmAction({ kind: "remove_panelist", member: m })}
+                        onClick={() => askAboutPanelist("remove_panelist", m)}
                         className="cta-btn danger sm"
                       >
                         <Trash2 size={12} /> Remove
@@ -2003,10 +2053,17 @@ export function AdminConsoleClient({
                       judge. Their drafts do not count.</>
                     ))}
                   {confirmAction.member.role === "admin" && (
-                    <> Every invite they sent that nobody has accepted yet stops working: judges,
-                    screeners and admins. The message afterwards lists them, so you can invite
-                    those people again.</>
+                    <InvitesToCancel invites={confirmAction.member.pendingInvites} year={cycle.year} />
                   )}
+                </>
+              ) : confirmAction.kind === "deactivate_admin" ? (
+                <>
+                  <strong>
+                    {confirmAction.member.displayName || confirmAction.member.invitedEmail}
+                  </strong>{" "}
+                  loses admin access to this school. <strong>Reactivate</strong> gives it back,
+                  but does not bring back cancelled invites.
+                  <InvitesToCancel invites={confirmAction.member.pendingInvites} year={cycle.year} />
                 </>
               ) : confirmAction.kind === "restore" ? (
                 <>
@@ -2060,7 +2117,7 @@ export function AdminConsoleClient({
                 }
                 onClick={runConfirmed}
                 className={
-                  confirmAction.kind === "remove_panelist"
+                  confirmAction.kind === "remove_panelist" || confirmAction.kind === "deactivate_admin"
                     ? "cta-btn danger sm"
                     : "cta-btn sm"
                 }

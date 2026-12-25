@@ -4,7 +4,7 @@ import * as cyclesRoute from "@/app/api/tenants/[tenant]/admin/cycles/route";
 import { GET as deliberation } from "@/app/api/tenants/[tenant]/admin/deliberation/route";
 import { POST as finalists } from "@/app/api/tenants/[tenant]/admin/finalists/route";
 import { POST as results } from "@/app/api/tenants/[tenant]/admin/results/route";
-import { GET as roster } from "@/app/api/tenants/[tenant]/admin/roster/route";
+import * as roster from "@/app/api/tenants/[tenant]/admin/roster/route";
 import { GET as leaderboard } from "@/app/api/tenants/[tenant]/admin/screening/leaderboard/route";
 import { newId } from "@/lib/id";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
@@ -59,7 +59,8 @@ let team: Record<string, string>;
 let pending: Promise<unknown>[];
 
 const routes: [string, string, unknown][] = [
-  ["GET", "deliberation", deliberation], ["GET", "roster", roster],
+  ["GET", "deliberation", deliberation], ["GET", "roster", roster.GET],
+  ["PATCH", "roster", roster.PATCH], ["DELETE", "roster", roster.DELETE],
   ["GET", "screening/leaderboard", leaderboard], ["POST", "finalists", finalists],
   ["POST", "results", results], ["PATCH", "cycles", cyclesRoute.PATCH],
 ];
@@ -81,12 +82,13 @@ beforeEach(async () => {
     team[name] = (await makeApp(cycle, lead.id, { status: "finalist", businessName: name })).id;
   }
   props = JSON.parse(JSON.stringify({ tenant, canEditDomain: false, activeCycle: cycle, allCycles: [next, cycle] }));
-  vi.stubGlobal("fetch", (url: string, init: { method?: string; body?: string } = {}) => {
+  vi.stubGlobal("fetch", (address: string, init: { method?: string; body?: string } = {}) => {
     const method = init.method ?? "GET";
+    const [url, query] = address.split("?");
     const route = routes.find(([m, p]) => m === method && url === `/api/tenants/${slug}/admin/${p}`);
     if (!route) throw new Error(`no route for ${method} ${url}`);
     const response = call(route[2] as never, admin, { tenant: slug }, {
-      method, body: init.body && JSON.parse(init.body),
+      method, body: init.body && JSON.parse(init.body), search: query && `?${query}`,
     }).then((r) => ({ ok: r.status < 400, json: async () => r.json }));
     pending.push(response);
     return response;
@@ -215,6 +217,54 @@ it("says when two judge entries belong to one account", async () => {
   (removeSpare.props.onClick as () => void)();
   expect(text(dialog())).toContain("They stay a judge, with the same scores");
   expect(spare.isActive).toBe(true);
+});
+
+const memberRow = (email: string) =>
+  [...elements(render())].filter((e) => e.type === "div" && text(e).includes(email) && buttons(e).length > 0).at(-1)!;
+/** An admin with a pending judge invite this year and a screener invite from another year. */
+async function adminWithInvites() {
+  await makeRole(cycle, `judge${n}@mail.test`, "judge", { invitedBy: other.id });
+  await makeRole(next, `screener${n}@mail.test`, "screener", { invitedBy: other.id });
+  await makeRole(cycle, `kept${n}@mail.test`, "judge", { invitedBy: admin.id });
+  await settle();
+  await click("Screening & Roster");
+}
+const invitesLeft = async () =>
+  (await db.select().from(s.cycleRoles).where(eq(s.cycleRoles.tenantId, cycle.tenantId)))
+    .filter((r) => !r.userId).map((r) => r.invitedEmail).sort();
+
+it.each([
+  ["Deactivate", "Yes, Deactivate"], ["Remove", "Yes, Remove"],
+])("%s on an admin first names every invite it cancels, in any year", async (action, confirm) => {
+  await adminWithInvites();
+  const before = await invitesLeft();
+  // Sent after this page was loaded.
+  await makeRole(cycle, `late${n}@mail.test`, "admin", { invitedBy: other.id });
+  await click(action, memberRow(other.email));
+  const [warning] = components(dialog(), "InvitesToCancel").map(text);
+  for (const line of [`judge${n}@mail.test (judge)`, `late${n}@mail.test (admin)`, `screener${n}@mail.test (screener, 2028)`]) {
+    expect(warning).toContain(line);
+  }
+  expect(warning).not.toContain("kept");
+  if (action === "Deactivate") expect(text(dialog())).toContain("does not bring back cancelled invites");
+  await click("Cancel", dialog());
+  expect(await invitesLeft()).toEqual([...before, `late${n}@mail.test`].sort());
+
+  await click(action, memberRow(other.email));
+  await click(confirm, dialog());
+  expect(dialog()).toBeUndefined();
+  expect(await invitesLeft()).toEqual([`kept${n}@mail.test`]);
+});
+
+it("Deactivate on a judge and Reactivate need no confirmation", async () => {
+  await makeRole(cycle, lead.email, "judge", { userId: lead.id });
+  await settle();
+  await click("Screening & Roster");
+  await click("Deactivate", memberRow(lead.email));
+  expect(dialog()).toBeUndefined();
+  expect(text(render())).toContain(`Deactivated ${lead.email}.`);
+  await click("Reactivate", memberRow(lead.email));
+  expect(text(render())).toContain(`Reactivated ${lead.email}.`);
 });
 
 it("names removed scores beside the winners and before publishing", async () => {

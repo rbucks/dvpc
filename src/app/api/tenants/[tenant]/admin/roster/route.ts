@@ -20,6 +20,7 @@ import {
   adminsInvitedBy,
   cancelInvitesSentBy,
   grantTenantAdmin,
+  listInvitesSentBy,
   pendingInvitesSentBy,
   revokeTenantAdmin,
   type Tx,
@@ -76,12 +77,14 @@ export async function GET(
       and(eq(cycleRoles.tenantId, tenant.id), eq(cycleRoles.cycleId, cycle.id))
     );
   const judges = rows.map((r) => r.entry).filter((e) => e.role === "judge");
-  const roster = rows.map(({ entry, senderName, senderEmail }) => ({
+  const roster = await Promise.all(rows.map(async ({ entry, senderName, senderEmail }) => ({
     ...forViewer(entry, user.id),
     /** Set when this judge's account has another judge entry. They count once. */
     sameJudge: entry.role === "judge" ? sameJudge(entry, judges) : null,
     invitedByName: senderEmail && `${senderName} (${senderEmail})`,
-  }));
+    /** What removing or deactivating this admin would cancel, in every year. */
+    pendingInvites: entry.role === "admin" ? await listInvitesSentBy(entry.id, tenant.id) : [],
+  })));
 
   return NextResponse.json({ roster, cycleId: cycle.id });
 }
