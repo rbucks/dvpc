@@ -47,7 +47,11 @@ async function hasSessionFor(
 
 /** Sign-up and better-auth's own update route both take a name, so check both here. */
 function withCleanName<T extends { name?: string }>(data: T): T {
-  if (typeof data.name !== "string") return data;
+  if (data.name === undefined) return data;
+  // The update route passes on whatever it was sent, and a list would be stored as text.
+  if (typeof data.name !== "string") {
+    throw new APIError("BAD_REQUEST", { message: "Please enter your name." });
+  }
   const name = cleanName(data.name);
   if (name === null) {
     throw new APIError("BAD_REQUEST", {

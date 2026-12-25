@@ -148,8 +148,13 @@ describe("an account's name", () => {
 
   it("has the same limits when it is changed, on the site or directly", async () => {
     const user = await signUp(`change@${slug}.edu`);
-    const direct = (name: string) => authRequest("/update-user", { body: { name }, cookie: user.cookie });
+    const before = await stored(user.email);
+    const direct = (name: unknown) => authRequest("/update-user", { body: { name }, cookie: user.cookie });
     expect((await direct("x".repeat(121))).status).toBe(400);
+    for (const notText of [["www.evil.example", "x".repeat(500)], { a: "x".repeat(500) }, 5, null, true]) {
+      expect((await direct(notText)).status).toBe(400);
+      expect(await stored(user.email)).toBe(before);
+    }
     expect((await direct("New\nName")).status).toBe(200);
     expect(await stored(user.email)).toBe("New Name");
     const site = (name: string) => call(profile, user, {}, { method: "PATCH", body: { name } });
