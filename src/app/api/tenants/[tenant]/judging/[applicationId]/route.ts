@@ -11,6 +11,7 @@ import {
 import { whileAllowed } from "@/lib/access";
 import { lockApplication } from "@/lib/application-lock";
 import { readJson } from "@/lib/request-body";
+import { JUDGING_CLOSED } from "@/lib/domain/judging";
 import { validateAndSumRubricScores } from "@/lib/domain/rubric";
 import { newId } from "@/lib/id";
 
@@ -99,6 +100,9 @@ export async function PUT(
       const locked = await lockApplication(tx, tenant.id, app.id);
       if (locked?.app.status !== "finalist") {
         return NextResponse.json({ error: "Finalist not found" }, { status: 404 });
+      }
+      if (locked.cycle.resultsPublished) {
+        return NextResponse.json(JUDGING_CLOSED, { status: 409 });
       }
       const [recused] = await tx
         .select({ id: judgeRecusals.id })

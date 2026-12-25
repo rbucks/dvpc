@@ -117,6 +117,7 @@ export async function GET(
       year: cycle.year,
       title: cycle.title,
       phase: cycle.phase,
+      resultsPublished: cycle.resultsPublished,
       venue: cycle.venue,
       pitchFormatLabel: cycle.pitchFormatLabel,
       finalRubric: cycle.finalRubric,

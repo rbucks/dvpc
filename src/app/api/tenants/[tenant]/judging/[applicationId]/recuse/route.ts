@@ -8,6 +8,7 @@ import { whileAllowed } from "@/lib/access";
 import { lockApplication } from "@/lib/application-lock";
 import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
+import { JUDGING_CLOSED } from "@/lib/domain/judging";
 
 export const runtime = "nodejs";
 
@@ -59,6 +60,14 @@ export async function POST(
     async (tx) => {
       const locked = await lockApplication(tx, tenant.id, app.id);
       if (locked?.app.status !== "finalist") return notFound();
+      if (locked.cycle.resultsPublished) {
+        return NextResponse.json(JUDGING_CLOSED, { status: 409 });
+      }
+      const deleted = await tx
+        .delete(judgeScores)
+        .where(and(eq(judgeScores.applicationId, app.id), eq(judgeScores.judgeUserId, user.id)))
+        .returning();
+      const removedScore = deleted.some((d) => !d.isDraft && d.submittedAt !== null);
       await tx
         .insert(judgeRecusals)
         .values({
@@ -68,14 +77,13 @@ export async function POST(
           applicationId: app.id,
           judgeUserId: user.id,
           reason,
+          removedScore,
         })
         .onConflictDoUpdate({
           target: [judgeRecusals.applicationId, judgeRecusals.judgeUserId],
-          set: { reason },
+          // Recusing again changes the reason, not what the first time did.
+          set: { reason, ...(removedScore && { removedScore }) },
         });
-      await tx
-        .delete(judgeScores)
-        .where(and(eq(judgeScores.applicationId, app.id), eq(judgeScores.judgeUserId, user.id)));
       return { ok: true };
     }
   );

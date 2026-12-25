@@ -16,7 +16,7 @@ import {
   Trash2,
   Trophy,
 } from "lucide-react";
-import type { MissingScores, SameJudge } from "@/lib/domain/judging";
+import type { MissingScores, RemovedScore, SameJudge } from "@/lib/domain/judging";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
 import {
   nextAlternateOrder,
@@ -136,6 +136,7 @@ interface DeliberationData {
     }[];
   }[];
   missingScores: MissingScores[];
+  removedScores: RemovedScore[];
   peoplesChoice: PeoplesChoiceResults & { totalVotes: number };
 }
 
@@ -189,6 +190,28 @@ function MissingScoresNotice({ missing, judges }: { missing: MissingScores[]; ju
           </ul>
         </>
       )}
+    </div>
+  );
+}
+
+/** Recusals that took a submitted score with them, which changes the averages. */
+function RemovedScoresNotice({ removed }: { removed: RemovedScore[] }) {
+  if (!removed.length) return null;
+  return (
+    <div
+      role="alert"
+      style={{ background: "#fef3c7", border: "1px solid #d97706", color: "#92400e", padding: 12, fontSize: 14, marginBottom: 14 }}
+    >
+      <strong>Recusals that removed a submitted score.</strong> The averages no longer include
+      these scores.
+      <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+        {removed.map((r) => (
+          <li key={`${r.businessName}:${r.judge}`}>
+            <strong>{r.businessName}:</strong> {r.judge}
+            {!r.known && " (an earlier recusal; whether it removed a score was not recorded)"}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -1749,6 +1772,7 @@ export function AdminConsoleClient({
                 <Trophy size={24} color="var(--green)" /> Assign Official Winners &amp; Publish
               </h2>
               <MissingScoresNotice missing={deliberation.missingScores} judges={deliberation.judges.length} />
+              <RemovedScoresNotice removed={deliberation.removedScores} />
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 16 }}>
                 {AWARDS.map((award) => (
                   <div key={award}>
@@ -1897,7 +1921,10 @@ export function AdminConsoleClient({
               {confirmAction.kind === "publish_results" ? (
                 <>
                   {deliberation && (
-                    <MissingScoresNotice missing={deliberation.missingScores} judges={deliberation.judges.length} />
+                    <>
+                      <MissingScoresNotice missing={deliberation.missingScores} judges={deliberation.judges.length} />
+                      <RemovedScoresNotice removed={deliberation.removedScores} />
+                    </>
                   )}
                   These winners go live on the homepage:
                   <ul style={{ margin: "10px 0", paddingLeft: 20 }}>

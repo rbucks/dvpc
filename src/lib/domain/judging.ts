@@ -120,6 +120,32 @@ export interface RecusalRecord {
   reason: string;
 }
 
+/** A published result does not change by itself, so judging stops until it is taken back. */
+export const JUDGING_CLOSED = {
+  error:
+    "Results are published, so judging is closed. Nothing was saved. If something must change, ask the organizer to take the results back to draft first.",
+  code: "RESULTS_PUBLISHED",
+};
+
+/** A recusal that took a submitted score with it. */
+export interface RemovedScore {
+  businessName: string;
+  judge: string;
+  /** False for a recusal made before the app recorded whether a score was deleted. */
+  known: boolean;
+}
+
+export function findRemovedScores(
+  finalists: Pick<FinalistInput, "id" | "businessName">[],
+  recusals: { applicationId: string; judge: string; removedScore: boolean | null }[]
+): RemovedScore[] {
+  return finalists.flatMap((f) =>
+    recusals
+      .filter((r) => r.applicationId === f.id && r.removedScore !== false)
+      .map((r) => ({ businessName: f.businessName, judge: r.judge, known: r.removedScore === true }))
+  );
+}
+
 export interface MissingScores {
   applicationId: string;
   businessName: string;

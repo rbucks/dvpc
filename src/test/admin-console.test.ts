@@ -6,6 +6,7 @@ import { POST as finalists } from "@/app/api/tenants/[tenant]/admin/finalists/ro
 import { POST as results } from "@/app/api/tenants/[tenant]/admin/results/route";
 import { GET as roster } from "@/app/api/tenants/[tenant]/admin/roster/route";
 import { GET as leaderboard } from "@/app/api/tenants/[tenant]/admin/screening/leaderboard/route";
+import { newId } from "@/lib/id";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
 import { call, db, eq, makeApp, makeCycle, makeRole, makeTenant, s, testState, verifiedUser } from "./helpers";
 
@@ -214,6 +215,20 @@ it("says when two judge entries belong to one account", async () => {
   (removeSpare.props.onClick as () => void)();
   expect(text(dialog())).toContain("They stay a judge, with the same scores");
   expect(spare.isActive).toBe(true);
+});
+
+it("names removed scores beside the winners and before publishing", async () => {
+  await makeRole(cycle, lead.email, "judge", { userId: lead.id, displayName: "Lee" });
+  await db.insert(s.judgeRecusals).values({
+    id: newId("jr"), tenantId: cycle.tenantId, cycleId: cycle.id, applicationId: team.Beta,
+    judgeUserId: lead.id, reason: "I know them", removedScore: true,
+  });
+  await settle();
+  await click("Deliberation & Results");
+  const notice = (within: unknown) => text(components(within, "RemovedScoresNotice")[0]);
+  expect(notice(render())).toContain("Beta: Lee");
+  await click("Publish Results");
+  expect(notice(dialog())).toContain("Beta: Lee");
 });
 
 it("does not carry picks into another cycle", async () => {

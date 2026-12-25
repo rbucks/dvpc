@@ -7,6 +7,7 @@ import {
   cycleRoles,
   judgeRecusals,
   judgeScores,
+  user as userTable,
 } from "@/db/schema";
 import {
   getActiveCycleForTenant,
@@ -19,6 +20,7 @@ import {
   computePeoplesChoiceTally,
   entryName,
   findMissingScores,
+  findRemovedScores,
   judgesWithRemoved,
   onePerAccount,
 } from "@/lib/domain/judging";
@@ -37,7 +39,7 @@ export async function GET(
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const cycle = await getActiveCycleForTenant(tenant.id);
-  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], missingScores: [], peoplesChoice: { totalVotes: 0, rows: [], savedWinnerId: null } });
+  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], missingScores: [], removedScores: [], peoplesChoice: { totalVotes: 0, rows: [], savedWinnerId: null } });
 
   const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -107,10 +109,20 @@ export async function GET(
       submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
     }));
   const judges = judgesWithRemoved(activeJudges, scores);
-  const recusals = await db
-    .select()
+  const recusalRows = await db
+    .select({ recusal: judgeRecusals, accountName: userTable.name })
     .from(judgeRecusals)
+    .innerJoin(userTable, eq(userTable.id, judgeRecusals.judgeUserId))
     .where(eq(judgeRecusals.cycleId, cycle.id));
+  const recusals = recusalRows.map((r) => r.recusal);
+  const removedScores = findRemovedScores(
+    finalists,
+    recusalRows.map(({ recusal, accountName }) => ({
+      ...recusal,
+      // Someone no longer on the panel has only their account's name.
+      judge: judges.find((j) => j.userId === recusal.judgeUserId)?.name ?? accountName,
+    }))
+  );
   const leaderboard = computeFinalLeaderboard(
     finalists,
     judges,
@@ -165,6 +177,7 @@ export async function GET(
     judges,
     leaderboard,
     missingScores,
+    removedScores,
     peoplesChoice,
   });
 }

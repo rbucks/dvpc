@@ -538,6 +538,8 @@ export const judgeRecusals = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     reason: text("reason").notNull(),
+    /** Whether a submitted score was deleted. Empty if made before this was recorded. */
+    removedScore: boolean("removed_score"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("judge_recusals_app_judge_uq").on(t.applicationId, t.judgeUserId)]

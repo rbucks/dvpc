@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { lockApplications } from "@/lib/application-lock";
 import {
   actAs, call, db, eq, findProps, makeApp, makeCycle, makeRole, makeTenant, s, verifiedUser,
 } from "./helpers";
@@ -92,6 +94,98 @@ describe("missing scores", () => {
     const [row] = await db.select().from(s.cycleRoles).where(eq(s.cycleRoles.invitedEmail, bob.email));
     await call(roster.DELETE, boss, p, { method: "DELETE", search: `?id=${row.id}` });
     expect(await missing()).toEqual({ Alpha: ["Ann"], Beta: ["Ann"] });
+  });
+});
+
+const publish = (on = true) =>
+  call(results, boss, p, {
+    body: {
+      cycleId: cycle.id, firstPlaceId: alpha.id, secondPlaceId: null, thirdPlaceId: null,
+      peoplesChoiceId: null, publish: on,
+    },
+  });
+const scoresNow = () => db.select().from(s.judgeScores).where(eq(s.judgeScores.cycleId, cycle.id));
+const recusalsNow = () => db.select().from(s.judgeRecusals).where(eq(s.judgeRecusals.cycleId, cycle.id));
+
+describe("once results are published", () => {
+  it("scores, drafts and recusals are refused, until the results go back to draft", async () => {
+    await save(ann, alpha);
+    const before = await scoresNow();
+    expect((await publish()).status).toBe(200);
+    for (const attempt of [save(ann, alpha), save(ann, alpha, false), save(bob, beta), stepBack(ann, alpha)]) {
+      const res = await attempt;
+      expect(res.status).toBe(409);
+      expect(res.json).toMatchObject({ code: "RESULTS_PUBLISHED" });
+      expect(res.json.error).toContain("judging is closed");
+    }
+    expect(await scoresNow()).toEqual(before);
+    expect(await recusalsNow()).toEqual([]);
+
+    expect((await publish(false)).status).toBe(200);
+    expect((await save(bob, beta)).status).toBe(200);
+    expect((await stepBack(ann, alpha)).status).toBe(200);
+  });
+
+  it("the judge page says so", async () => {
+    const page = async () => {
+      actAs(ann);
+      return findProps(await JudgePage({ params: Promise.resolve(p) }), "JudgeScoringClient")!.resultsPublished;
+    };
+    expect(await page()).toBe(false);
+    await publish();
+    expect(await page()).toBe(true);
+    expect((await call(judging, ann, p)).json.cycle.resultsPublished).toBe(true);
+  });
+
+  it.each([
+    ["score", () => save(ann, alpha)],
+    ["draft", () => save(ann, alpha, false)],
+    ["recusal", () => stepBack(ann, alpha)],
+  ])("a %s sent while they are being published is refused", async (_what, send) => {
+    let sent!: ReturnType<typeof send>;
+    await db.transaction(async (tx) => {
+      // The same locks and change as the results route.
+      await lockApplications(tx, cycle.id);
+      const [{ pid }] = (await tx.execute(sql`SELECT pg_backend_pid() AS pid`)).rows as { pid: number }[];
+      sent = send();
+      await vi.waitFor(async () => {
+        const waiting = await db.execute(
+          sql`SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`
+        );
+        expect(waiting.rows.length).toBeGreaterThan(0);
+      }, { timeout: 10_000, interval: 20 });
+      await tx.update(s.cycles).set({ resultsPublished: true }).where(eq(s.cycles.id, cycle.id));
+    });
+    expect((await sent).status).toBe(409);
+    expect(await scoresNow()).toEqual([]);
+    expect(await recusalsNow()).toEqual([]);
+  });
+});
+
+describe("a submitted score removed by a recusal", () => {
+  const removed = async () => (await call(deliberation, boss, p)).json.removedScores;
+
+  it("is reported with its judge and team, also after they recuse again or leave", async () => {
+    await save(ann, alpha);
+    await save(bob, beta, false);
+    expect(await removed()).toEqual([]);
+    await stepBack(ann, alpha);
+    // Bob had only a draft for Beta, and nothing for Alpha.
+    await stepBack(bob, beta);
+    await stepBack(bob, alpha);
+    const ours = { businessName: "Alpha", judge: "Ann", known: true };
+    expect(await removed()).toEqual([ours]);
+    await stepBack(ann, alpha, "Another reason");
+    expect(await removed()).toEqual([ours]);
+    const [row] = await db.select().from(s.cycleRoles).where(eq(s.cycleRoles.invitedEmail, ann.email));
+    await call(roster.DELETE, boss, p, { method: "DELETE", search: `?id=${row.id}` });
+    expect(await removed()).toEqual([{ ...ours, judge: "Test Person" }]);
+  });
+
+  it("is unknown for a recusal made before this was recorded", async () => {
+    await stepBack(ann, alpha);
+    await db.update(s.judgeRecusals).set({ removedScore: null });
+    expect(await removed()).toEqual([{ businessName: "Alpha", judge: "Ann", known: false }]);
   });
 });
 

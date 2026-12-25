@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, ListOrdered } from "lucide-react";
+import { JUDGING_CLOSED } from "@/lib/domain/judging";
 import type { RubricCriterion } from "@/lib/domain/rubric";
 
 interface FinalistItem {
@@ -37,7 +38,8 @@ export function JudgeScoringClient({
   pitchFormatLabel,
   rubric,
   finalists: initialFinalists,
-  canScore,
+  canScore: isJudge,
+  resultsPublished,
 }: {
   tenantSlug: string;
   pitchFormatLabel: string;
@@ -45,7 +47,10 @@ export function JudgeScoringClient({
   finalists: FinalistItem[];
   /** False for an organizer who is not a judge: they can look but not score. */
   canScore: boolean;
+  /** Judging is closed while results are published. */
+  resultsPublished: boolean;
 }) {
+  const canScore = isJudge && !resultsPublished;
   const router = useRouter();
   const [finalists, setFinalists] = useState(initialFinalists);
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -99,6 +104,8 @@ export function JudgeScoringClient({
     setSaving(false);
     if (!res.ok) {
       setErr(data.error || "Could not save score.");
+      // Shows that judging is closed.
+      if (data.code === JUDGING_CLOSED.code) router.refresh();
       return;
     }
     setFinalists((prev) =>
@@ -128,6 +135,7 @@ export function JudgeScoringClient({
     setSaving(false);
     if (!res.ok) {
       setErr(data.error || "Could not recuse.");
+      if (data.code === JUDGING_CLOSED.code) router.refresh();
       return;
     }
     setFinalists((prev) =>
@@ -196,6 +204,14 @@ export function JudgeScoringClient({
           </button>
         </div>
       </div>
+
+      {resultsPublished && (
+        <div role="status" style={{ background: "#fef3c7", border: "1px solid #d97706", color: "#92400e", padding: 12, fontSize: 14 }}>
+          <strong>Results are published, so judging is closed.</strong> You can look at your
+          scores, but not change them or recuse yourself. If the organizer takes the results
+          back to draft, reload this page to go on.
+        </div>
+      )}
 
       {/* Pitch Order Selector Bar */}
       <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 6 }}>
@@ -385,7 +401,7 @@ export function JudgeScoringClient({
                   />
                 </div>
 
-                {!canScore && (
+                {!isJudge && (
                   <p style={{ margin: 0, fontSize: 14, color: "var(--ink-3)" }}>
                     You are not a judge for this cycle, so you can look but not score. To
                     score, add yourself to the roster as a judge.
