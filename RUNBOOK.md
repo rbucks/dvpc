@@ -256,7 +256,8 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 - An **admin invite for the active cycle** also covers the whole school, so that person keeps access when you activate the next cycle. An invite for a past cycle covers only that cycle. An admin carried over this way is not listed on the new cycle's roster; to remove them, invite them as an admin of the current cycle and then **Remove** that entry.
 - **Invitees must verify their email address** before any screener, judge or admin access works. Someone who signs up with a password should open the verification link in the same browser. Opened anywhere else, it clears that password (it may have been set by a stranger), and they can set a new one with **Forgot password** or sign in with a magic link.
 - Invites send an invite link by email. **Settings & Logs** shows that the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
-- Screeners who have a conflict of interest can click **Recuse myself** on any assignment. The page first says that their score is deleted, that the deck closes to them, that organizers see the reason (in **Applications → Inspect**), and that it cannot be undone. Afterwards, re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
+- Screeners who have a conflict of interest can click **Recuse myself** on any assignment. The page first says that their score is deleted, that the deck closes to them, that organizers see the reason (in **Applications → Inspect**), that it also holds for the live final, and that they cannot undo it. Afterwards, re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
+- **A screener's recusal carries over to the final.** Whoever recused from a team as a screener cannot open its deck or score it as a judge in the same cycle. It goes by the account, so it does not matter whether they became a judge before or after, by which entry or invited address, or whether they were removed and invited again. The judge sees the team marked as recused, with their reason. **Deliberation & Results** shows **Recused in screening** and does not list the score as missing. If they had already scored the team as a judge, that score or draft is deleted, and a submitted one is named like any other score a recusal removed. While results are published, a screener who has given the team a final score cannot recuse from it. An invite nobody has accepted belongs to no account yet, so it is listed as missing for every team. A person with two accounts must recuse in each.
 - **Decision emails:** the leaderboard shows what happened to the email about a team's current status.
   - **Email sent:** the email service accepted it. It is not sent again.
   - **Email failed:** it was rejected and not delivered. The team's status is saved. Click **Send Email Again**.
@@ -274,7 +275,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 - **Missing scores:** above the winners in **Deliberation & Results**, and again before you publish, the console names each judge whose score for a team is not in: no score, only a draft, or an invite not accepted. It is a warning. You can still go on. A stand-in is listed only once they have started scoring. To clear a judge who will not come, **Deactivate** their entry.
 - **Scores that are not counted:** the same two places name every submitted score whose account is not a judge on the roster, with the team and the account's address. The averages leave it out. To count it, invite that address as a judge; if another account had opened their invite, **Remove** that entry first. The score then counts without being entered again.
 - **Averages and ties:** averages have two decimals, and ranks use the same two decimals. Teams that show the same average have the same rank, and in the final a **Tie** mark. With fewer than 13 judges, that means their averages really are equal. The console does not break ties: the organizer chooses.
-- **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again; section 4 has the way to undo a real mistake in the database. If the deleted score had been submitted, **Deliberation & Results** and the publish confirmation name the judge and the team, because the averages have changed.
+- **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again; section 4 has the way to undo a real mistake in the database, also for a screener. If the deleted score had been submitted, **Deliberation & Results** and the publish confirmation name the judge and the team, because the averages have changed.
 - **Judging closes when results are published.** Judges can still look at their scores, but the site refuses new scores, drafts and recusals. **Save Draft Awards** takes the results down again and judging can go on; judges reload the page first.
 - **Decks after a recusal:** a screener or judge who recuses can no longer open that team's decks, in either role, even with a link they had saved. A copy they downloaded, or a link the team gave to its own slides elsewhere, cannot be taken back. An organizer who recuses as a judge can still open decks as an organizer.
 - **One account with two judge entries** (for example, invited at two addresses and both links opened in one account) counts as one judge. The roster marks both entries, and **Deliberation & Results** names them. The entry that counts is the ordinary one rather than a stand-in one, then the one accepted first; only its name is shown. The person stays a judge until every entry of theirs is removed or deactivated. An invite nobody has accepted belongs to no account yet, so it is listed as missing even if it was meant for the same person: remove it. If the two entries are really two people, one of them opened the other's link: **Remove** the entry of the person who is missing and invite their address again.
@@ -318,25 +319,43 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 - **A judge must still change a score:** press **Save Draft Awards**. This **takes the results down**: the homepage shows neither winners nor finalists until you publish again. Judges reload their page and can go on. Afterwards start again at 12.
 - So do not press **Save Draft Awards** after publishing unless you want that.
 
-**If a judge recused from a team by mistake**
+**If a judge or screener recused from a team by mistake**
 
 The site cannot undo it. Whoever runs the database can, in Neon's SQL Editor for the production database. First list the recusals of the active cycle:
 
 ```sql
-SELECT r.id, a.business_name, u.name AS judge, u.email, r.reason, r.removed_score, r.created_at
+SELECT 'judge' AS recused_as, r.id, a.business_name, u.name, u.email, r.reason
 FROM judge_recusals r
 JOIN applications a ON a.id = r.application_id JOIN "user" u ON u.id = r.judge_user_id
 JOIN cycles c ON c.id = r.cycle_id JOIN tenants t ON t.id = r.tenant_id
-WHERE t.slug = '4cd' AND c.is_active ORDER BY r.created_at DESC;
+WHERE t.slug = '4cd' AND c.is_active AND r.id NOT LIKE 'jr\_screening\_%'
+UNION ALL
+SELECT 'screener', s.id, a.business_name, u.name, u.email, s.recusal_reason
+FROM screening_assignments s
+JOIN applications a ON a.id = s.application_id JOIN "user" u ON u.id = s.screener_user_id
+JOIN cycles c ON c.id = s.cycle_id JOIN tenants t ON t.id = s.tenant_id
+WHERE t.slug = '4cd' AND c.is_active AND s.status = 'recused'
+ORDER BY 3, 5, 1;
 ```
 
-Check the team and the judge with a second person, copy the `id` of that one row, and delete it:
+Someone who recused in both roles has two rows for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person, then copy the `id` of the row.
+
+**Recused as a judge:** delete that row. It must say that **one** row was deleted.
 
 ```sql
 DELETE FROM judge_recusals WHERE id = '<id from the list>';
 ```
 
-It must say that **one** row was deleted. The judge reloads the page and can open the deck and score the team again. **The score they had given does not come back**, not even a draft: they must enter it again and submit. Until they do, they are listed under missing scores. Do this only for a real mistake, not to bring back a judge with a conflict of interest.
+**Recused as a screener:** put the assignment back. This ends the recusal for the final too, and removes the note about a final score it had deleted. It must say that **one** row was updated.
+
+```sql
+WITH chosen AS (SELECT '<id from the list>'::text AS id),
+note AS (DELETE FROM judge_recusals r USING chosen WHERE r.id = 'jr_screening_' || chosen.id)
+UPDATE screening_assignments s SET status = 'assigned', recusal_reason = NULL
+FROM chosen WHERE s.id = chosen.id AND s.status = 'recused';
+```
+
+They reload the page and can open the deck and score the team again. **The scores they had given do not come back**, neither for screening nor for the final, not even a draft: they must enter them again and submit. Until they do, a judge is listed under missing scores, and a screener's review of the team is open again, even if someone else has taken the slot. Do this only for a real mistake, not to bring back someone with a conflict of interest.
 
 ---
 
@@ -376,7 +395,8 @@ Do the same for the preview database, with its own direct URL. (Developers: afte
 
 **Do not roll back during judging,** from the first judge's score until the results are out. Depending on how old the version is:
 
-- A judge who recused can open the deck and score the team again, and that score counts.
+- A judge who recused can open the deck and score the team again, and that score counts until this version is back. Then it is left out and named like a score the recusal removed. If the recusal is undone, it counts.
+- Someone who recused as a screener can score that team as a judge, with the same effect.
 - **Save Draft** turns a score that was already submitted back into a draft and overwrites its numbers. They cannot be brought back.
 - Changes a judge saved after submitting are not shown, and can come back later as an old draft.
 - Scores of a removed judge drop out of the averages, so ranks change.

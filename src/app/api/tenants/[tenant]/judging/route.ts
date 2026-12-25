@@ -1,21 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, applicationMembers, judgeRecusals, judgeScores } from "@/db/schema";
+import { applications, applicationMembers, judgeScores } from "@/db/schema";
 import {
   getActiveCycleForTenant,
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
-import { recusedEntries, withoutDecks } from "@/lib/recusals";
+import { findRecusals, withoutDecks } from "@/lib/recusals";
 
 export const runtime = "nodejs";
 
 /**
  * STRICTLY ISOLATED FROM ROUND 1:
- * This endpoint never shows anything from screening. It only asks whether this judge had
- * recused themselves from a team as a screener, to keep its deck from them.
+ * This endpoint never shows anything from screening, except this judge's own recusals: they
+ * hold for the final too.
  * All finalists start the live final at zero.
  */
 export async function GET(
@@ -74,14 +74,9 @@ export async function GET(
       )
     );
   const scoreMap = new Map(myScores.map((s) => [s.applicationId, s]));
-  const recusals = await db
-    .select()
-    .from(judgeRecusals)
-    .where(and(eq(judgeRecusals.cycleId, cycle.id), eq(judgeRecusals.judgeUserId, user.id)));
-  const recusalMap = new Map(recusals.map((r) => [r.applicationId, r.reason]));
+  // Only the judge's own recusals. Nothing else from screening is read here.
+  const recusals = new Map((await findRecusals(cycle.id, user.id)).map((r) => [r.applicationId, r]));
 
-  // Only which teams they stepped back from, so that no screening result is read here.
-  const recused = await recusedEntries(user.id, cycle.id);
   const finalists = await Promise.all(
     finalistRows.map(async (f, idx) => {
       const members = await db
@@ -92,7 +87,8 @@ export async function GET(
         })
         .from(applicationMembers)
         .where(eq(applicationMembers.applicationId, f.id));
-      const decks = recused.has(f.id) ? withoutDecks(f) : f;
+      const recusal = recusals.get(f.id);
+      const decks = recusal ? withoutDecks(f) : f;
 
       return {
         id: f.id,
@@ -102,11 +98,12 @@ export async function GET(
         pitchOrder: f.pitchOrder ?? idx + 1,
         deckUrl: decks.finalDeckUrl || decks.initialDeckUrl || null,
         externalDeckUrl: decks.externalDeckUrl,
-        deckHidden: recused.has(f.id),
+        deckHidden: Boolean(recusal),
         youtubeVideoUrl: f.youtubeVideoUrl,
         members,
-        recusalReason: recusalMap.get(f.id) ?? null,
-        myScore: scoreMap.get(f.id) ?? null,
+        recusalReason: recusal?.reason ?? null,
+        recusedAsScreener: recusal?.fromScreening ?? false,
+        myScore: recusal ? null : (scoreMap.get(f.id) ?? null),
       };
     })
   );

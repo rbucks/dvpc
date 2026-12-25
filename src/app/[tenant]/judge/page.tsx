@@ -1,14 +1,14 @@
 import { redirect, notFound } from "next/navigation";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { applications, applicationMembers, judgeRecusals, judgeScores } from "@/db/schema";
+import { applications, applicationMembers, judgeScores } from "@/db/schema";
 import {
   getActiveCycleForTenant,
   getCurrentUser,
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
-import { recusedEntries, withoutDecks } from "@/lib/recusals";
+import { findRecusals, withoutDecks } from "@/lib/recusals";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { PortalNav } from "@/components/PortalNav";
 import { JudgeScoringClient } from "@/components/JudgeScoringClient";
@@ -64,7 +64,7 @@ export default async function JudgePage({
     );
   }
 
-  // STRICTLY ISOLATED FROM ROUND 1: no screening results
+  // STRICTLY ISOLATED FROM ROUND 1: no screening results, only the judge's own recusals
   const finalistRows = cycle
     ? await db
         .select({
@@ -102,16 +102,9 @@ export default async function JudgePage({
         )
     : [];
   const scoreMap = new Map(myScores.map((s) => [s.applicationId, s]));
-  const recusals = cycle
-    ? await db
-        .select()
-        .from(judgeRecusals)
-        .where(and(eq(judgeRecusals.cycleId, cycle.id), eq(judgeRecusals.judgeUserId, user.id)))
-    : [];
-  const recusalMap = new Map(recusals.map((r) => [r.applicationId, r.reason]));
+  // Only the judge's own recusals. Nothing else from screening is read here.
+  const recusals = new Map((cycle ? await findRecusals(cycle.id, user.id) : []).map((r) => [r.applicationId, r]));
 
-  // Only which teams they stepped back from, so that no screening result is read here.
-  const recused = cycle ? await recusedEntries(user.id, cycle.id) : new Set<string>();
   const finalists = await Promise.all(
     finalistRows.map(async (f, i) => {
       const members = await db
@@ -122,8 +115,9 @@ export default async function JudgePage({
         })
         .from(applicationMembers)
         .where(eq(applicationMembers.applicationId, f.id));
-      const decks = recused.has(f.id) ? withoutDecks(f) : f;
-      const ms = scoreMap.get(f.id);
+      const recusal = recusals.get(f.id);
+      const decks = recusal ? withoutDecks(f) : f;
+      const ms = recusal ? undefined : scoreMap.get(f.id);
       return {
         id: f.id,
         businessName: f.businessName,
@@ -132,10 +126,11 @@ export default async function JudgePage({
         pitchOrder: f.pitchOrder ?? i + 1,
         deckUrl: decks.finalDeckUrl || decks.initialDeckUrl || null,
         externalDeckUrl: decks.externalDeckUrl,
-        deckHidden: recused.has(f.id),
+        deckHidden: Boolean(recusal),
         youtubeVideoUrl: f.youtubeVideoUrl,
         members,
-        recusalReason: recusalMap.get(f.id) ?? null,
+        recusalReason: recusal?.reason ?? null,
+        recusedAsScreener: recusal?.fromScreening ?? false,
         myScore: ms
           ? {
               scores: ms.scores,

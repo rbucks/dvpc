@@ -19,8 +19,10 @@ interface FinalistItem {
   deckHidden: boolean;
   youtubeVideoUrl: string | null;
   members: { fullName: string; college: string; isLead: boolean }[];
-  /** Set if this judge recused themselves from the team. */
+  /** Set if this judge recused themselves from the team, in either role. */
   recusalReason: string | null;
+  /** They did so as a screener, and it carries over to the final. */
+  recusedAsScreener: boolean;
   myScore: {
     scores: Record<string, number>;
     totalScore: number;
@@ -351,7 +353,16 @@ export function JudgeScoringClient({
 
             {selected.recusalReason ? (
               <div style={{ padding: 16, background: "#fef3c7", border: "2px solid #d97706", color: "#92400e" }}>
-                <strong>You recused yourself from this team:</strong> {selected.recusalReason}
+                <strong>
+                  You recused yourself from this team{selected.recusedAsScreener && " as a screener"}:
+                </strong>{" "}
+                {selected.recusalReason}
+                {selected.recusedAsScreener && (
+                  <p style={{ margin: "8px 0 0" }}>
+                    This carries over from screening, so you cannot score the team in the final
+                    either. If it is a mistake, tell the organizer.
+                  </p>
+                )}
               </div>
             ) : (
               <>

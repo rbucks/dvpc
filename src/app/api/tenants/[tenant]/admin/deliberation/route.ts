@@ -5,7 +5,6 @@ import {
   applications,
   audienceVotes,
   cycleRoles,
-  judgeRecusals,
   judgeScores,
   user as userTable,
 } from "@/db/schema";
@@ -25,6 +24,7 @@ import {
   judgesWithRemoved,
   onePerAccount,
 } from "@/lib/domain/judging";
+import { findRecusals } from "@/lib/recusals";
 
 export const runtime = "nodejs";
 
@@ -98,8 +98,17 @@ export async function GET(
     );
 
   const finalistIds = new Set(finalists.map((f) => f.id));
+  const recusals = await findRecusals(cycle.id);
+  const recusalFor = (s: { applicationId: string; judgeUserId: string }) =>
+    recusals.find((r) => r.applicationId === s.applicationId && r.judgeUserId === s.judgeUserId);
+  // Recusing deletes the score. One can still be here if it was given and the recusal made
+  // before a screening recusal held for the final. It does not count either.
+  for (const { score } of rawScores) {
+    const recusal = recusalFor(score);
+    if (recusal && !score.isDraft && score.submittedAt) recusal.removedScore = true;
+  }
   const scores = rawScores
-    .filter(({ score }) => finalistIds.has(score.applicationId))
+    .filter(({ score }) => finalistIds.has(score.applicationId) && !recusalFor(score))
     .map(({ score: s, name, email }) => ({
       account: `${name} (${email})`,
       applicationId: s.applicationId,
@@ -113,18 +122,12 @@ export async function GET(
     }));
   const judges = judgesWithRemoved(activeJudges, scores);
   const uncountedScores = findUncountedScores(finalists, judges, scores);
-  const recusalRows = await db
-    .select({ recusal: judgeRecusals, accountName: userTable.name })
-    .from(judgeRecusals)
-    .innerJoin(userTable, eq(userTable.id, judgeRecusals.judgeUserId))
-    .where(eq(judgeRecusals.cycleId, cycle.id));
-  const recusals = recusalRows.map((r) => r.recusal);
   const removedScores = findRemovedScores(
     finalists,
-    recusalRows.map(({ recusal, accountName }) => ({
-      ...recusal,
+    recusals.map((r) => ({
+      ...r,
       // Someone no longer on the panel has only their account's name.
-      judge: judges.find((j) => j.userId === recusal.judgeUserId)?.name ?? accountName,
+      judge: judges.find((j) => j.userId === r.judgeUserId)?.name ?? r.accountName,
     }))
   );
   const leaderboard = computeFinalLeaderboard(

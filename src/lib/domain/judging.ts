@@ -106,6 +106,8 @@ export interface FinalLeaderboardRow {
     judgeName: string;
     removed: boolean;
     recusalReason: string | null;
+    /** They recused as a screener, which holds for the final too. */
+    recusedAsScreener: boolean;
     totalScore: number | null;
     isDraft: boolean;
     submitted: boolean;
@@ -118,6 +120,7 @@ export interface RecusalRecord {
   applicationId: string;
   judgeUserId: string;
   reason: string;
+  fromScreening?: boolean;
 }
 
 /** A published result does not change by itself, so judging stops until it is taken back. */
@@ -247,8 +250,9 @@ export function computeFinalLeaderboard(
     const judgeEntries = judges.map((j) => {
       const rec = byAppAndJudge.get(`${f.id}:${j.userId}`);
       const removed = Boolean(j.removed);
-      const recusalReason =
-        recusals.find((r) => r.applicationId === f.id && r.judgeUserId === j.userId)?.reason ?? null;
+      const recusal = recusals.find((r) => r.applicationId === f.id && r.judgeUserId === j.userId);
+      const recusalReason = recusal?.reason ?? null;
+      const recusedAsScreener = recusal?.fromScreening ?? false;
       // A removed judge cannot finish a draft, so it is left out.
       if (!rec || (removed && !isSubmitted(rec))) {
         return {
@@ -256,6 +260,7 @@ export function computeFinalLeaderboard(
           judgeName: j.name,
           removed,
           recusalReason,
+          recusedAsScreener,
           totalScore: null,
           isDraft: false,
           submitted: false,
@@ -268,6 +273,7 @@ export function computeFinalLeaderboard(
         judgeName: j.name,
         removed,
         recusalReason,
+        recusedAsScreener,
         totalScore: rec.totalScore,
         isDraft: rec.isDraft,
         submitted: isSubmitted(rec),

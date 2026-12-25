@@ -81,8 +81,9 @@ export async function POST(
         })
         .onConflictDoUpdate({
           target: [judgeRecusals.applicationId, judgeRecusals.judgeUserId],
-          // Recusing again changes the reason, not what the first time did.
-          set: { reason, ...(removedScore && { removedScore }) },
+          // Recusing again changes the reason, not what the first time did. The new id makes
+          // it their own if a screening recusal had left it (see carriedRecusalId).
+          set: { id: newId("jr"), reason, ...(removedScore && { removedScore }) },
         });
       return { ok: true };
     }
