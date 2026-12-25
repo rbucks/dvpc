@@ -168,7 +168,15 @@ Do this any time after step 8, and at least two weeks before the final. It is a 
 
 **Two rules.** The preview must never use the production database: no production URL in its settings, and no copy of production data in its database, because a copy holds real people's addresses. In the Neon and Vercel settings, leave off any option that makes a database copy for each preview. And it sends real emails, so use only addresses of people who have agreed to take part, for every account, team, judge and screener you make there.
 
-a. **Branch.** Make a branch called `rehearsal` from the same commit that production runs, and push it. Vercel makes a preview deployment for it. It shows an error page until the settings exist.
+a. **Branch.** Make a branch called `rehearsal` from the same commit that production runs, add an empty commit, and push it. Vercel does not build a commit again that it has already deployed, so without the empty commit there may be no preview.
+
+   ```bash
+   git switch -c rehearsal <commit that production runs>
+   git commit --allow-empty -m "Start the rehearsal site"
+   git push -u origin rehearsal
+   ```
+
+   Vercel makes a preview deployment for it. It shows an error page until the settings exist. If no deployment appears, use **Deployments → Create Deployment** with the branch name.
 
 b. **Fixed address.** In Vercel, open that deployment and copy its **branch** address. It looks like `https://<project>-git-rehearsal-<team>.vercel.app` and always shows the newest deployment of the branch. Copy it rather than typing it, because Vercel shortens long names. Do not use the address with random letters: that one belongs to a single deployment, so emailed links would open an old one.
 
