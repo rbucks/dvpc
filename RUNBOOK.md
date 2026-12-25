@@ -21,12 +21,36 @@ Do every step once, from top to bottom. Do not open applications (step 17) until
 | 15, merged | the new site | A bad deployment: **Instant Rollback** in Vercel. The old page: revert the merge on `main`, wait until GitHub Pages has published it, then put the old DNS records back. |
 | 16, Pages off | the new site | The same, and first turn Pages on again: **Settings → Pages → Deploy from a branch**, `main`, `/ (root)`, custom domain `www.4cdpitch.com`. |
 
+**Tools on your computer**
+
+Check each one before you start. Everything here runs in a terminal.
+
+| Tool | Version | How to check |
+|---|---|---|
+| git | any recent one | `git --version` |
+| Node.js | 22 (this app is tested with 22.22) | `node --version` |
+| pnpm | 10.16 or a later 10 (tested with 10.25) | `pnpm --version` |
+| `pg_dump` and `psql` | the same major version as the Neon databases, or newer | `pg_dump --version`, `psql --version` |
+
+`pg_dump` refuses to copy a database that is newer than itself, and a computer that has had Postgres for a while often has an old one, such as 14. On a Mac, `brew install libpq` installs the current tools without touching a Postgres you already have. They are not found by themselves, so run this first in every terminal window you use for backups: `export PATH="$(brew --prefix libpq)/bin:$PATH"`.
+
 **Services**
 
 1. **Project.** Import this repo as a project in Vercel. Its first deployment comes from `main` and shows the old page on a `vercel.app` address; no visitor is sent there. Then, before anything else:
    - **Settings → Environments → Production → Branch Tracking:** enter the name of the app's branch and save. From now on a push to that branch makes a production deployment.
    - **Framework Preset** must be **Next.js** and the Node.js version 22. Vercel chose them by looking at `main`, which holds no app.
-2. **Databases.** Create **two** Neon Postgres databases: one for Production, one for Preview. A preview must never use the production database. Copy the pooled connection URL of each.
+2. **Databases.** Create **two** Neon Postgres databases: one for Production, one for Preview. A preview must never use the production database. Choose the same Postgres version for both. Each has two connection URLs, and you need both:
+   - The **pooled** one (its host contains `-pooler`) is for the site: `DATABASE_URL` in Vercel.
+   - The **direct** one (switch **Connection pooling** off in the **Connect** window) is for every command you run on your own computer. Below it is called the direct URL.
+
+   Try a backup now, while there is nothing to lose. This must print the server's version and then `ok`:
+
+   ```bash
+   psql "<production direct URL>" -Atc "show server_version"
+   pg_dump --no-owner --no-acl "<production direct URL>" > /dev/null && echo ok
+   ```
+
+   If it says `server version mismatch`, your `pg_dump` is too old: see "Tools" above.
 3. **Email.** In Resend, add the domain you will send from, add the DNS records it shows, and wait until it says the domain is verified. Then create an API key. Leave the records for `www` and the bare domain alone.
 4. **Texts.** In Twilio, buy a number that can send texts to the US and complete the registration Twilio asks for (A2P 10DLC for a local number, or toll-free verification). Unregistered numbers are blocked by phone companies. Applicants cannot submit without a code sent by text.
 5. **Private file store.** Follow "Set up" in section 8. The store must be **Private**.
@@ -37,7 +61,7 @@ Do every step once, from top to bottom. Do not open applications (step 17) until
 
    | Name | Value |
    |---|---|
-   | `DATABASE_URL` | the Neon URL of that environment's own database |
+   | `DATABASE_URL` | the **pooled** Neon URL of that environment's own database |
    | `BETTER_AUTH_SECRET` | output of `openssl rand -hex 32`; different for each environment |
    | `BETTER_AUTH_URL` | the site's address: for now the project's own `https://<project>.vercel.app`, from step 13 on `https://www.4cdpitch.com` |
    | `NEXT_PUBLIC_APP_URL` | the same address |
@@ -58,13 +82,13 @@ Do every step once, from top to bottom. Do not open applications (step 17) until
 
    ```bash
    pnpm install --frozen-lockfile
-   DATABASE_URL="<production database URL>" pnpm db:migrate
-   DATABASE_URL="<production database URL>" pnpm db:seed
+   DATABASE_URL="<production direct URL>" pnpm db:migrate
+   DATABASE_URL="<production direct URL>" pnpm db:seed
    ```
 
    The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. `db:seed:demo` is only for a developer's own computer and refuses any other database.
 
-   Do the same with the preview database URL.
+   Do the same with the direct URL of the preview database.
 8. **Deploy.** Push to the app's branch, or redeploy its latest commit, now that the settings exist. Open `https://<project>.vercel.app` and its `/login`. You must see the new site, not the old page. If you see an error, look for `[settings]` in the runtime log.
 
 **First organizer**
@@ -72,7 +96,7 @@ Do every step once, from top to bottom. Do not open applications (step 17) until
 9. Sign up on that address with the organizer's email and open the link in the verification email. Then, on your own computer:
 
    ```bash
-   DATABASE_URL="<production database URL>" pnpm db:admin <organizer email>
+   DATABASE_URL="<production direct URL>" pnpm db:admin <organizer email>
    ```
 
    It must say that the address "is now a super-admin and a 4CD admin". Anything else is an error that says what to do, and no access was given.
@@ -80,7 +104,24 @@ Do every step once, from top to bottom. Do not open applications (step 17) until
 
 **Checks before the domain moves**
 
-11. **Backup and rollback.** In Neon, check how far back the database can be restored, and practise it once: restore to a new branch and look at the data. Before every migration also keep a copy: `pg_dump "<production database URL>" > backup.sql`, stored somewhere private, because it holds applicants' personal details. If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone.
+11. **Backup and rollback.** There are two ways to get data back. Practise both once.
+    - **In Neon**, check how far back the database can be restored. Restore to a new branch and look at the data. This is the quickest way.
+    - **Your own copy**, before every migration and before the final. Keep it somewhere private, because it holds applicants' personal details and sign-in data:
+
+      ```bash
+      pg_dump --no-owner --no-acl "<production direct URL>" > backup.sql && echo ok
+      ```
+
+      If it does not say `ok`, there is no backup. To load it, create a **new, empty** database in Neon, never use the live one, and run:
+
+      ```bash
+      psql --single-transaction -v ON_ERROR_STOP=1 "<direct URL of the new database>" -f backup.sql && echo ok
+      psql "<direct URL of the new database>" -c "SELECT count(*) FROM applications"
+      ```
+
+      If anything goes wrong, nothing is loaded. Use a `psql` of the same version as the `pg_dump` that made the file, or newer. To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Everything saved after the backup is missing there. Delete practice copies.
+
+    If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone.
 12. **Email, texts and files,** all on `https://<project>.vercel.app`.
     - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
     - Texts: verify a real mobile number on the site. The text must arrive and the code must work. Try phones on two different networks. If the page says it sent a code and none comes, check the `TWILIO_` settings and Twilio's own log.
@@ -117,7 +158,7 @@ Do steps 13 and 14 on a quiet day. For a short time some visitors get the old pa
 17. In `/4cd/admin` → **Overview & Cycle**, check every date, the venue, prizes and limits of the 2027 cycle. When everything above has passed, set the phase to `open`. Applications start at the **opening date**, even if the phase is already `open`, and stop at the deadline.
 18. As soon as applications have started, and before you announce it, submit one complete test entry as an applicant with a real deck. Look at it in the console, then withdraw it. The site takes no entries before the opening date, so to try this earlier, for example for step 12, set the phase to `open` and an earlier opening date, and put both back afterwards.
 
-**Where this comes from:** Vercel on [the production branch](https://vercel.com/docs/git#production-branch), [the first deployment](https://vercel.com/docs/deployments/environments#first-deployment), [promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment), [Instant Rollback](https://vercel.com/docs/instant-rollback), [adding a domain](https://vercel.com/docs/domains/working-with-domains/add-a-domain), [redirecting a domain](https://vercel.com/docs/domains/working-with-domains/deploying-and-redirecting) and [DNS changes and TTL](https://vercel.com/docs/domains/troubleshooting#dns-record-propagation-times); GitHub on [the custom domain and the `CNAME` file](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#cname-errors), [turning a Pages site off](https://docs.github.com/en/pages/getting-started-with-github-pages/deleting-a-github-pages-site) and [keeping the domain safe](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages#securing-the-custom-domain-for-your-github-pages-site). Read them again if a screen looks different.
+**Where this comes from:** Vercel on [the production branch](https://vercel.com/docs/git#production-branch), [the first deployment](https://vercel.com/docs/deployments/environments#first-deployment), [promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment), [Instant Rollback](https://vercel.com/docs/instant-rollback), [adding a domain](https://vercel.com/docs/domains/working-with-domains/add-a-domain), [redirecting a domain](https://vercel.com/docs/domains/working-with-domains/deploying-and-redirecting) and [DNS changes and TTL](https://vercel.com/docs/domains/troubleshooting#dns-record-propagation-times); GitHub on [the custom domain and the `CNAME` file](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#cname-errors), [turning a Pages site off](https://docs.github.com/en/pages/getting-started-with-github-pages/deleting-a-github-pages-site) and [keeping the domain safe](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages#securing-the-custom-domain-for-your-github-pages-site). Neon on [`pg_dump`](https://neon.com/docs/manage/backup-pg-dump) and [pooled and direct connections](https://neon.com/docs/connect/connection-pooling); Postgres on [which versions `pg_dump` accepts](https://www.postgresql.org/docs/current/app-pgdump.html). Read them again if a screen looks different.
 
 ---
 
@@ -238,10 +279,10 @@ Super-admins can open **`/platform`** to create new school tenants with:
 Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate` runs only the ones a database has not had yet. For every release that adds one:
 
 1. Take a backup (section 1, step 11).
-2. Run `DATABASE_URL="<production database URL>" pnpm db:migrate`.
+2. Run `DATABASE_URL="<production direct URL>" pnpm db:migrate`.
 3. **Then** deploy. New code on the old database fails for everyone. The older code keeps working on the new database, so it is also safe to roll the site back in Vercel without undoing a migration.
 
-Do the same for the preview database, with its own URL. (Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file.)
+Do the same for the preview database, with its own direct URL. (Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file.)
 
 **`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
 
