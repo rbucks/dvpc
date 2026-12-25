@@ -67,11 +67,12 @@ describe("a file made to freeze or crash the server", () => {
     vi.restoreAllMocks();
   });
 
-  const files: [string, () => Uint8Array, RegExp | null][] = [
-    ["a page tree that doubles 50 times", () => doublingPageTree(50), null],
-    ["a page tree that doubles 40 times and ends in a page", () => doublingPageTree(40, true), null],
-    ["a page tree that contains itself", circularPageTree, null],
-    ["1.5 MB that unpack to 1.5 GB", () => compressedBomb(1500), null],
+  // The last value is what the server logs. Empty: the check itself said no, in good time.
+  const files: [string, () => Uint8Array, RegExp][] = [
+    ["a page tree that doubles 50 times", () => doublingPageTree(50), /^$/],
+    ["a page tree that doubles 40 times and ends in a page", () => doublingPageTree(40, true), /^$/],
+    ["a page tree that contains itself", circularPageTree, /^$/],
+    ["1.5 MB that unpack to 1.5 GB", () => compressedBomb(1500), /^$/],
     ["8 MB of tiny objects", () => tinyObjects(4_000_000), /memory/i],
     ["6 MB of junk", () => junk(6), /over 15 seconds/],
   ];
@@ -85,7 +86,7 @@ describe("a file made to freeze or crash the server", () => {
     // The main thread was never held up, and the whole process stayed within the limits.
     expect(start.gap).toBeLessThan(1000);
     expect((start.peak - start.rss) / MB).toBeLessThan(700);
-    if (logged) expect(problems.join()).toMatch(logged);
+    expect(problems.join()).toMatch(logged);
   }, 30_000);
 
   it("stops counting pages just past the limit", async () => {

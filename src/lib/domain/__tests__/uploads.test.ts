@@ -82,6 +82,19 @@ describe("canAccessApplicationDeck", () => {
     ).toBe(true);
   });
 
+  it("keeps both decks from a screener or judge who recused, but not from the owner or an admin", () => {
+    const application = { leadUserId: "user_lead", status: "finalist" };
+    for (const deckKind of ["initial", "final"] as const) {
+      const open = (roles: object, userId = "user_panel") =>
+        canAccessApplicationDeck({ ...baseRoles, userId, deckKind, application, ...roles });
+      const panelist = { isAssignedScreener: true, isActiveScreener: true, isActiveJudge: true };
+      expect(open(panelist)).toBe(true);
+      expect(open({ ...panelist, hasRecused: true })).toBe(false);
+      expect(open({ hasRecused: true, isTenantAdmin: true })).toBe(true);
+      expect(open({ hasRecused: true }, "user_lead")).toBe(true);
+    }
+  });
+
   it("denies unrelated authenticated users", () => {
     expect(
       canAccessApplicationDeck({
