@@ -16,8 +16,8 @@ export type PdfValidationResult =
 const TIME_LIMIT_MS = 15_000;
 const HEAP_LIMIT_MB = 256;
 /**
- * Memory for decompressed data, enough for about 64 MB of it. It is outside the heap, so
- * the thread counts it itself.
+ * Memory for decompressed data and copies of it, enough for about 64 MB of data. It is
+ * outside the heap, so the thread counts it itself.
  */
 const MAX_DECOMPRESSED_BYTES = 128 * 1024 * 1024;
 

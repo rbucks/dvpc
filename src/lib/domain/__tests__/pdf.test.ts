@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import {
-  circularPageTree, compressedBomb, doublingPageTree, junk, manyPages, tinyObjects,
+  circularPageTree, compressedBomb, doublingPageTree, junk, manyPages, repeatedStream, tinyObjects,
 } from "@/test/crafted-pdfs";
 import { validatePdfDeck, whenPdfCheckIsFree } from "../pdf";
 
@@ -73,6 +73,7 @@ describe("a file made to freeze or crash the server", () => {
     ["a page tree that doubles 40 times and ends in a page", () => doublingPageTree(40, true), /^$/],
     ["a page tree that contains itself", circularPageTree, /^$/],
     ["1.5 MB that unpack to 1.5 GB", () => compressedBomb(1500), /^$/],
+    ["21 KB that list one 20 MB object 100 times", () => repeatedStream(20, 100), /^$/],
     ["8 MB of tiny objects", () => tinyObjects(4_000_000), /memory/i],
     ["6 MB of junk", () => junk(6), /over 15 seconds/],
   ];

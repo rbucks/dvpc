@@ -22,9 +22,23 @@ const { file, maxPages, maxDecompressedBytes } = workerData;
  * Decompressed data lives outside the JavaScript heap, so the thread's heap limit does not
  * cover it. Every pdf-lib decoder gets more room through one method: count all of it there.
  * If a new pdf-lib works differently this throws, and every file is refused.
+ *
+ * pdf-lib also copies the data of each stream object with slice(). A compressed list can
+ * name the same object thousands of times, so the copies count too.
  */
 let decompressed = 0;
+function count(bytes) {
+  decompressed += bytes;
+  if (decompressed > maxDecompressedBytes) throw new Error("too much data");
+}
 function limitDecompression() {
+  const copy = Uint8Array.prototype.slice;
+  Object.defineProperty(Uint8Array.prototype, "slice", {
+    value(start, end) {
+      count(this.subarray(start, end).byteLength);
+      return copy.call(this, start, end);
+    },
+  });
   const empty = PDFRawStream.of(
     PDFContext.create().obj({ Filter: "RunLengthDecode" }),
     new Uint8Array(0)
@@ -35,8 +49,7 @@ function limitDecompression() {
   decoder.ensureBuffer = function (size) {
     const now = this.buffer.byteLength;
     // A full buffer is replaced by one at least twice as large.
-    if (size > now) decompressed += Math.max(size, 2 * now);
-    if (decompressed > maxDecompressedBytes) throw new Error("too much data");
+    if (size > now) count(Math.max(size, 2 * now));
     return grow.call(this, size);
   };
 }

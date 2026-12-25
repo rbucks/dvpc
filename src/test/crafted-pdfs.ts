@@ -54,3 +54,16 @@ export function compressedBomb(megabytes: number): Bytes {
 /** One good page and a list of tiny objects, which need far more memory than the file. */
 export const tinyObjects = (count: number) =>
   build([CATALOG, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", page(2), `[${"[]".repeat(count)}]`]);
+
+/** One compressed object that unpacks to `megabytes`, listed `copies` times under other numbers. */
+export function repeatedStream(megabytes: number, copies: number): Bytes {
+  const list = Buffer.from(Array.from({ length: copies }, (_, i) => `${10 + i} 0`).join(" ") + " ");
+  const size = megabytes * 2 ** 20;
+  const object = [Buffer.from(`<< /Length ${size} >>\nstream\n`), Buffer.alloc(size, 32), Buffer.from("\nendstream")];
+  const data = zlib.deflateSync(Buffer.concat([list, ...object]), { level: 9 });
+  const dict = `<< /Type /ObjStm /N ${copies} /First ${list.length} /Filter /FlateDecode /Length ${data.length} >>\nstream\n`;
+  return build([
+    CATALOG, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", page(2),
+    Buffer.concat([Buffer.from(dict), data, Buffer.from("\nendstream")]),
+  ]);
+}
