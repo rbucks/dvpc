@@ -120,7 +120,7 @@ Check each one before you start. Everything here runs in a terminal.
 
       If anything goes wrong, nothing is loaded. Use a `psql` of the same version as the `pg_dump` that made the file, or newer. To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Everything saved after the backup is missing there. Delete practice copies.
 
-    If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone.
+    If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone, but **do not roll back during judging**: section 7 says why.
 12. **Email, texts and files,** all on `https://<project>.vercel.app`.
     - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
     - Texts: verify a real mobile number on the site. The text must arrive and the code must work. Try phones on two different networks. If the page says it sent a code and none comes, check the `TWILIO_` settings and Twilio's own log.
@@ -287,7 +287,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 **During the pitches**
 
 8. In **Overview & Cycle**, click **Open Live Voting** after the last pitch, or when you announce it. The page counts one vote per device, so treat the result as a guide.
-9. Have paper score sheets ready. If a judge cannot sign in: resend the magic link, then try another device, then paper. If the network fails, collect everything on paper and enter it later.
+9. Have paper score sheets ready, one per judge and team. If a judge cannot sign in: resend the magic link, then try another device, then paper. If the network fails, collect everything on paper and enter it later.
 
 **Before the awards**
 
@@ -354,9 +354,24 @@ Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate`
 
 1. Take a backup (section 1, step 11).
 2. Run `DATABASE_URL="<production direct URL>" pnpm db:migrate`.
-3. **Then** deploy. New code on the old database fails for everyone. The older code keeps working on the new database, so it is also safe to roll the site back in Vercel without undoing a migration.
+3. **Then** deploy. New code on the old database fails for everyone.
 
 Do the same for the preview database, with its own direct URL. (Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file.)
+
+**Rolling back.** The older code runs on the new database, so a migration never has to be undone. That does not make rolling back harmless: the older code does not know the newer rules, and what it saves stays.
+
+**Do not roll back during judging,** from the first judge's score until the results are out. Depending on how old the version is:
+
+- A judge who recused can open the deck and score the team again, and that score counts.
+- **Save Draft** turns a score that was already submitted back into a draft and overwrites its numbers. They cannot be brought back.
+- Changes a judge saved after submitting are not shown, and can come back later as an old draft.
+- Scores of a removed judge drop out of the averages, so ranks change.
+- A judge with two entries is counted twice.
+- Judges can change scores after the results are published.
+
+If the site breaks during judging, go on with the paper score sheets and fix the newest version. If judging has started on a version you must leave, take a backup first, and compare every score with the judges afterwards.
+
+At other times a short rollback is fine. Then fix the problem and deploy again, and look at what was saved in between.
 
 **`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
 
