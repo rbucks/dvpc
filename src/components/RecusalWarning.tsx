@@ -1,5 +1,5 @@
 /** What a screener or judge should know before they recuse themselves. */
-export function RecusalWarning({ hasScore }: { hasScore: boolean }) {
+export function RecusalWarning({ hasScore, asScreener }: { hasScore: boolean; asScreener?: boolean }) {
   return (
     <div style={{ fontSize: 14, color: "#991b1b" }}>
       Before you confirm:
@@ -8,6 +8,12 @@ export function RecusalWarning({ hasScore }: { hasScore: boolean }) {
           You will not be able to score this team
           {hasScore && ", and the score you gave it is deleted, even if it was only a draft"}.
         </li>
+        {asScreener && (
+          <li>
+            This also holds for the live final: as a judge you cannot score this team there, and
+            any score you already gave it there is deleted too.
+          </li>
+        )}
         <li>Its deck closes to you, both as a screener and as a judge.</li>
         <li>The organizers see the reason you give.</li>
         <li>This cannot be undone.</li>

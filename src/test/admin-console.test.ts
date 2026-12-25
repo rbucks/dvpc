@@ -293,6 +293,18 @@ it("names removed scores beside the winners and before publishing", async () => 
   expect(notice(dialog())).toContain("Beta: Lee");
 });
 
+it("marks a judge who recused in screening, and does not list their score as missing", async () => {
+  await makeRole(cycle, lead.email, "judge", { userId: lead.id, displayName: "Lee" });
+  await db.insert(s.screeningAssignments).values(Object.values(team).map((applicationId) => ({
+    id: newId("sa"), tenantId: cycle.tenantId, cycleId: cycle.id, applicationId, screenerUserId: lead.id,
+    status: "recused" as const, recusalReason: "I know them",
+  })));
+  await settle();
+  await click("Deliberation & Results");
+  expect(text(render())).toContain("Recused in screening");
+  expect(text(components(render(), "MissingScoresNotice")[0])).not.toContain("Lee");
+});
+
 it("names scores that are not counted beside the winners and before publishing", async () => {
   await db.insert(s.judgeScores).values({
     id: newId("js"), tenantId: cycle.tenantId, cycleId: cycle.id, applicationId: team.Beta,

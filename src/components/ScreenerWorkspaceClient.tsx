@@ -423,7 +423,7 @@ export function ScreenerWorkspaceClient({
                   </button>
                 ) : (
                   <div style={{ border: "1px solid #dc2626", background: "#fff", padding: 12, display: "grid", gap: 8 }}>
-                    <RecusalWarning hasScore={selected.myScore !== null} />
+                    <RecusalWarning asScreener hasScore={selected.myScore !== null} />
                     <label className="portal-label" htmlFor="recuse-reason" style={{ color: "#991b1b" }}>
                       Reason for recusal
                     </label>

@@ -135,6 +135,7 @@ interface DeliberationData {
       isDraft: boolean;
       submitted: boolean;
       recusalReason: string | null;
+      recusedAsScreener: boolean;
     }[];
   }[];
   missingScores: MissingScores[];
@@ -1808,7 +1809,9 @@ export function AdminConsoleClient({
                               ) : js.isDraft ? (
                                 <span style={{ color: "#d97706" }}>{js.totalScore} (draft)</span>
                               ) : js.recusalReason ? (
-                                <span className="portal-badge" title={js.recusalReason}>Recused</span>
+                                <span className="portal-badge" title={js.recusalReason}>
+                                  {js.recusedAsScreener ? "Recused in screening" : "Recused"}
+                                </span>
                               ) : (
                                 <span style={{ color: "var(--ink-3)" }}>—</span>
                               )}

@@ -85,6 +85,7 @@ it.each(["screener", "judge"] as const)("a %s is told what recusing does, and it
   const warning = [...elements(render())].find((e) => e.type === RecusalWarning);
   expect(warning, "a warning").toBeDefined();
   const words = renderedText(RecusalWarning(warning!.props as { hasScore: boolean }));
+  expect(words.includes("also holds for the live final")).toBe(role === "screener");
   for (const said of ["not be able to score", "score you gave it is deleted", "deck closes", "organizers see the reason", "cannot be undone"]) {
     expect(words).toContain(said);
   }
@@ -99,6 +100,26 @@ it.each(["screener", "judge"] as const)("a %s is told what recusing does, and it
     ? await call(deliberation, boss, p)
     : await call(adminDetail, boss, { ...p, id: app.id });
   expect(seen.text).toContain("They are family");
+});
+
+it("a judge reads that their recusal as a screener carries over, and gets no scoring form", async () => {
+  const p = { tenant: `warn${++n}` };
+  const cycle = await makeCycle((await makeTenant(p.tenant)).id, { phase: "final" });
+  const person = await verifiedUser(`p${n}@school.edu`);
+  await makeRole(cycle, person.email, "judge", { userId: person.id });
+  const app = await makeApp(cycle, person.id, { status: "finalist" });
+  await db.insert(s.screeningAssignments).values({
+    id: `sa_warn${n}`, tenantId: cycle.tenantId, cycleId: cycle.id, applicationId: app.id, screenerUserId: person.id,
+    status: "recused", recusalReason: "They are family",
+  });
+  actAs(person);
+  const props = findProps(await JudgePage({ params: Promise.resolve(p) }), "JudgeScoringClient")!;
+  Object.assign(hooks, { slots: [], at: 0 });
+  const seen = renderedText(JudgeScoringClient(props as never));
+  for (const said of ["as a screener", "They are family", "carries over from screening", "0\n / \n0\n Scored"]) {
+    expect(seen).toContain(said);
+  }
+  expect(seen).not.toContain("Submit Live Score");
 });
 
 it("a judge reads that judging is closed while results are published", async () => {
