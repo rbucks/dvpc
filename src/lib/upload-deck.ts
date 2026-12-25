@@ -22,8 +22,9 @@ const post = async (url: string, body: unknown) => {
 const refused = ({ status, data }: Awaited<ReturnType<typeof post>>): DeckUploadResult => ({
   ok: false,
   error: data.error ?? NOT_SENT,
-  // 409: the upload expired or didn't arrive. 503: storage is not working right now.
-  canRetry: status === 409 || status >= 500,
+  // 409: the upload expired or didn't arrive. 429: this person's last deck is still being
+  // checked. 503: storage is not working right now.
+  canRetry: status === 409 || status === 429 || status >= 500,
 });
 
 /**

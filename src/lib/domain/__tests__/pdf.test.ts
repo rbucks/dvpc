@@ -128,30 +128,46 @@ describe("whenPdfCheckIsFree", () => {
       now -= 1;
       return "done";
     };
-    const all = Array.from({ length: 9 }, () => whenPdfCheckIsFree(check));
-    expect(await all[8]).toBeNull();
+    const all = Array.from({ length: 9 }, (_, i) => whenPdfCheckIsFree(`account ${i}`, check));
+    expect(await all[8]).toBe("busy");
     while (finish.length > 0) {
       finish.shift()!();
       await new Promise((resolve) => setImmediate(resolve));
     }
-    expect(await Promise.all(all)).toEqual([...Array(8).fill("done"), null]);
+    expect(await Promise.all(all)).toEqual([...Array(8).fill({ value: "done" }), "busy"]);
     expect(most).toBe(2);
     // A check that throws gives its place back.
-    await expect(whenPdfCheckIsFree(async () => { throw new Error("no"); })).rejects.toThrow("no");
-    expect(await whenPdfCheckIsFree(async () => "free")).toBe("free");
+    await expect(whenPdfCheckIsFree("account 0", async () => { throw new Error("no"); })).rejects.toThrow("no");
+    expect(await whenPdfCheckIsFree("account 0", async () => "free")).toEqual({ value: "free" });
   });
 
   it("gives up after waiting 30 seconds", async () => {
     vi.useFakeTimers();
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
-    const running = [whenPdfCheckIsFree(() => held), whenPdfCheckIsFree(() => held)];
-    const late = whenPdfCheckIsFree(async () => "ran");
+    const running = [whenPdfCheckIsFree("a", () => held), whenPdfCheckIsFree("b", () => held)];
+    const late = whenPdfCheckIsFree("late", async () => "ran");
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(await late).toBeNull();
+    expect(await late).toBe("busy");
     release();
     await Promise.all(running);
     vi.useRealTimers();
-    expect(await whenPdfCheckIsFree(async () => "free")).toBe("free");
+    expect(await whenPdfCheckIsFree("late", async () => "free")).toEqual({ value: "free" });
+  });
+
+  it("gives each account one check at a time, running or waiting", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const ran: string[] = [];
+    const check = (name: string) => whenPdfCheckIsFree(name, async () => {
+      await held;
+      ran.push(name);
+    });
+    const first = ["a", "b", "waits"].map(check);
+    expect(await Promise.all(["a", "b", "waits"].map(check))).toEqual(Array(3).fill("own check running"));
+    release();
+    await Promise.all(first);
+    expect(ran).toEqual(["a", "b", "waits"]);
+    expect(await check("waits")).toEqual({ value: undefined });
   });
 });

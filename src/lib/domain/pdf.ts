@@ -30,14 +30,33 @@ const WORKER_FILE = path.join(process.cwd(), "src/workers/pdf-check.cjs");
 
 let running = 0;
 const waiting: (() => void)[] = [];
+/** Accounts with a check running or waiting. Each has one at a time, whatever the entry. */
+const accounts = new Set<string>();
+
+/** Why a check did not run: the server is busy, or the account's last one is not finished. */
+export type NoTurn = "busy" | "own check running";
 
 /**
- * Runs `check` when fewer than MAX_RUNNING are under way. Returns null if the server is too
- * busy. Load the deck inside `check`, so that decks waiting their turn use no memory.
+ * Runs `check` for an account when fewer than MAX_RUNNING are under way. Load the deck
+ * inside `check`, so that decks waiting their turn use no memory. The limits are for this
+ * server process. However `check` ends, its place and its account are free again.
  */
-export async function whenPdfCheckIsFree<T>(check: () => Promise<T>): Promise<T | null> {
+export async function whenPdfCheckIsFree<T>(
+  accountId: string,
+  check: () => Promise<T>
+): Promise<{ value: T } | NoTurn> {
+  if (accounts.has(accountId)) return "own check running";
+  accounts.add(accountId);
+  try {
+    return await inTurn(check);
+  } finally {
+    accounts.delete(accountId);
+  }
+}
+
+async function inTurn<T>(check: () => Promise<T>): Promise<{ value: T } | "busy"> {
   if (running >= MAX_RUNNING) {
-    if (waiting.length >= MAX_WAITING) return null;
+    if (waiting.length >= MAX_WAITING) return "busy";
     const free = await new Promise<boolean>((resolve) => {
       const start = () => {
         clearTimeout(timer);
@@ -50,12 +69,12 @@ export async function whenPdfCheckIsFree<T>(check: () => Promise<T>): Promise<T 
       waiting.push(start);
     });
     // Whoever finished has handed over its place, so `running` already counts this one.
-    if (!free) return null;
+    if (!free) return "busy";
   } else {
     running += 1;
   }
   try {
-    return await check();
+    return { value: await check() };
   } finally {
     const next = waiting.shift();
     if (next) next();

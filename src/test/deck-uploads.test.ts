@@ -304,6 +304,117 @@ describe("what changes after the upload was allowed", () => {
   });
 });
 
+describe("one check at a time for each account", () => {
+  let release = () => {};
+  afterEach(() => release());
+  /** Holds the files that these entries' checks read. Resolves when all have begun. */
+  function holdReads(...ids: string[]) {
+    const held = new Promise<void>((r) => (release = r));
+    const waitingFor = new Set(ids);
+    return new Promise<void>((started) => {
+      settings.before = ({ method, path }) => {
+        const id = ids.find((i) => path.includes(`/incoming/${i}`));
+        if (method !== "GET" || !id) return;
+        waitingFor.delete(id);
+        if (waitingFor.size === 0) started();
+        return held;
+      };
+    });
+  }
+  /** A second entry of the same person, in another year. */
+  async function secondEntry() {
+    const [tenant] = await db.select().from(s.tenants).where(eq(s.tenants.slug, slug));
+    const nextYear = await makeCycle(tenant.id, { maxSlides: 5, year: cycle.year + 1 });
+    const entry = await makeApp(nextYear, owner.id);
+    made.push(entry.id);
+    return { id: entry.id, params: { tenant: slug, id: entry.id } };
+  }
+
+  it("refuses a second one for another entry, keeps its upload, and accepts it afterwards", async () => {
+    const second = await secondEntry();
+    const uploads = [await sendDeck(owner, p, "initial", pdf), await sendDeck(owner, second.params, "initial", newer)];
+    const started = holdReads(app.id);
+    const first = finish(owner, p, uploads[0]);
+    await started;
+    const soon = await finish(owner, second.params, uploads[1]);
+    expect([soon.status, soon.json.error]).toEqual([429, expect.stringContaining("Your last check is still running")]);
+    expect((await row(second.id)).initialDeckUrl).toBeNull();
+    release();
+    expect((await first).status).toBe(200);
+    const again = await finish(owner, second.params, uploads[1]);
+    expect(again.status, again.text).toBe(200);
+    expect((await row(second.id)).initialDeckUrl).toBe(again.json.url);
+  });
+
+  it("lets two accounts be checked at once", async () => {
+    const theirs = await makeApp(cycle, other.id);
+    made.push(theirs.id);
+    const q = { tenant: slug, id: theirs.id };
+    const uploads = [await sendDeck(owner, p, "initial", pdf), await sendDeck(other, q, "initial", newer)];
+    const started = holdReads(app.id, theirs.id);
+    const both = [finish(owner, p, uploads[0]), finish(other, q, uploads[1])];
+    await started;
+    release();
+    expect((await Promise.all(both)).map((r) => r.status)).toEqual([200, 200]);
+  });
+
+  it.each([
+    ["a refused deck", 400, async () => sendDeck(owner, p, "initial", await makePdf(6))],
+    ["a deck that never arrived", 409, async () => (await start(owner, p, "initial")).json.uploadId as string],
+    ["a storage error", 503, async () => {
+      const id = await sendDeck(owner, p, "initial", newer);
+      settings.mode = "down";
+      return id;
+    }],
+  ])("is free again after %s", async (_name, status, arrange) => {
+    const upload = await arrange();
+    expect((await finish(owner, p, upload)).status).toBe(status);
+    settings.mode = "private";
+    const next = await uploadDeck(owner, p, "initial", newer);
+    expect(next.status, next.text).toBe(200);
+  });
+});
+
+describe("the deadline and a check that takes time", () => {
+  /** The check cannot read its file until the deadline has passed. */
+  const finishAfter = (deadline: number) => {
+    settings.before = ({ method, path }) =>
+      method === "GET" && path.includes("/incoming/")
+        ? new Promise((r) => setTimeout(r, Math.max(0, deadline + 50 - Date.now())))
+        : undefined;
+  };
+
+  it("accepts a deck that arrived before the deadline and was checked after it", async () => {
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    const deadline = Date.now() + 1500;
+    await setCycle({ deadlineAt: new Date(deadline) });
+    finishAfter(deadline);
+    const res = await finish(owner, p, uploadId);
+    expect(Date.now()).toBeGreaterThan(deadline);
+    expect(res.status, res.text).toBe(200);
+    expect((await row()).initialDeckUrl).toBe(res.json.url);
+  });
+
+  it("refuses one that arrives late, whatever time the browser gives", async () => {
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    const deadline = new Date(Date.now() - 1);
+    await setCycle({ deadlineAt: deadline });
+    const early = new Date(deadline.getTime() - 60_000).toISOString();
+    const res = await call(finishRoute, owner, p, { body: { uploadId, receivedAt: early, at: early } });
+    expect([res.status, res.json.error]).toEqual([403, expect.stringContaining("deadline")]);
+    expect((await row()).initialDeckUrl).toBeNull();
+  });
+
+  it("still refuses when an organizer closes applications during the check", async () => {
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    settings.before = async ({ method, path }) => {
+      if (method === "GET" && path.includes("/incoming/")) await setCycle({ phase: "screening" });
+    };
+    expect((await finish(owner, p, uploadId)).status).toBe(403);
+    expect((await row()).initialDeckUrl).toBeNull();
+  });
+});
+
 describe("a stored file that is not a good deck", () => {
   const text = (t: string) => new Uint8Array(Buffer.from(t));
   const bad: [string, () => Promise<Bytes>, RegExp][] = [
@@ -333,7 +444,7 @@ describe("a stored file that is not a good deck", () => {
     const uploadId = await sendDeck(owner, p, "initial", newer);
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
-    const others = Array.from({ length: 8 }, () => whenPdfCheckIsFree(() => held));
+    const others = Array.from({ length: 8 }, (_, i) => whenPdfCheckIsFree(`account ${i}`, () => held));
     const busy = await finish(owner, p, uploadId);
     expect([busy.status, busy.json.error]).toEqual([503, expect.stringContaining("Please try again")]);
     expect(await row()).toEqual(before);
@@ -413,11 +524,26 @@ describe("a permission", () => {
   it("used twice at once attaches one file", async () => {
     const uploadId = await sendDeck(owner, p, "initial", newer);
     const both = await Promise.all([finish(owner, p, uploadId), finish(owner, p, uploadId)]);
-    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
     const url = (await row()).initialDeckUrl!;
     expect(url).toBe(both.find((r) => r.status === 200)!.json.url);
     await isDeck(url, newer);
     expect(stored()).toEqual([linkOf(url)]);
+    expect((await finish(owner, p, uploadId)).status).toBe(409);
+  });
+
+  it("used twice, both past their check, attaches one file", async () => {
+    const uploadId = await sendDeck(owner, p, "initial", newer);
+    const real = db.transaction.bind(db);
+    let inner!: Awaited<ReturnType<typeof finish>>;
+    vi.spyOn(db, "transaction").mockImplementationOnce((async (fn: never) => {
+      inner = await finish(owner, p, uploadId);
+      return real(fn);
+    }) as never);
+    const outer = await finish(owner, p, uploadId);
+    expect([inner.status, outer.status]).toEqual([200, 409]);
+    expect((await row()).initialDeckUrl).toBe(inner.json.url);
+    expect(stored()).toEqual([linkOf(inner.json.url)]);
   });
 });
 

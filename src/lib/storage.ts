@@ -206,7 +206,8 @@ export async function uploadPdfFile(params: {
  * Throws StorageError if storage is missing or fails.
  */
 export async function readUpload(
-  keySegments: string[]
+  keySegments: string[],
+  abortSignal?: AbortSignal
 ): Promise<ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer> | null> {
   const checked = validateUploadKeySegments(keySegments, LOCAL_UPLOAD_ROOT);
   if (!checked.ok || !checked.normalizedKey) return null;
@@ -218,6 +219,7 @@ export async function readUpload(
         ...credentials,
         access: "private",
         useCache: false,
+        abortSignal,
       });
       return found?.stream ?? null;
     } catch (error) {
@@ -232,12 +234,16 @@ export async function readUpload(
   }
 }
 
+/** A check holds one of the few places while its file is read, so a stuck read must end. */
+const READ_LIMIT_MS = 60_000;
+
 /**
  * Reads a file a browser sent, stopping after `limit` bytes however large it is or claims
- * to be. Returns null if there is none. Throws StorageError if storage is missing or fails.
+ * to be. Returns null if there is none. Throws StorageError if storage is missing, fails
+ * or takes over a minute.
  */
 export async function readAtMost(pathname: string, limit: number): Promise<Buffer | null> {
-  const file = await readUpload(pathname.split("/"));
+  const file = await readUpload(pathname.split("/"), AbortSignal.timeout(READ_LIMIT_MS));
   if (!file) return null;
   if (file instanceof Uint8Array) return Buffer.from(file.subarray(0, limit));
   const chunks: Uint8Array[] = [];

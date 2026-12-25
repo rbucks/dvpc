@@ -280,7 +280,8 @@ export function isPhoneVerifiedForTenant(
 
 export function isDeadlineOpenForCycle(
   cycle: CycleRow,
-  overrideUntil?: Date | null
+  overrideUntil?: Date | null,
+  at?: Date
 ): boolean {
-  return isDeadlineOpenForCycleDomain(cycle, overrideUntil);
+  return isDeadlineOpenForCycleDomain(cycle, overrideUntil, at);
 }

@@ -14,6 +14,7 @@ import {
   MAX_PDF_BYTES,
   validatePdfDeck,
   whenPdfCheckIsFree,
+  type NoTurn,
   type PdfValidationResult,
 } from "@/lib/domain/pdf";
 import { hideDraftAwards } from "@/lib/domain/results";
@@ -35,6 +36,8 @@ export async function POST(
   context: { params: Promise<{ tenant: string; id: string }> }
 ) {
   const body = (await readJson(req)) as { uploadId?: unknown } | null;
+  // Our own clock, once the whole request is here. The deadline is checked against this.
+  const receivedAt = new Date();
   const caller = await getCaller();
   if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -51,7 +54,7 @@ export async function POST(
         eq(deckUploads.id, typeof body?.uploadId === "string" ? body.uploadId : ""),
         eq(deckUploads.applicationId, app.id),
         eq(deckUploads.userId, caller.user.id),
-        gt(deckUploads.expiresAt, new Date())
+        gt(deckUploads.expiresAt, receivedAt)
       )
     );
   if (!upload) return uploadIsOver();
@@ -66,12 +69,12 @@ export async function POST(
     return answer;
   };
 
-  const refused = refuseUpload(kind, app, cycle);
+  const refused = refuseUpload(kind, app, cycle, receivedAt);
   if (refused) return discard(refused);
 
-  let checked: { file: Buffer; result: PdfValidationResult } | "missing" | null;
+  let turn: { value: { file: Buffer; result: PdfValidationResult } | "missing" } | NoTurn;
   try {
-    checked = await whenPdfCheckIsFree(async () => {
+    turn = await whenPdfCheckIsFree(caller.user.id, async () => {
       // One byte more than allowed is enough to see that a file is too large.
       const file = await readAtMost(incoming, MAX_PDF_BYTES + 1);
       if (!file) return "missing";
@@ -80,13 +83,20 @@ export async function POST(
   } catch (error) {
     return storageFailed(error);
   }
-  if (!checked) {
-    // The upload is still there, so the same request can simply be made again.
+  // The upload is still there in both cases, so the same request can simply be made again.
+  if (turn === "own check running") {
+    return NextResponse.json(
+      { error: "Your last check is still running. Please wait a moment and try again." },
+      { status: 429 }
+    );
+  }
+  if (turn === "busy") {
     return NextResponse.json(
       { error: "We're checking many decks right now. Please try again in a minute." },
       { status: 503 }
     );
   }
+  const checked = turn.value;
   if (checked === "missing") {
     return NextResponse.json(
       { error: "Your deck didn't arrive. Please try again." },
@@ -111,7 +121,7 @@ export async function POST(
   }
 
   const result = await whileSignedIn(caller, async (tx) => {
-    const locked = await lockForUpload(tx, caller, tenant.id, app.id, kind);
+    const locked = await lockForUpload(tx, caller, tenant.id, app.id, kind, receivedAt);
     // Deleting the permission uses it up, so only one request can ever attach this file.
     const [permission] = await tx.delete(deckUploads).where(thisUpload).returning();
     if (locked instanceof NextResponse) return locked;

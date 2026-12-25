@@ -62,10 +62,18 @@ export async function findOwnApplication(
   return { tenant, ...found };
 }
 
-/** Why this deck cannot be uploaded now, or null if it can. */
-export function refuseUpload(kind: DeckKind, app: Application, cycle: Cycle): NextResponse | null {
+/**
+ * Why this deck cannot be uploaded, or null if it can. `at` is when the server received the
+ * request: time spent waiting for a check does not make someone miss the deadline.
+ */
+export function refuseUpload(
+  kind: DeckKind,
+  app: Application,
+  cycle: Cycle,
+  at = new Date()
+): NextResponse | null {
   if (kind === "initial") {
-    return isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil)
+    return isDeadlineOpenForCycle(cycle, app.deadlineOverrideUntil, at)
       ? null
       : refuse(403, "The deadline for initial deck uploads has passed.");
   }
@@ -83,12 +91,13 @@ export async function lockForUpload(
   { user }: Caller,
   tenantId: string,
   applicationId: string,
-  kind: DeckKind
+  kind: DeckKind,
+  at?: Date
 ): Promise<{ app: Application; cycle: Cycle } | NextResponse> {
   const locked = await lockApplication(tx, tenantId, applicationId);
   if (!locked) return refuse(404, "Application not found");
   if (locked.app.leadUserId !== user.id) return refuse(403, "Forbidden");
-  return refuseUpload(kind, locked.app, locked.cycle) ?? locked;
+  return refuseUpload(kind, locked.app, locked.cycle, at) ?? locked;
 }
 
 /** The answer when storage fails. Any other error is a bug and is thrown again. */
