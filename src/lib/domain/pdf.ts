@@ -16,10 +16,10 @@ export type PdfValidationResult =
 const TIME_LIMIT_MS = 15_000;
 const HEAP_LIMIT_MB = 256;
 /**
- * Memory for decompressed data and copies of it, enough for about 64 MB of data. It is
+ * Memory for unpacked data and copies of it, enough for about 64 MB of data. It is
  * outside the heap, so the thread counts it itself.
  */
-const MAX_DECOMPRESSED_BYTES = 128 * 1024 * 1024;
+const MAX_BYTE_ARRAYS = 128 * 1024 * 1024;
 
 /** Checks at the same time in one server process, each with its own copy of a deck. */
 const MAX_RUNNING = 2;
@@ -69,7 +69,7 @@ function countPages(file: Uint8Array, maxPages: number): Promise<number | null> 
     let worker: Worker;
     try {
       worker = new Worker(WORKER_FILE, {
-        workerData: { file, maxPages, maxDecompressedBytes: MAX_DECOMPRESSED_BYTES },
+        workerData: { file, maxPages, maxByteArrays: MAX_BYTE_ARRAYS },
         resourceLimits: { maxOldGenerationSizeMb: HEAP_LIMIT_MB },
         // The thread gets none of the site's settings or secrets.
         env: {},

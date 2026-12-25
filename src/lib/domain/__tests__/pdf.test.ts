@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import {
-  circularPageTree, compressedBomb, doublingPageTree, junk, manyPages, repeatedStream, tinyObjects,
+  circularPageTree, compressedBomb, damagedObjects, doublingPageTree, filterChain, junk, manyPages, repeatedStream, tinyObjects,
 } from "@/test/crafted-pdfs";
 import { validatePdfDeck, whenPdfCheckIsFree } from "../pdf";
 
@@ -74,6 +74,7 @@ describe("a file made to freeze or crash the server", () => {
     ["a page tree that contains itself", circularPageTree, /^$/],
     ["1.5 MB that unpack to 1.5 GB", () => compressedBomb(1500), /^$/],
     ["21 KB that list one 20 MB object 100 times", () => repeatedStream(20, 100), /^$/],
+    ["1 MB that lists 100,000 filters", () => filterChain(100_000), /^$/],
     ["8 MB of tiny objects", () => tinyObjects(4_000_000), /memory/i],
     ["6 MB of junk", () => junk(6), /over 15 seconds/],
   ];
@@ -89,6 +90,14 @@ describe("a file made to freeze or crash the server", () => {
     expect((start.peak - start.rss) / MB).toBeLessThan(700);
     expect(problems.join()).toMatch(logged);
   }, 30_000);
+
+  it("prints nothing about the damaged objects in a file", async () => {
+    const out = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const err = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await validatePdfDeck(damagedObjects(50), 15);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect([...out.mock.calls, ...err.mock.calls].join()).not.toMatch(/invalid|Trying to parse/i);
+  });
 
   it("stops counting pages just past the limit", async () => {
     const res = await validatePdfDeck(manyPages(5000), 15);

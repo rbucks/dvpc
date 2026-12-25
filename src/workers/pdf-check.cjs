@@ -7,52 +7,33 @@
  * lists it and the pdf-lib file below, which has no other dependencies, for deployment.
  */
 const { parentPort, workerData } = require("node:worker_threads");
-const {
-  PDFContext,
-  PDFDocument,
-  PDFPageLeaf,
-  PDFPageTree,
-  PDFRawStream,
-  decodePDFRawStream,
-} = require("pdf-lib/dist/pdf-lib.min.js");
-
-const { file, maxPages, maxDecompressedBytes } = workerData;
+const { file, maxPages, maxByteArrays } = workerData;
 
 /**
- * Decompressed data lives outside the JavaScript heap, so the thread's heap limit does not
- * cover it. Every pdf-lib decoder gets more room through one method: count all of it there.
- * If a new pdf-lib works differently this throws, and every file is refused.
- *
- * pdf-lib also copies the data of each stream object with slice(). A compressed list can
- * name the same object thousands of times, so the copies count too.
+ * Byte arrays live outside the JavaScript heap, so the thread's heap limit does not cover
+ * them. A small file can make pdf-lib create gigabytes of them: by unpacking data, by
+ * copying one object thousands of times, or with a long list of filters. So every one it
+ * creates is counted here, before it is made. This must come before pdf-lib is loaded.
  */
-let decompressed = 0;
+let created = 0;
 function count(bytes) {
-  decompressed += bytes;
-  if (decompressed > maxDecompressedBytes) throw new Error("too much data");
+  created += bytes;
+  if (created > maxByteArrays) throw new Error("too much data");
 }
-function limitDecompression() {
-  const copy = Uint8Array.prototype.slice;
-  Object.defineProperty(Uint8Array.prototype, "slice", {
-    value(start, end) {
-      count(this.subarray(start, end).byteLength);
-      return copy.call(this, start, end);
-    },
-  });
-  const empty = PDFRawStream.of(
-    PDFContext.create().obj({ Filter: "RunLengthDecode" }),
-    new Uint8Array(0)
-  );
-  let decoder = decodePDFRawStream(empty);
-  while (!Object.hasOwn(decoder, "ensureBuffer")) decoder = Object.getPrototypeOf(decoder);
-  const grow = decoder.ensureBuffer;
-  decoder.ensureBuffer = function (size) {
-    const now = this.buffer.byteLength;
-    // A full buffer is replaced by one at least twice as large.
-    if (size > now) count(Math.max(size, 2 * now));
-    return grow.call(this, size);
+for (const name of ["Uint8Array", "Uint8ClampedArray", "Uint16Array"]) {
+  const Original = globalThis[name];
+  // slice() and similar methods make their copies with this constructor too.
+  globalThis[name] = class extends Original {
+    constructor(...args) {
+      if (typeof args[0] === "number") count(args[0] * Original.BYTES_PER_ELEMENT);
+      super(...args);
+    }
   };
 }
+// pdf-lib prints a line for every damaged object, and the server would have to print them.
+console.log = console.warn = console.error = () => {};
+
+const { PDFDocument, PDFPageLeaf, PDFPageTree } = require("pdf-lib/dist/pdf-lib.min.js");
 
 /** Returns the number of pages, or maxPages + 1 as soon as there are more than allowed. */
 function countPages(doc) {
@@ -77,18 +58,17 @@ function countPages(doc) {
 
 async function check() {
   try {
-    const doc = await PDFDocument.load(file, {
+    const doc = await PDFDocument.load(new Uint8Array(file.buffer, file.byteOffset, file.byteLength), {
       ignoreEncryption: false,
       updateMetadata: false,
       parseSpeed: Infinity,
     });
     const pageCount = countPages(doc);
-    // pdf-lib skips an object it could not decompress, so ask here as well.
-    return decompressed > maxDecompressedBytes ? null : pageCount;
+    // pdf-lib skips an object it could not read, so ask here as well.
+    return created > maxByteArrays ? null : pageCount;
   } catch {
     return null;
   }
 }
 
-limitDecompression();
 check().then((pageCount) => parentPort.postMessage(pageCount));

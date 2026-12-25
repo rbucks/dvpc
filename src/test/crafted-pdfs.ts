@@ -67,3 +67,16 @@ export function repeatedStream(megabytes: number, copies: number): Bytes {
     Buffer.concat([Buffer.from(dict), data, Buffer.from("\nendstream")]),
   ]);
 }
+
+/** One good page and a compressed object with `count` filters, each with its own tables. */
+export const filterChain = (count: number) =>
+  build([
+    CATALOG, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", page(2),
+    `<< /Type /ObjStm /N 1 /First 4 /Filter [${"/LZWDecode ".repeat(count)}] /Length 4 >>\nstream\nabcd\nendstream`,
+  ]);
+
+/** One good page and `count` damaged objects. pdf-lib prints a warning about each. */
+export const damagedObjects = (count: number) =>
+  build([
+    CATALOG, "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", page(2), ...Array<string>(count).fill(")"),
+  ]);
