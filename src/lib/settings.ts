@@ -12,8 +12,13 @@ type Required = keyof typeof REQUIRED;
 
 /** `openssl rand -hex 32` gives 64 characters. */
 const MIN_SECRET_LENGTH = 32;
-const isWeak = (secret: string) =>
-  secret.length < MIN_SECRET_LENGTH || secret.startsWith("dev-insecure");
+/**
+ * Everything this repo prints as a secret, now or in an earlier version, matches this. So
+ * does a long run of one character or of the digits in order. A random secret does not.
+ * settings.test.ts fails if the repo gets a secret that would be accepted.
+ */
+const PRINTED = /dev-insecure|local-only|test-only|0123456789|(.)\1{9}/i;
+const isWeak = (secret: string) => secret.length < MIN_SECRET_LENGTH || PRINTED.test(secret);
 
 /** `next build` loads the routes but serves nobody, so it may run without the settings. */
 const isBuilding = () => process.env.NEXT_PHASE === "phase-production-build";

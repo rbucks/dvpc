@@ -1,3 +1,4 @@
+import { randomBytes } from "crypto";
 import fs from "fs";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,10 +7,10 @@ import { register } from "@/instrumentation";
 
 const GOOD: Record<string, string> = {
   DATABASE_URL: "postgresql://user:DBPASS@db.example/app",
-  BETTER_AUTH_SECRET: "a".repeat(20) + "0123456789abcdef0123",
+  BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
   BETTER_AUTH_URL: "https://www.example.edu",
   NEXT_PUBLIC_APP_URL: "https://www.example.edu",
-  OTP_SECRET: "b".repeat(40),
+  OTP_SECRET: randomBytes(32).toString("hex"),
 };
 const DEPLOYED = [
   { NODE_ENV: "production", VERCEL_ENV: "" },
@@ -53,7 +54,15 @@ describe.each(DEPLOYED)("deployed as %o", (env) => {
     expect(appUrl).toThrow("NEXT_PUBLIC_APP_URL");
   });
 
-  it.each(["short", "dev-insecure-better-auth-secret-32chars"])("refuses the secret %s", (weak) => {
+  it.each([
+    "short",
+    "dev-insecure-better-auth-secret-32chars",
+    "dev-insecure-otp-secret-change-in-production",
+    "local-only-secret-0123456789abcdef",
+    "test-only-secret-0123456789abcdef0123456789",
+    "b".repeat(40),
+    "a".repeat(20) + "0123456789abcdef0123",
+  ])("refuses the secret %s", (weak) => {
     for (const name of ["BETTER_AUTH_SECRET", "OTP_SECRET"]) {
       set({ ...GOOD, [name]: weak });
       expect(checkSettings).toThrow(`${name} is too easy to guess`);
@@ -79,6 +88,30 @@ it.each(["development", "test"])("keeps working without settings on a developer'
   expect(checkSettings).not.toThrow();
   expect(authSecret()).toMatch(/^local-only/);
   expect(appUrl()).toBe("http://localhost:3000");
+});
+
+it("refuses every secret printed in this repo", () => {
+  set({ NODE_ENV: "production", VERCEL_ENV: "production" });
+  const files = [
+    ...fs.readdirSync(".").filter((f) => /\.(md|json|ts|mjs)$/.test(f)),
+    ...(fs.readdirSync("src", { recursive: true }) as string[])
+      .filter((f) => /\.(tsx?|cjs)$/.test(f))
+      .map((f) => path.join("src", f)),
+  ];
+  // Long values without spaces, on a line that is about a secret.
+  const printed = files.flatMap((file) =>
+    fs.readFileSync(file, "utf8").split("\n")
+      .filter((line) => /secret/i.test(line))
+      .flatMap((line) => [...line.matchAll(/["'`=]([\w+/=-]{32,})(?=["'`\s]|$)/g)])
+      .map(([, value]) => ({ file, value }))
+  );
+  expect(printed.map((p) => p.file)).toEqual(
+    expect.arrayContaining([path.join("src", "lib", "settings.ts"), path.join("src", "test", "setup.ts")])
+  );
+  for (const { file, value } of printed) {
+    set({ BETTER_AUTH_SECRET: value });
+    expect(checkSettings, `the secret in ${file}`).toThrow("too easy to guess");
+  }
 });
 
 it("no other file has a default for a secret, or reads one directly", () => {
