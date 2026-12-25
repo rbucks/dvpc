@@ -256,6 +256,18 @@ it.each([
   expect(await invitesLeft()).toEqual([`kept${n}@mail.test`]);
 });
 
+it.each([
+  ["Deactivate", "Yes, Deactivate"], ["Remove", "Yes, Remove"],
+])("%s on an admin lists the cancelled invites afterwards", async (action, confirm) => {
+  await adminWithInvites();
+  await click(action, memberRow(other.email));
+  if (dialog()) await click(confirm, dialog());
+  const page = text(render());
+  expect(page).toContain("Pending invites they had sent no longer work:");
+  expect(page).toContain(`judge${n}@mail.test (judge)`);
+  expect(page).toContain(`screener${n}@mail.test (screener)`);
+});
+
 it("Deactivate on a judge and Reactivate need no confirmation", async () => {
   await makeRole(cycle, lead.email, "judge", { userId: lead.id });
   await settle();
