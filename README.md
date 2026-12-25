@@ -91,6 +91,6 @@ Follow **[section 1 of RUNBOOK.md](RUNBOOK.md#1-first-launch-in-this-order)** fr
 Two rules that are easy to miss:
 
 - **Migrate the database before you deploy** code that needs it. The other way round, the site fails until the migration has run.
-- **Every deployment, previews included, needs its own settings.** Without `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` the app refuses to run, and the Vercel runtime log names what is missing. Nothing is needed for `pnpm dev` beyond the local setup above.
+- **Every deployment, previews included, needs its own settings, and a preview never uses the production database.** Without `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` the app refuses to run, and the Vercel runtime log names what is missing. Nothing is needed for `pnpm dev` beyond the local setup above.
 
 `pnpm db:seed:demo` is for your own computer and refuses any other database. One of its accounts is a super-admin.

@@ -57,7 +57,7 @@ Check each one before you start. Everything here runs in a terminal.
 
 **Settings**
 
-6. In Vercel → Settings → Environment Variables, set these for **Production**. Set the first four, with different values, for **Preview** too.
+6. In Vercel → Settings → Environment Variables, set these for **Production** only. Preview gets its own values: see "The preview site" at the end of this section.
 
    | Name | Value |
    |---|---|
@@ -88,7 +88,6 @@ Check each one before you start. Everything here runs in a terminal.
 
    The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. `db:seed:demo` is only for a developer's own computer and refuses any other database.
 
-   Do the same with the direct URL of the preview database.
 8. **Deploy.** Push to the app's branch, or redeploy its latest commit, now that the settings exist. Open `https://<project>.vercel.app` and its `/login`. You must see the new site, not the old page. If you see an error, look for `[settings]` in the runtime log.
 
 **First organizer**
@@ -112,7 +111,7 @@ Check each one before you start. Everything here runs in a terminal.
       pg_dump --no-owner --no-acl "<production direct URL>" > backup.sql && echo ok
       ```
 
-      If it does not say `ok`, there is no backup. To load it, create a **new, empty** database in Neon, never use the live one, and run:
+      If it does not say `ok`, there is no backup. To load it, create a **new, empty** database in Neon, never the live one, and run:
 
       ```bash
       psql --single-transaction -v ON_ERROR_STOP=1 "<direct URL of the new database>" -f backup.sql && echo ok
@@ -158,7 +157,56 @@ Do steps 13 and 14 on a quiet day. For a short time some visitors get the old pa
 17. In `/4cd/admin` → **Overview & Cycle**, check every date, the venue, prizes and limits of the 2027 cycle. When everything above has passed, set the phase to `open`. Applications start at the **opening date**, even if the phase is already `open`, and stop at the deadline.
 18. As soon as applications have started, and before you announce it, submit one complete test entry as an applicant with a real deck. Look at it in the console, then withdraw it. The site takes no entries before the opening date, so to try this earlier, for example for step 12, set the phase to `open` and an earlier opening date, and put both back afterwards.
 
-**Where this comes from:** Vercel on [the production branch](https://vercel.com/docs/git#production-branch), [the first deployment](https://vercel.com/docs/deployments/environments#first-deployment), [promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment), [Instant Rollback](https://vercel.com/docs/instant-rollback), [adding a domain](https://vercel.com/docs/domains/working-with-domains/add-a-domain), [redirecting a domain](https://vercel.com/docs/domains/working-with-domains/deploying-and-redirecting) and [DNS changes and TTL](https://vercel.com/docs/domains/troubleshooting#dns-record-propagation-times); GitHub on [the custom domain and the `CNAME` file](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#cname-errors), [turning a Pages site off](https://docs.github.com/en/pages/getting-started-with-github-pages/deleting-a-github-pages-site) and [keeping the domain safe](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages#securing-the-custom-domain-for-your-github-pages-site). Neon on [`pg_dump`](https://neon.com/docs/manage/backup-pg-dump) and [pooled and direct connections](https://neon.com/docs/connect/connection-pooling); Postgres on [which versions `pg_dump` accepts](https://www.postgresql.org/docs/current/app-pgdump.html). Read them again if a screen looks different.
+### The preview site, for rehearsals
+
+Do this any time after step 8, and at least two weeks before the final. It is a second copy of the site with its own database, file store and address.
+
+**Two rules.** The preview must never use the production database: no production URL in its settings, and no copy of production data in its database, because a copy holds real people's addresses. In the Neon and Vercel settings, leave off any option that makes a database copy for each preview. And it sends real emails, so use only addresses of people who have agreed to take part, for every account, team, judge and screener you make there.
+
+a. **Branch.** Make a branch called `rehearsal` from the same commit that production runs, and push it. Vercel makes a preview deployment for it. It shows an error page until the settings exist.
+
+b. **Fixed address.** In Vercel, open that deployment and copy its **branch** address. It looks like `https://<project>-git-rehearsal-<team>.vercel.app` and always shows the newest deployment of the branch. Copy it rather than typing it, because Vercel shortens long names. Do not use the address with random letters: that one belongs to a single deployment, so emailed links would open an old one.
+
+c. **Settings.** In Environment Variables, choose **Preview** and the branch `rehearsal` for each of these:
+
+   | Name | Value for the preview |
+   |---|---|
+   | `DATABASE_URL` | the pooled URL of the **preview** database |
+   | `BETTER_AUTH_SECRET`, `OTP_SECRET` | two new outputs of `openssl rand -hex 32`, not the production ones |
+   | `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` | the fixed address of step b, the same in both |
+   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | a second key from Resend, and the same sender. Without them nobody gets a verification email or invite, and the console still says "sent" |
+   | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | the same as production, or leave them out and switch phone verification off in step f |
+   | `DEFAULT_TENANT_SLUG` | `4cd` |
+   | `BLOB_STORE_ID` | added by Vercel when a private store is connected for Preview (section 8). Use a separate store |
+
+d. **Database.** On your own computer. Read the URL twice: it must be the preview one.
+
+   ```bash
+   DATABASE_URL="<preview direct URL>" pnpm db:migrate
+   DATABASE_URL="<preview direct URL>" pnpm db:seed
+   ```
+
+   Then redeploy the branch, because settings only reach new deployments.
+
+e. **Let phones in.** Vercel normally asks visitors of a preview to sign in to Vercel, which stops judges, voters and emailed links. In Settings → **Deployment Protection** → **Deployment Protection Exceptions**, add the fixed address. The preview is then open to anyone who knows it. Remove the exception after the rehearsal.
+
+f. **Organizer.** Sign up on the fixed address, open the emailed link (it must open the same address), and run:
+
+   ```bash
+   DATABASE_URL="<preview direct URL>" pnpm db:admin <organizer email>
+   ```
+
+   The production admin command does nothing here: each database has its own accounts. Without the `TWILIO_` settings, switch phone verification off in **Settings & Logs**.
+
+g. **Check before you invite anyone:** `/4cd/admin` shows none of the real applicants. If it does, stop, delete the preview's `DATABASE_URL` in Vercel and look at step c.
+
+h. **Test data.** In **Overview & Cycle**, set an opening date in the past and a deadline in the future, and set the phase to `open`. Enter at least four teams with made-up names, then invite two judges.
+
+When production gets a new version, merge it into `rehearsal` too, and migrate the preview database first.
+
+---
+
+**Where this comes from:** Vercel on [the production branch](https://vercel.com/docs/git#production-branch), [the first deployment](https://vercel.com/docs/deployments/environments#first-deployment), [promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment), [Instant Rollback](https://vercel.com/docs/instant-rollback), [adding a domain](https://vercel.com/docs/domains/working-with-domains/add-a-domain), [redirecting a domain](https://vercel.com/docs/domains/working-with-domains/deploying-and-redirecting) and [DNS changes and TTL](https://vercel.com/docs/domains/troubleshooting#dns-record-propagation-times), [branch addresses](https://vercel.com/docs/deployments/generated-urls#generated-from-git), [settings for one preview branch](https://vercel.com/docs/environment-variables#preview-environment-variables) and [opening a preview to everyone](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/deployment-protection-exceptions); GitHub on [the custom domain and the `CNAME` file](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#cname-errors), [turning a Pages site off](https://docs.github.com/en/pages/getting-started-with-github-pages/deleting-a-github-pages-site) and [keeping the domain safe](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages#securing-the-custom-domain-for-your-github-pages-site). Neon on [`pg_dump`](https://neon.com/docs/manage/backup-pg-dump) and [pooled and direct connections](https://neon.com/docs/connect/connection-pooling); Postgres on [which versions `pg_dump` accepts](https://www.postgresql.org/docs/current/app-pgdump.html). Read them again if a screen looks different.
 
 ---
 
@@ -225,7 +273,7 @@ Do steps 13 and 14 on a quiet day. For a short time some visitors get the old pa
 
 **A week before**
 
-1. Rehearse on the preview site with a test cycle: score as two judges, vote from a few phones, choose winners and publish.
+1. Rehearse on the preview site (end of section 1): score as two judges, vote from a few phones, choose winners and publish.
 2. Invite every judge and stand-in. Ask each to sign in once on the device they will bring, and check that the roster says **Accepted** for all of them.
 3. In **Screening & Roster**, check that every team has confirmed, that its final deck opens, and that the pitch order is right.
 
