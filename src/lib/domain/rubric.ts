@@ -5,6 +5,13 @@ export interface RubricCriterion {
   maxPoints: number;
 }
 
+/**
+ * An average as people see it. Ranks and ties use the same two decimals, so two teams that
+ * look equal are always shown as equal.
+ */
+export const showAverage = (average: number | null) =>
+  average === null ? "—" : average.toFixed(2);
+
 export const DEFAULT_SCREENING_RUBRIC: RubricCriterion[] = [
   {
     key: "clean_formatting",

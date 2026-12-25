@@ -231,6 +231,38 @@ it("names removed scores beside the winners and before publishing", async () => 
   expect(notice(dialog())).toContain("Beta: Lee");
 });
 
+it("shows averages with two decimals, so different ones look different", async () => {
+  const people = [admin, other, lead, await verifiedUser(`four${n}@school.edu`)];
+  for (const u of people) await makeRole(cycle, u.email, "judge", { userId: u.id });
+  const give = (name: string, totals: number[]) =>
+    db.insert(s.judgeScores).values(totals.map((totalScore, i) => ({
+      id: newId("js"), tenantId: cycle.tenantId, cycleId: cycle.id, applicationId: team[name],
+      judgeUserId: people[i].id, scores: {}, totalScore, isDraft: false, submittedAt: new Date(),
+    })));
+  await give("Alpha", [41, 41, 42]); // 41.333
+  await give("Beta", [41, 41, 41, 42]); // 41.25
+  await give("Gamma", [30, 31]);
+  await give("Delta", [30, 31]);
+  const reviewed = await makeApp(cycle, lead.id, { status: "under_review", businessName: "Reviewed" });
+  for (const [i, totalScore] of [41, 41, 42].entries()) {
+    const assignmentId = newId("sa");
+    const ids = { tenantId: cycle.tenantId, cycleId: cycle.id, applicationId: reviewed.id, screenerUserId: people[i].id };
+    await db.insert(s.screeningAssignments).values({ id: assignmentId, ...ids });
+    await db.insert(s.screeningScores).values({
+      id: newId("ss"), assignmentId, scores: {}, totalScore, isDraft: false, submittedAt: new Date(),
+    });
+  }
+  await settle();
+  await click("Deliberation & Results");
+  const line = (name: string) =>
+    text([...elements(render())].find((e) => e.type === "tr" && text(e).includes(name)));
+  expect(line("Alpha")).toMatch(/^#1 Alpha.*41\.33$/);
+  expect(line("Beta")).toMatch(/^#2 Beta.*41\.25$/);
+  expect(line("Gamma")).toMatch(/^#3 TieGamma.*30\.50$/);
+  await click("Screening & Roster");
+  expect(text(rowOf("Reviewed"))).toContain("41.33");
+});
+
 it("does not carry picks into another cycle", async () => {
   const theirs = await makeApp(next, lead.id, { status: "finalist", businessName: "Omega", awardRank: "1st" });
   await settle();

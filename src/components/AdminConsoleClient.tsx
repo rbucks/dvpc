@@ -17,6 +17,7 @@ import {
   Trophy,
 } from "lucide-react";
 import type { MissingScores, RemovedScore, SameJudge } from "@/lib/domain/judging";
+import { showAverage } from "@/lib/domain/rubric";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
 import {
   nextAlternateOrder,
@@ -1428,7 +1429,7 @@ export function AdminConsoleClient({
                         </div>
                       </td>
                       <td style={{ padding: "10px 8px", fontWeight: 800, fontSize: 18, color: "var(--navy)" }}>
-                        {row.averageScore !== null ? row.averageScore.toFixed(1) : "—"}
+                        {showAverage(row.averageScore)}
                       </td>
                       <td style={{ padding: "10px 8px" }}>
                         {row.discrepancyFlag && <span className="portal-badge red">Spread {row.spread}</span>}
@@ -1733,7 +1734,7 @@ export function AdminConsoleClient({
                             </td>
                           ))}
                           <td style={{ padding: 8, fontWeight: 800, fontSize: 18 }}>
-                            {row.averageScore !== null ? row.averageScore.toFixed(1) : "—"}
+                            {showAverage(row.averageScore)}
                           </td>
                         </tr>
                       ))}
