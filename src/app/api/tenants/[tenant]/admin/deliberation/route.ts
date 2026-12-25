@@ -21,6 +21,7 @@ import {
   entryName,
   findMissingScores,
   findRemovedScores,
+  findUncountedScores,
   judgesWithRemoved,
   onePerAccount,
 } from "@/lib/domain/judging";
@@ -39,7 +40,7 @@ export async function GET(
   if (!tenant) return NextResponse.json({ error: "Tenant not found" }, { status: 404 });
 
   const cycle = await getActiveCycleForTenant(tenant.id);
-  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], missingScores: [], removedScores: [], peoplesChoice: { totalVotes: 0, rows: [], savedWinnerId: null } });
+  if (!cycle) return NextResponse.json({ leaderboard: [], judges: [], missingScores: [], removedScores: [], uncountedScores: [], peoplesChoice: { totalVotes: 0, rows: [], savedWinnerId: null } });
 
   const roles = await getTenantUserRoles(user, tenant.id, cycle.id);
   if (!roles.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -86,8 +87,9 @@ export async function GET(
   );
 
   const rawScores = await db
-    .select()
+    .select({ score: judgeScores, name: userTable.name, email: userTable.email })
     .from(judgeScores)
+    .innerJoin(userTable, eq(userTable.id, judgeScores.judgeUserId))
     .where(
       and(
         eq(judgeScores.tenantId, tenant.id),
@@ -97,8 +99,9 @@ export async function GET(
 
   const finalistIds = new Set(finalists.map((f) => f.id));
   const scores = rawScores
-    .filter((s) => finalistIds.has(s.applicationId))
-    .map((s) => ({
+    .filter(({ score }) => finalistIds.has(score.applicationId))
+    .map(({ score: s, name, email }) => ({
+      account: `${name} (${email})`,
       applicationId: s.applicationId,
       judgeUserId: s.judgeUserId,
       judgeName: s.judgeName,
@@ -109,6 +112,7 @@ export async function GET(
       submittedAt: s.submittedAt ? s.submittedAt.toISOString() : null,
     }));
   const judges = judgesWithRemoved(activeJudges, scores);
+  const uncountedScores = findUncountedScores(finalists, judges, scores);
   const recusalRows = await db
     .select({ recusal: judgeRecusals, accountName: userTable.name })
     .from(judgeRecusals)
@@ -178,6 +182,7 @@ export async function GET(
     leaderboard,
     missingScores,
     removedScores,
+    uncountedScores,
     peoplesChoice,
   });
 }

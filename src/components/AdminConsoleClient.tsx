@@ -16,7 +16,7 @@ import {
   Trash2,
   Trophy,
 } from "lucide-react";
-import type { MissingScores, RemovedScore, SameJudge } from "@/lib/domain/judging";
+import type { MissingScores, RemovedScore, SameJudge, UncountedScore } from "@/lib/domain/judging";
 import { showAverage } from "@/lib/domain/rubric";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
 import {
@@ -138,6 +138,7 @@ interface DeliberationData {
   }[];
   missingScores: MissingScores[];
   removedScores: RemovedScore[];
+  uncountedScores: UncountedScore[];
   peoplesChoice: PeoplesChoiceResults & { totalVotes: number };
 }
 
@@ -210,6 +211,28 @@ function RemovedScoresNotice({ removed }: { removed: RemovedScore[] }) {
           <li key={`${r.businessName}:${r.judge}`}>
             <strong>{r.businessName}:</strong> {r.judge}
             {!r.known && " (an earlier recusal; whether it removed a score was not recorded)"}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Submitted scores that are in no average, because their account is not a judge here. */
+function UncountedScoresNotice({ uncounted }: { uncounted: UncountedScore[] }) {
+  if (!uncounted.length) return null;
+  return (
+    <div
+      role="alert"
+      style={{ background: "#fef3c7", border: "1px solid #d97706", color: "#92400e", padding: 12, fontSize: 14, marginBottom: 14 }}
+    >
+      <strong>Submitted scores that are not counted.</strong> The accounts that gave them are not
+      judges on the roster, so the averages leave them out. To count them, invite the address
+      shown as a judge. If that invite was already opened by another account, remove it first.
+      <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>
+        {uncounted.map((u) => (
+          <li key={`${u.businessName}:${u.account}`}>
+            <strong>{u.businessName}:</strong> {u.account}
           </li>
         ))}
       </ul>
@@ -1782,6 +1805,7 @@ export function AdminConsoleClient({
               </h2>
               <MissingScoresNotice missing={deliberation.missingScores} judges={deliberation.judges.length} />
               <RemovedScoresNotice removed={deliberation.removedScores} />
+              <UncountedScoresNotice uncounted={deliberation.uncountedScores} />
               <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12, marginBottom: 16 }}>
                 {AWARDS.map((award) => (
                   <div key={award}>
@@ -1933,6 +1957,7 @@ export function AdminConsoleClient({
                     <>
                       <MissingScoresNotice missing={deliberation.missingScores} judges={deliberation.judges.length} />
                       <RemovedScoresNotice removed={deliberation.removedScores} />
+                      <UncountedScoresNotice uncounted={deliberation.uncountedScores} />
                     </>
                   )}
                   These winners go live on the homepage:

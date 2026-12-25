@@ -81,14 +81,16 @@ export async function getCaller(): Promise<Caller | null> {
 export const normalEmail = (email: string) => email.toLowerCase().trim();
 
 /**
- * An admin invite nobody has accepted counts only if we know who sent it. Without that,
- * removing the sender could not cancel it.
+ * An entry nobody has accepted belongs to the invited address. Once an account has accepted
+ * it, it belongs to that account alone. An unaccepted admin invite counts only if we know
+ * who sent it: without that, removing the sender could not cancel it.
  */
-const usableInvite = or(
-  ne(cycleRoles.role, "admin"),
-  isNotNull(cycleRoles.userId),
-  isNotNull(cycleRoles.invitedBy)
-);
+const unaccepted = (email: string) =>
+  and(
+    eq(cycleRoles.invitedEmail, normalEmail(email)),
+    isNull(cycleRoles.userId),
+    or(ne(cycleRoles.role, "admin"), isNotNull(cycleRoles.invitedBy))
+  );
 
 /** Attaches pending invites for a verified user's own address to their account. */
 export async function bindPendingInvitesForUser(
@@ -96,12 +98,7 @@ export async function bindPendingInvitesForUser(
 ): Promise<void> {
   if (!user.emailVerified) return;
   const userId = user.id;
-  const claimable = and(
-    eq(cycleRoles.invitedEmail, normalEmail(user.email)),
-    usableInvite,
-    isNull(cycleRoles.userId),
-    eq(cycleRoles.isActive, true)
-  );
+  const claimable = and(unaccepted(user.email), eq(cycleRoles.isActive, true));
   const [pending] = await db
     .select({ id: cycleRoles.id })
     .from(cycleRoles)
@@ -207,10 +204,7 @@ export function ownActiveRoles(
     eq(cycleRoles.tenantId, tenantId),
     eq(cycleRoles.isActive, true),
     ...(cycleId ? [eq(cycleRoles.cycleId, cycleId)] : []),
-    or(
-      eq(cycleRoles.userId, user.id),
-      and(eq(cycleRoles.invitedEmail, normalEmail(user.email)), usableInvite)
-    )
+    or(eq(cycleRoles.userId, user.id), unaccepted(user.email))
   );
 }
 

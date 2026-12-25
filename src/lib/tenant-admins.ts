@@ -41,13 +41,13 @@ export async function grantTenantAdmin(tx: Tx, role: AdminRole): Promise<void> {
     });
 }
 
-/** The admin in this roster entry: the account that accepted it, or the one with its address. */
+/** The admin in this roster entry: the account that accepted it, or if none has, the one with its address. */
 function adminOf(entryId: string) {
   const entry = alias(cycleRoles, "entry");
   return db
     .select({ id: user.id })
     .from(user)
-    .innerJoin(entry, or(eq(entry.userId, user.id), eq(entry.invitedEmail, user.email)))
+    .innerJoin(entry, or(eq(entry.userId, user.id), and(isNull(entry.userId), eq(entry.invitedEmail, user.email))))
     .where(and(eq(entry.id, entryId), eq(entry.role, "admin")));
 }
 

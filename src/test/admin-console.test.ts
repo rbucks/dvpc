@@ -231,6 +231,19 @@ it("names removed scores beside the winners and before publishing", async () => 
   expect(notice(dialog())).toContain("Beta: Lee");
 });
 
+it("names scores that are not counted beside the winners and before publishing", async () => {
+  await db.insert(s.judgeScores).values({
+    id: newId("js"), tenantId: cycle.tenantId, cycleId: cycle.id, applicationId: team.Beta,
+    judgeUserId: lead.id, scores: {}, totalScore: 10, isDraft: false, submittedAt: new Date(),
+  });
+  await settle();
+  await click("Deliberation & Results");
+  const notice = (within: unknown) => text(components(within, "UncountedScoresNotice")[0]);
+  expect(notice(render())).toMatch(new RegExp(`Beta:.*${lead.email}`));
+  await click("Publish Results");
+  expect(notice(dialog())).toMatch(new RegExp(`Beta:.*${lead.email}`));
+});
+
 it("shows averages with two decimals, so different ones look different", async () => {
   const people = [admin, other, lead, await verifiedUser(`four${n}@school.edu`)];
   for (const u of people) await makeRole(cycle, u.email, "judge", { userId: u.id });

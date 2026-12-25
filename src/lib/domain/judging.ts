@@ -127,6 +127,27 @@ export const JUDGING_CLOSED = {
   code: "RESULTS_PUBLISHED",
 };
 
+/** A submitted score of an account that is not among the judges shown, so it is not counted. */
+export interface UncountedScore {
+  businessName: string;
+  account: string;
+}
+
+export function findUncountedScores(
+  finalists: Pick<FinalistInput, "id" | "businessName">[],
+  judges: Pick<JudgeInput, "userId">[],
+  scores: (Pick<JudgeScoreRecord, "applicationId" | "judgeUserId" | "isDraft" | "submittedAt"> & {
+    account: string;
+  })[]
+): UncountedScore[] {
+  const counted = new Set(judges.map((j) => j.userId));
+  return finalists.flatMap((f) =>
+    scores
+      .filter((s) => s.applicationId === f.id && isSubmitted(s) && !counted.has(s.judgeUserId))
+      .map((s) => ({ businessName: f.businessName, account: s.account }))
+  );
+}
+
 /** A recusal that took a submitted score with it. */
 export interface RemovedScore {
   businessName: string;
