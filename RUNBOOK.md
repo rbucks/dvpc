@@ -49,7 +49,7 @@ Do every step once, from top to bottom. Do not open applications (step 15) until
    DATABASE_URL="<production database URL>" pnpm db:seed
    ```
 
-   The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. Never run `db:seed:demo` here: its accounts have a public password.
+   The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. `db:seed:demo` is only for a developer's own computer and refuses any other database.
 
    Do the same with the preview database URL.
 8. **Deploy** in Vercel (Redeploy, now that the settings exist). Open the site and `/login`. If you see an error, look for `[settings]` in the runtime log.

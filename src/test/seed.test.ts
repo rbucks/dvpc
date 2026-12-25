@@ -3,8 +3,9 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { db, eq, makeCycle, makeTenant, s, signUp } from "./helpers";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { db, eq, makeCycle, makeTenant, s, signIn, signUp } from "./helpers";
+import { isLocalDatabase } from "@/db/local-only";
 import { getCycleApplicationWindowStatus } from "@/lib/domain/cycle";
 
 // The commands read .env.local from the folder they run in, so run them in an empty one.
@@ -12,7 +13,7 @@ const empty = fs.mkdtempSync(path.join(os.tmpdir(), "dvpc-seed-"));
 afterAll(() => fs.rmSync(empty, { recursive: true, force: true }));
 
 /** Runs the script behind a package.json command, as an organizer would. */
-function command(name: "db:seed" | "db:admin", args: string[] = [], env: Record<string, string> = {}) {
+function command(name: "db:seed" | "db:admin" | "db:seed:demo", args: string[] = [], env: Record<string, string> = {}) {
   const [, file] = JSON.parse(fs.readFileSync("package.json", "utf8")).scripts[name].split(" ");
   const res = spawnSync(path.resolve("node_modules/.bin/tsx"), [path.resolve(file), ...args], {
     cwd: empty,
@@ -108,5 +109,80 @@ describe("pnpm db:admin", () => {
     expect(res.output).toContain("is now a super-admin and a 4CD admin");
     expect(await superAdmins()).toEqual([email]);
     expect(await db.select().from(s.tenantMemberships)).toMatchObject([{ tenantId: "tenant_4cd", userId: u.id }]);
+  });
+});
+
+describe("pnpm db:seed:demo", () => {
+  const url = process.env.DATABASE_URL!;
+  const people = () => db.select().from(s.user);
+
+  it("adds invented people on this computer, with a new password shown once", async () => {
+    command("db:seed");
+    const res = command("db:seed:demo");
+    expect(res.ok, res.output).toBe(true);
+    const password = res.output.match(/shown only now: (\S{16})/)?.[1];
+    expect((await signIn("admin@example.com", password)).status).toBe(200);
+    for (const u of await people()) {
+      expect(u.name).toMatch(/^Demo /);
+      expect(u.email).toMatch(/@example\.com$/);
+    }
+    for (const m of await db.select().from(s.applicationMembers)) {
+      expect(m.fullName).toMatch(/^Demo /);
+      expect(m.email).toMatch(/@example\.com$/);
+    }
+
+    // A second run changes it, and a chosen one is used but not shown.
+    const chosen = "chosen-for-this-test";
+    const again = command("db:seed:demo", [], { DEMO_PASSWORD: chosen });
+    expect(again.ok, again.output).toBe(true);
+    expect(again.output).not.toContain(chosen);
+    expect((await signIn("admin@example.com", chosen)).status).toBe(200);
+    expect((await signIn("admin@example.com", password)).status).toBe(401);
+  });
+
+  it("writes nothing when the address is not one of this computer's names", async () => {
+    command("db:seed");
+    // This address reaches the same test database, so only the check keeps it unchanged.
+    const other = url.replace("127.0.0.1", "0.0.0.0").replace("postgres@", "postgres:PASSWORD@");
+    expect(other).not.toBe(url);
+    const res = command("db:seed:demo", [], { DATABASE_URL: other });
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain("Nothing was written");
+    for (const part of ["0.0.0.0", "PASSWORD", new URL(url).pathname.slice(1)]) {
+      expect(res.output).not.toContain(part);
+    }
+    expect(await people()).toEqual([]);
+  });
+
+  it.each([
+    ["postgresql://localhost:5432/db", true],
+    ["postgresql://u:p@127.0.0.1/db", true],
+    ["postgresql://u:p@[::1]:5432/db", true],
+    ["postgresql://u:p@db.example.com/db?host=localhost", true],
+    ["postgresql://u:p@localhost/db?host=db.example.com", false],
+    ["postgresql://u:p@localhost/db?host=%64b.example.com", false],
+    ["postgresql://u:p@db.example.com/localhost", false],
+    ["postgresql://localhost:p@db.example.com/db", false],
+    ["postgresql://u:p@localhost.example.com/db", false],
+    ["postgresql://u:p@localhost,db.example.com/db", false],
+    ["postgresql://u:p@localhost:5432,db.example.com:5432/db", false],
+    ["postgresql://u:p@localhost/db?host=localhost,db.example.com", false],
+    ["postgresql:///db?host=/var/run/postgresql", false],
+    ["socket:/var/run/postgresql?db=db", false],
+    ["/var/run/postgresql db", false],
+    ["postgresql://u:p@:5432:x/db", false],
+    ["http://[", false],
+  ])("%s is on this computer: %s", (connectionString, local) => {
+    expect(isLocalDatabase({ connectionString })).toBe(local);
+  });
+
+  it("an address without a host counts as the one the driver would use", () => {
+    for (const connectionString of ["", "postgresql:///db"]) {
+      vi.stubEnv("PGHOST", "");
+      expect(isLocalDatabase({ connectionString })).toBe(true);
+      vi.stubEnv("PGHOST", "db.example.com");
+      expect(isLocalDatabase({ connectionString })).toBe(false);
+    }
+    vi.unstubAllEnvs();
   });
 });

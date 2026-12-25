@@ -4,10 +4,12 @@ config();
 // tsx leaves NODE_ENV unset, and decks may be saved as local files only in development.
 if (!process.env.NODE_ENV) Object.assign(process.env, { NODE_ENV: "development" });
 
-import { and, eq } from "drizzle-orm";
+import { randomBytes } from "crypto";
+import { and, eq, or } from "drizzle-orm";
 import { hashPassword } from "better-auth/crypto";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { db, pool } from "./index";
+import { isLocalDatabase } from "./local-only";
 import {
   user as userTable,
   account as accountTable,
@@ -29,7 +31,9 @@ import {
   DEFAULT_FINAL_RUBRIC,
 } from "../lib/domain/rubric";
 
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD || "PitchDemo2027!";
+/** One password for all demo accounts. Without the setting, each run makes a new one. */
+const chosenPassword = process.env.DEMO_PASSWORD?.trim();
+const DEMO_PASSWORD = chosenPassword || randomBytes(12).toString("base64url");
 
 async function ensureUser(params: {
   id: string;
@@ -46,11 +50,13 @@ async function ensureUser(params: {
   const [existing] = await db
     .select()
     .from(userTable)
-    .where(eq(userTable.email, email))
+    .where(or(eq(userTable.id, params.id), eq(userTable.email, email)))
     .limit(1);
+  // Someone's own account with this address is used as it is. Its password stays.
+  if (existing && existing.id !== params.id) return existing.id;
 
   const hashed = await hashPassword(DEMO_PASSWORD);
-  let userId = existing?.id ?? params.id;
+  const userId = params.id;
 
   if (!existing) {
     await db.insert(userTable).values({
@@ -67,7 +73,10 @@ async function ensureUser(params: {
       isSuperAdmin: Boolean(params.isSuperAdmin),
     });
   } else {
-    userId = existing.id;
+    await db
+      .update(userTable)
+      .set({ email, name: params.name })
+      .where(eq(userTable.id, userId));
   }
 
   const [acct] = await db
@@ -76,7 +85,9 @@ async function ensureUser(params: {
     .where(eq(accountTable.userId, userId))
     .limit(1);
 
-  if (!acct) {
+  if (acct) {
+    await db.update(accountTable).set({ password: hashed }).where(eq(accountTable.id, acct.id));
+  } else {
     await db.insert(accountTable).values({
       id: `acct_${userId}`,
       accountId: userId,
@@ -140,13 +151,18 @@ async function generateDemoDeckPdf(title: string, founder: string, slides = 5) {
 }
 
 async function seedDemo() {
+  if (!isLocalDatabase(pool.options)) {
+    throw new Error(
+      "This command only works on a database on this computer: DATABASE_URL must point to localhost, 127.0.0.1 or ::1. Nothing was written."
+    );
+  }
   console.log("Seeding demo accounts, sample applications, and second tenant...");
 
   // 1. Demo users
   const adminId = await ensureUser({
     id: "user_demo_admin",
-    email: "admin@4cdpitch.com",
-    name: "Ryan Buckley (Demo Admin)",
+    email: "admin@example.com",
+    name: "Demo Admin",
     phoneNumber: "+19255550100",
     phoneNumberVerified: true,
     city: "Pleasant Hill",
@@ -156,40 +172,40 @@ async function seedDemo() {
 
   const screener1Id = await ensureUser({
     id: "user_demo_screener1",
-    email: "screener1@4cdpitch.com",
-    name: "Prof. Elena Cruz (Screener 1)",
+    email: "screener1@example.com",
+    name: "Demo Screener One",
     phoneNumber: "+19255550101",
     phoneNumberVerified: true,
   });
 
   const screener2Id = await ensureUser({
     id: "user_demo_screener2",
-    email: "screener2@4cdpitch.com",
-    name: "Kevin Patel (Screener 2)",
+    email: "screener2@example.com",
+    name: "Demo Screener Two",
     phoneNumber: "+19255550102",
     phoneNumberVerified: true,
   });
 
   const judge1Id = await ensureUser({
     id: "user_demo_judge1",
-    email: "judge1@4cdpitch.com",
-    name: "Maya Lin (Judge 1)",
+    email: "judge1@example.com",
+    name: "Demo Judge One",
     phoneNumber: "+19255550103",
     phoneNumberVerified: true,
   });
 
   const judge2Id = await ensureUser({
     id: "user_demo_judge2",
-    email: "judge2@4cdpitch.com",
-    name: "David Morales (Judge 2)",
+    email: "judge2@example.com",
+    name: "Demo Judge Two",
     phoneNumber: "+19255550104",
     phoneNumberVerified: true,
   });
 
   const studentId = await ensureUser({
     id: "user_demo_student",
-    email: "student@4cdpitch.com",
-    name: "Alex Rivera",
+    email: "student@example.com",
+    name: "Demo Student",
     phoneNumber: "+19255550199",
     phoneNumberVerified: true,
     city: "Concord",
@@ -199,8 +215,8 @@ async function seedDemo() {
 
   await ensureUser({
     id: "user_demo_newstudent",
-    email: "newstudent@4cdpitch.com",
-    name: "Jordan Lee",
+    email: "newstudent@example.com",
+    name: "Demo New Student",
     phoneNumberVerified: false,
     city: "Pittsburg",
     defaultCollege: "Los Medanos College",
@@ -228,40 +244,40 @@ async function seedDemo() {
     {
       id: "cr_4cd_2027_admin",
       userId: adminId,
-      invitedEmail: "admin@4cdpitch.com",
-      displayName: "Ryan Buckley (Demo Admin)",
+      invitedEmail: "admin@example.com",
+      displayName: "Demo Admin",
       titleOrAffiliation: "Organizer, DVC Business",
       role: "admin" as const,
     },
     {
       id: "cr_4cd_2027_scr1",
       userId: screener1Id,
-      invitedEmail: "screener1@4cdpitch.com",
-      displayName: "Prof. Elena Cruz",
+      invitedEmail: "screener1@example.com",
+      displayName: "Demo Screener One",
       titleOrAffiliation: "Business Faculty, DVC",
       role: "screener" as const,
     },
     {
       id: "cr_4cd_2027_scr2",
       userId: screener2Id,
-      invitedEmail: "screener2@4cdpitch.com",
-      displayName: "Kevin Patel",
+      invitedEmail: "screener2@example.com",
+      displayName: "Demo Screener Two",
       titleOrAffiliation: "Alumni Founder",
       role: "screener" as const,
     },
     {
       id: "cr_4cd_2027_jdg1",
       userId: judge1Id,
-      invitedEmail: "judge1@4cdpitch.com",
-      displayName: "Maya Lin",
+      invitedEmail: "judge1@example.com",
+      displayName: "Demo Judge One",
       titleOrAffiliation: "Local Entrepreneur",
       role: "judge" as const,
     },
     {
       id: "cr_4cd_2027_jdg2",
       userId: judge2Id,
-      invitedEmail: "judge2@4cdpitch.com",
-      displayName: "David Morales",
+      invitedEmail: "judge2@example.com",
+      displayName: "Demo Judge Two",
       titleOrAffiliation: "Community Banker",
       role: "judge" as const,
     },
@@ -297,15 +313,15 @@ async function seedDemo() {
       members: [
         {
           id: "mem_demo_01a",
-          fullName: "Alex Rivera",
-          email: "student@4cdpitch.com",
+          fullName: "Demo Student",
+          email: "student@example.com",
           college: "Los Medanos College",
           isLead: true,
         },
         {
           id: "mem_demo_01b",
-          fullName: "Sofia Mendoza",
-          email: "sofia.demo@example.com",
+          fullName: "Demo Teammate",
+          email: "teammate@example.com",
           college: "Los Medanos College",
           isLead: false,
         },
@@ -325,8 +341,8 @@ async function seedDemo() {
       members: [
         {
           id: "mem_demo_02a",
-          fullName: "Alex Rivera",
-          email: "student@4cdpitch.com",
+          fullName: "Demo Student",
+          email: "student@example.com",
           college: "Diablo Valley College",
           isLead: true,
         },
@@ -346,8 +362,8 @@ async function seedDemo() {
       members: [
         {
           id: "mem_demo_03a",
-          fullName: "Marcus Tran",
-          email: "marcus.demo@example.com",
+          fullName: "Demo Founder",
+          email: "founder@example.com",
           college: "Contra Costa College",
           isLead: true,
         },
@@ -437,7 +453,7 @@ async function seedDemo() {
         ...buildGenericTenantMarketingContent({
           name: "Sierra Valley College Pitch",
           shortName: "SVC Pitch",
-          contactEmail: "admin@4cdpitch.com",
+          contactEmail: "admin@example.com",
           websiteUrl: "http://localhost:3000/sample-college",
         }),
         districtBarName: "Sierra Valley College District",
@@ -564,12 +580,16 @@ async function seedDemo() {
     })
     .onConflictDoNothing();
 
-  console.log("Demo seed complete. Password for demo accounts:", DEMO_PASSWORD);
+  console.log(
+    chosenPassword
+      ? "Demo seed complete. The demo accounts use the password in DEMO_PASSWORD."
+      : `Demo seed complete. Password for all demo accounts, shown only now: ${DEMO_PASSWORD}`
+  );
 }
 
 seedDemo()
   .catch((err) => {
-    console.error("Demo seed failed:", err);
+    console.error("Demo seed failed:", err instanceof Error ? err.message : err);
     process.exitCode = 1;
   })
   .finally(async () => {

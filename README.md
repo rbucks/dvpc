@@ -57,17 +57,17 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ### Demo Accounts (from `pnpm db:seed:demo`)
 
-Password for all demo accounts: **`PitchDemo2027!`**
+The command prints one new password for all demo accounts, once, each time it runs. Set `DEMO_PASSWORD` in `.env.local` to choose it yourself. The command works only on a database on your own computer (`localhost`, `127.0.0.1` or `::1`).
 
 | Role | Email | Notes |
 |---|---|---|
-| Super-Admin & Organizer | `admin@4cdpitch.com` | Access to `/4cd/admin` and `/platform` |
-| Screener 1 | `screener1@4cdpitch.com` | Blind Round 1 screening queue |
-| Screener 2 | `screener2@4cdpitch.com` | Blind Round 1 screening queue |
-| Judge 1 | `judge1@4cdpitch.com` | Isolated Round 2 live final scorecard |
-| Judge 2 | `judge2@4cdpitch.com` | Isolated Round 2 live final scorecard |
-| Student (Phone Verified) | `student@4cdpitch.com` | Has 3 sample 2027 applications |
-| Student (Unverified Phone) | `newstudent@4cdpitch.com` | Tests mandatory SMS OTP gate |
+| Super-Admin & Organizer | `admin@example.com` | Access to `/4cd/admin` and `/platform` |
+| Screener 1 | `screener1@example.com` | Blind Round 1 screening queue |
+| Screener 2 | `screener2@example.com` | Blind Round 1 screening queue |
+| Judge 1 | `judge1@example.com` | Isolated Round 2 live final scorecard |
+| Judge 2 | `judge2@example.com` | Isolated Round 2 live final scorecard |
+| Student (Phone Verified) | `student@example.com` | Has 3 sample 2027 applications |
+| Student (Unverified Phone) | `newstudent@example.com` | Tests mandatory SMS OTP gate |
 
 ---
 
@@ -93,4 +93,4 @@ Two rules that are easy to miss:
 - **Migrate the database before you deploy** code that needs it. The other way round, the site fails until the migration has run.
 - **Every deployment, previews included, needs its own settings.** Without `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` the app refuses to run, and the Vercel runtime log names what is missing. Nothing is needed for `pnpm dev` beyond the local setup above.
 
-Never run `pnpm db:seed:demo` against a deployed database: its accounts have a public password, and one is a super-admin.
+`pnpm db:seed:demo` is for your own computer and refuses any other database. One of its accounts is a super-admin.
