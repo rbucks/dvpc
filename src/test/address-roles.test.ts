@@ -137,6 +137,14 @@ describe.each(["admin", "judge", "screener"] as const)("signing in at the invite
     expect(row).toMatchObject({ userId: person.id, acceptedAt: expect.any(Date) });
   });
 
+  it("holds from the moment the invite is made", async () => {
+    const person = await verifiedUser(`new${n}@school.edu`);
+    const [account] = await db.select().from(s.user).where(eq(s.user.id, person.id));
+    await makeRole(cycle, person.email, role, { invitedBy: boss.id });
+    const roles = await getTenantUserRoles(account, cycle.tenantId, cycle.id);
+    expect(roles.cycleRolesList.map((r) => [r.role, r.userId])).toEqual([[role, null]]);
+  });
+
   it("stops with Deactivate, and comes back with Reactivate", async () => {
     const person = await verifiedUser(`new${n}@school.edu`);
     const entry = await invite("new", role);

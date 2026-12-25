@@ -168,6 +168,23 @@ describe("whenPdfCheckIsFree", () => {
     expect(await whenPdfCheckIsFree("a", async () => "free")).toEqual({ value: "free" });
   });
 
+  it("keeps the account taken while the request that waited has its turn", async () => {
+    const release: (() => void)[] = [];
+    const check = () => whenPdfCheckIsFree("a", () => new Promise<void>((resolve) => release.push(resolve)));
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
+    const all = [check(), check()];
+    release[0]();
+    await turn();
+    expect(release).toHaveLength(2);
+    all.push(check());
+    await turn();
+    expect(release).toHaveLength(2);
+    release[1]();
+    await turn();
+    release[2]();
+    expect(await Promise.all(all)).toEqual(Array(3).fill({ value: undefined }));
+  });
+
   it("stops waiting for the account's own check after a minute", async () => {
     vi.useFakeTimers();
     let release = () => {};
