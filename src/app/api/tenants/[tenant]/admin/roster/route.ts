@@ -17,6 +17,7 @@ import { sendEmail } from "@/lib/comms";
 import { html, oneLine, typed } from "@/lib/domain/email-html";
 import { sameJudge } from "@/lib/domain/judging";
 import {
+  adminsInvitedBy,
   cancelInvitesSentBy,
   grantTenantAdmin,
   pendingInvitesSentBy,
@@ -28,15 +29,14 @@ import { appUrl } from "@/lib/settings";
 export const runtime = "nodejs";
 
 /**
- * A roster entry as the organizer `viewerId` may see it. The link in an admin invite is
- * shown only to the person who sent it.
+ * A roster entry as the organizer `viewerId` may see it. An invite link is shown only to
+ * the person who sent it, so removing an admin has to cancel no other links.
  */
 function forViewer(row: typeof cycleRoles.$inferSelect, viewerId: string) {
   const isAdminInvite = row.role === "admin" && !row.userId;
   return {
     ...row,
-    inviteToken:
-      row.role === "admin" && row.invitedBy !== viewerId ? null : row.inviteToken,
+    inviteToken: row.invitedBy === viewerId ? row.inviteToken : null,
     /** Sent before the app recorded senders, so it no longer works. */
     needsNewInvite: isAdminInvite && !row.invitedBy,
   };
@@ -238,6 +238,7 @@ export async function PATCH(
   const locked = removes ? or(target, pendingInvitesSentBy(parsed.id, tenant.id)) : target;
   const result = await whileSchoolAdmin(caller, scope, { target: locked }, async (tx) => {
     const cancelled = removes ? await cancelInvitesSentBy(tx, parsed.id, tenant.id) : [];
+    const invitedAdmins = removes ? await adminsInvitedBy(tx, parsed.id, tenant.id) : [];
     const [row] = await tx
       .update(cycleRoles)
       .set(updates)
@@ -248,15 +249,19 @@ export async function PATCH(
       await keepJudgeName(tx, row);
     }
     if (row && parsed.isActive === true) await grantTenantAdmin(tx, row);
-    return { row, cancelled };
+    return { row, cancelled, invitedAdmins };
   });
   if (result instanceof NextResponse) return result;
-  const { row: updated, cancelled } = result;
+  const { row: updated, cancelled, invitedAdmins } = result;
   if (!updated) {
     return NextResponse.json({ error: "Roster entry not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ member: forViewer(updated, caller.user.id), cancelled });
+  return NextResponse.json({
+    member: forViewer(updated, caller.user.id),
+    cancelled,
+    invitedAdmins,
+  });
 }
 
 export async function DELETE(
@@ -280,15 +285,16 @@ export async function DELETE(
   const target = and(eq(cycleRoles.id, id), eq(cycleRoles.tenantId, tenant.id));
   const scope = { tenantId: tenant.id, cycleId: cycle?.id };
   const locked = or(target, pendingInvitesSentBy(id, tenant.id));
-  const cancelled = await whileSchoolAdmin(caller, scope, { target: locked }, async (tx) => {
-    const invites = await cancelInvitesSentBy(tx, id, tenant.id);
+  const result = await whileSchoolAdmin(caller, scope, { target: locked }, async (tx) => {
+    const cancelled = await cancelInvitesSentBy(tx, id, tenant.id);
+    const invitedAdmins = await adminsInvitedBy(tx, id, tenant.id);
     const [removed] = await tx.delete(cycleRoles).where(target).returning();
     if (removed) {
       await revokeTenantAdmin(tx, removed);
       await keepJudgeName(tx, removed);
     }
-    return invites;
+    return { cancelled, invitedAdmins };
   });
-  if (cancelled instanceof NextResponse) return cancelled;
-  return NextResponse.json({ ok: true, cancelled });
+  if (result instanceof NextResponse) return result;
+  return NextResponse.json({ ok: true, ...result });
 }

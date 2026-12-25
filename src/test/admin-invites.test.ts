@@ -10,6 +10,7 @@ import { getCurrentUser, getTenantUserRoles } from "@/lib/session";
 import { POST as accept } from "@/app/api/invites/[token]/accept/route";
 import * as roster from "@/app/api/tenants/[tenant]/admin/roster/route";
 import { GET as messages } from "@/app/api/tenants/[tenant]/admin/messages/route";
+import { afterRemoval } from "@/components/AdminConsoleClient";
 import InvitePage from "@/app/invite/[token]/page";
 
 type User = { id: string; email: string; cookie: string };
@@ -124,31 +125,37 @@ describe("the sender of an invite", () => {
   });
 });
 
-describe("another admin's pending admin link", () => {
-  it("is in no response, and not in the message log", async () => {
+describe("another admin's pending link", () => {
+  it.each(["admin", "judge", "screener"])("is in no response, and not in the message log: %s", async (role) => {
     const second = await admin(`second${n}@school.edu`);
-    const member = await invite(boss, `x${n}@school.edu`);
+    const member = await invite(boss, `x${n}@school.edu`, role);
+    const change = (body: object) =>
+      call(roster.PATCH, second, p(), { method: "PATCH", body: { id: member.id, ...body } });
     const seen = [
       await call(roster.GET, second, p()),
       await call(messages, second, p()),
-      await deactivate(second, `x${n}@school.edu`),
-      await call(roster.PATCH, second, p(), { method: "PATCH", body: { id: member.id, isActive: true } }),
-      await call(roster.PATCH, second, p(), { method: "PATCH", body: { id: member.id, isStandIn: true } }),
+      await change({ isActive: false }),
+      await change({ isActive: true }),
+      await change({ isStandIn: true }),
     ];
     for (const res of seen) {
       expect(res.status).toBe(200);
       expect(res.text).not.toContain(member.inviteToken);
     }
     // Reactivating it did not make it theirs.
-    expect(await entryOf(`x${n}@school.edu`)).toMatchObject({ invitedBy: boss.id });
     const own = (await call(roster.GET, boss, p())).json.roster as Entry[];
     expect(own.find((r) => r.id === member.id)!.inviteToken).toBe(member.inviteToken);
   });
 
-  it("control: judge links can still be copied by any admin", async () => {
+  it("belongs to whoever sends the invite again, and the earlier link stops working", async () => {
     const second = await admin(`second${n}@school.edu`);
-    const member = await invite(boss, `x${n}@school.edu`, "judge");
-    expect((await call(roster.GET, second, p())).text).toContain(member.inviteToken);
+    const first = await invite(boss, `x${n}@school.edu`, "judge");
+    const again = await invite(second, `x${n}@school.edu`, "judge");
+    expect((await call(roster.GET, second, p())).text).toContain(again.inviteToken);
+    expect((await call(roster.GET, boss, p())).text).not.toContain(again.inviteToken);
+    const person = await verifiedUser(`x${n}@school.edu`);
+    expect((await take(person, first.inviteToken!)).status).toBe(404);
+    expect((await take(person, again.inviteToken!)).status).toBe(200);
   });
 
   it.each([["production", ""], ["production", "preview"], ["development", "preview"]])(
@@ -170,15 +177,22 @@ describe("another admin's pending admin link", () => {
 });
 
 describe.each([["removing", remove], ["deactivating", deactivate]] as const)("%s an admin", (_w, act) => {
-  it("cancels the pending admin invites they sent and says which", async () => {
+  it("cancels every pending invite they sent and says which", async () => {
     const bad = await admin(`bad${n}@school.edu`);
     const other = await makeCycle(cycle.tenantId, { isActive: false, year: 2026 });
     const mine = await invite(bad, `friend${n}@mail.com`);
     const paused = await invite(bad, `paused${n}@mail.com`);
     await deactivate(boss, paused.invitedEmail);
     await makeRole(other, `past${n}@mail.com`, "admin", { invitedBy: bad.id });
-    const theirJudge = await invite(bad, `judge${n}@mail.com`, "judge");
+    const theirs = [
+      await invite(bad, `judge${n}@mail.com`, "judge"),
+      await invite(bad, `screener${n}@mail.com`, "screener"),
+    ];
+    const taken = await invite(bad, `taken${n}@mail.com`, "judge");
+    const judge = await verifiedUser(`other-address${n}@mail.com`);
+    await take(judge, taken.inviteToken!);
     const fromBoss = await invite(boss, `kept${n}@school.edu`);
+    const bossJudge = await invite(boss, `kept${n}@school.edu`, "judge");
     const accepted = await invite(bad, `accepted${n}@school.edu`);
     const colleague = await verifiedUser(accepted.invitedEmail);
     expect(await isAdmin(colleague)).toBe(true);
@@ -188,16 +202,39 @@ describe.each([["removing", remove], ["deactivating", deactivate]] as const)("%s
 
     const res = await act(boss, bad.email);
     expect(res.status).toBe(200);
-    expect(res.json.cancelled.map((c: { email: string }) => c.email).sort()).toEqual(
-      [`friend${n}@mail.com`, `past${n}@mail.com`, `paused${n}@mail.com`]
-    );
+    expect(res.json.cancelled.map((c: Entry & { email: string }) => `${c.email} ${c.role}`).sort()).toEqual([
+      `friend${n}@mail.com admin`, `judge${n}@mail.com judge`, `past${n}@mail.com admin`,
+      `paused${n}@mail.com admin`, `screener${n}@mail.com screener`,
+    ]);
     const friend = await verifiedUser(`friend${n}@mail.com`);
     expect((await take(friend, mine.inviteToken!)).status).toBe(404);
     expect(await isAdmin(friend)).toBe(false);
     expect(await isAdmin(colleague)).toBe(true);
     expect(await entryOf(fromBoss.invitedEmail)).toBeTruthy();
     expect(await entryOf(`else${n}@mail.com`)).toBeTruthy();
-    expect((await call(roster.GET, boss, p())).text).toContain(theirJudge.inviteToken);
+    for (const link of theirs) expect((await take(bad, link.inviteToken!)).status).toBe(404);
+    // Someone who had already accepted stays, and so do links another admin sent.
+    expect((await take(judge, taken.inviteToken!)).status).toBe(200);
+    expect((await take(await verifiedUser(`any${n}@mail.com`), bossJudge.inviteToken!)).status).toBe(200);
+  });
+
+  it("names the admins they invited who still have access", async () => {
+    const bad = await admin(`bad${n}@school.edu`);
+    const [kept, gone] = [`kept${n}@school.edu`, `gone${n}@school.edu`];
+    for (const email of [kept, gone]) await invite(bad, (await verifiedUser(email)).email);
+    // They are not listed themselves.
+    await db.update(s.cycleRoles).set({ invitedBy: bad.id }).where(eq(s.cycleRoles.userId, bad.id));
+    await invite(boss, (await verifiedUser(`boss-friend${n}@school.edu`)).email);
+    await invite(bad, (await verifiedUser(`judge${n}@school.edu`)).email, "judge");
+    await deactivate(boss, gone);
+    // The same person in another year is listed once.
+    const past = await makeCycle(cycle.tenantId, { isActive: false, year: 2026 });
+    await makeRole(past, kept, "admin", { invitedBy: bad.id, userId: (await entryOf(kept)).userId });
+    const res = await act(boss, bad.email);
+    expect(res.json.invitedAdmins).toEqual([{ name: expect.any(String), email: kept }]);
+    const text = afterRemoval(res.json);
+    expect(text).toContain(`(${kept})`);
+    expect(text).not.toContain(gone);
   });
 
   it("covers an admin whose entry was linked by address only", async () => {

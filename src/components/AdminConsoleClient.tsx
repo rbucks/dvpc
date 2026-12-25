@@ -245,10 +245,18 @@ function sameJudgeText({ countsAs, others }: SameJudge, isActive: boolean): stri
   return `Same account as ${list}. ${effect}`;
 }
 
-/** Says which admin invites were cancelled because the admin who sent them was removed. */
-function cancelledInvites(d: { cancelled: { email: string }[] }): string {
-  if (!d.cancelled.length) return "";
-  return ` Admin invites they had sent, now cancelled: ${d.cancelled.map((c) => c.email).join(", ")}.`;
+/** What an organizer has to look at after an admin was removed or deactivated. */
+export function afterRemoval(d: {
+  cancelled: { email: string; role: string }[];
+  invitedAdmins: { name: string; email: string }[];
+}): string {
+  const invites = d.cancelled.map((c) => `${c.email} (${c.role})`).join(", ");
+  const admins = d.invitedAdmins.map((a) => `${a.name} (${a.email})`).join(", ");
+  return (
+    (invites &&
+      ` Pending invites they had sent no longer work: ${invites}. Invite again the people you still want.`) +
+    (admins && ` Admins they invited who still have access: ${admins}. Check that each should.`)
+  );
 }
 
 function localDatetimeToIso(raw: string): string | null {
@@ -475,7 +483,7 @@ export function AdminConsoleClient({
     setNotice(
       d.member.isActive
         ? `Reactivated ${member.displayName || member.invitedEmail}.`
-        : `Deactivated ${member.displayName || member.invitedEmail}.${cancelledInvites(d)}`
+        : `Deactivated ${member.displayName || member.invitedEmail}.${afterRemoval(d)}`
     );
   }
 
@@ -496,7 +504,7 @@ export function AdminConsoleClient({
     }
     await loadData("screening");
     setNotice(
-      `Removed ${member.displayName || member.invitedEmail} from roster.${cancelledInvites(d)}`
+      `Removed ${member.displayName || member.invitedEmail} from roster.${afterRemoval(d)}`
     );
   }
 
@@ -1970,7 +1978,9 @@ export function AdminConsoleClient({
                       judge. Their drafts do not count.</>
                     ))}
                   {confirmAction.member.role === "admin" && (
-                    <> Any admin invites they sent that are still pending are cancelled.</>
+                    <> Every invite they sent that nobody has accepted yet stops working: judges,
+                    screeners and admins. The message afterwards lists them, so you can invite
+                    those people again.</>
                   )}
                 </>
               ) : confirmAction.kind === "restore" ? (

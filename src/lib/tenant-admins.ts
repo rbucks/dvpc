@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { cycleRoles, cycles, tenantMemberships, user } from "@/db/schema";
@@ -41,22 +41,25 @@ export async function grantTenantAdmin(tx: Tx, role: AdminRole): Promise<void> {
     });
 }
 
-/**
- * The admin invites in this school that nobody has accepted yet and that were sent by the
- * admin in this roster entry: the account that accepted it, or the one with its address.
- */
-export function pendingInvitesSentBy(entryId: string, tenantId: string): SQL {
+/** The admin in this roster entry: the account that accepted it, or the one with its address. */
+function adminOf(entryId: string) {
   const entry = alias(cycleRoles, "entry");
-  const senders = db
+  return db
     .select({ id: user.id })
     .from(user)
     .innerJoin(entry, or(eq(entry.userId, user.id), eq(entry.invitedEmail, user.email)))
     .where(and(eq(entry.id, entryId), eq(entry.role, "admin")));
+}
+
+/**
+ * The invites in this school, for any role and year, that nobody has accepted yet and that
+ * were sent by the admin in this roster entry.
+ */
+export function pendingInvitesSentBy(entryId: string, tenantId: string): SQL {
   return and(
     eq(cycleRoles.tenantId, tenantId),
-    eq(cycleRoles.role, "admin"),
     isNull(cycleRoles.userId),
-    inArray(cycleRoles.invitedBy, senders),
+    inArray(cycleRoles.invitedBy, adminOf(entryId)),
     ne(cycleRoles.id, entryId)
   )!;
 }
@@ -69,7 +72,32 @@ export async function cancelInvitesSentBy(tx: Tx, entryId: string, tenantId: str
   return tx
     .delete(cycleRoles)
     .where(pendingInvitesSentBy(entryId, tenantId))
-    .returning({ email: cycleRoles.invitedEmail, displayName: cycleRoles.displayName });
+    .returning({
+      email: cycleRoles.invitedEmail,
+      displayName: cycleRoles.displayName,
+      role: cycleRoles.role,
+    });
+}
+
+/**
+ * The people this admin invited who are admins of this school now, so the organizer can
+ * check them. Call it before the entry itself changes.
+ */
+export async function adminsInvitedBy(tx: Tx, entryId: string, tenantId: string) {
+  return tx
+    .selectDistinct({ name: user.name, email: user.email })
+    .from(cycleRoles)
+    .innerJoin(user, eq(user.id, cycleRoles.userId))
+    .where(
+      and(
+        eq(cycleRoles.tenantId, tenantId),
+        eq(cycleRoles.role, "admin"),
+        eq(cycleRoles.isActive, true),
+        inArray(cycleRoles.invitedBy, adminOf(entryId)),
+        notInArray(cycleRoles.userId, adminOf(entryId))
+      )
+    )
+    .orderBy(user.email);
 }
 
 /**
