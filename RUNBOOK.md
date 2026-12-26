@@ -128,7 +128,7 @@ Check each one before you start. Everything here runs in a terminal.
     If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone, but **do not roll back during judging**: section 7 says why.
 12. **Email, texts and files,** all on `https://<project>.vercel.app`.
     - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
-    - Texts: verify a real mobile number on the site. The text must arrive and the code must work. Try phones on two different networks. If the page says it sent a code and none comes, check the `TWILIO_` settings and Twilio's own log.
+    - Texts: verify a real mobile number on the site. The text must arrive and the code must work. Try phones on two different networks. If the page says the code could not be sent, check the `TWILIO_` settings and the failed text in **Settings & Logs**. If the page asks for the code and none comes, check Twilio's own log.
     - Files: do all of "Check that decks are private" in section 8. It needs an open application period; see step 18.
 
 **Domain, then merge**

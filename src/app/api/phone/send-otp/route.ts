@@ -11,6 +11,7 @@ import {
   generateOtpCode,
   hashOtpCode,
   formatOtpSmsBody,
+  CODE_NOT_SENT,
   OTP_EXPIRY_MINUTES,
   OTP_RESEND_COOLDOWN_SECONDS,
 } from "@/lib/domain/phone";
@@ -25,6 +26,10 @@ const bodySchema = z.object({
   tenantId: z.string().optional(),
   tenantSlug: z.string().optional(),
 });
+
+/** Seconds left of the wait that started then. */
+const secondsToWait = (since: number) =>
+  Math.max(0, Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - (Date.now() - since) / 1000));
 
 export async function POST(req: NextRequest) {
   const body = await readJson(req);
@@ -55,42 +60,39 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Cooldown check
-  const [recent] = await db
-    .select()
-    .from(phoneVerifications)
-    .where(eq(phoneVerifications.userId, user.id))
-    .orderBy(desc(phoneVerifications.createdAt))
-    .limit(1);
-
-  if (recent) {
-    const elapsedSec = (Date.now() - recent.createdAt.getTime()) / 1000;
-    if (elapsedSec < OTP_RESEND_COOLDOWN_SECONDS && !recent.consumedAt) {
-      const waitSec = Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - elapsedSec);
-      return NextResponse.json(
-        {
-          error: `Please wait ${waitSec} seconds before requesting another code.`,
-          retryAfterSeconds: waitSec,
-        },
-        { status: 429 }
-      );
-    }
-  }
-
   const code = generateOtpCode();
-  const codeHash = hashOtpCode(user.id, e164, code);
-  const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+  const codeId = newId("otp");
+  const startedAt = Date.now();
 
   const refused = await whileSignedIn(
     caller,
     async (tx) => {
+      // Checked while the account is held, so several requests at once send one text. A
+      // text that failed counts too, or failing would be a way around the wait.
+      const [recent] = await tx
+        .select()
+        .from(phoneVerifications)
+        .where(eq(phoneVerifications.userId, user.id))
+        .orderBy(desc(phoneVerifications.createdAt))
+        .limit(1);
+      const waitSec = recent && !recent.consumedAt ? secondsToWait(recent.createdAt.getTime()) : 0;
+      if (waitSec > 0) {
+        return NextResponse.json(
+          {
+            error: `Please wait ${waitSec} seconds before requesting another code.`,
+            retryAfterSeconds: waitSec,
+          },
+          { status: 429 }
+        );
+      }
+
       await tx.insert(phoneVerifications).values({
-        id: newId("otp"),
+        id: codeId,
         userId: user.id,
         phoneNumber: e164,
-        codeHash,
+        codeHash: hashOtpCode(user.id, e164, code),
         attempts: 0,
-        expiresAt,
+        expiresAt: new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000),
       });
       return null;
     },
@@ -124,8 +126,24 @@ export async function POST(req: NextRequest) {
   });
 
   if (!smsResult.ok) {
+    const { mayHaveArrived } = smsResult;
+    if (!mayHaveArrived) {
+      // Nobody has this code. Without it, an earlier one that did arrive works again, with
+      // the tries it had left. The row stays, because the wait is counted from it.
+      await db
+        .update(phoneVerifications)
+        .set({ codeHash: CODE_NOT_SENT })
+        .where(eq(phoneVerifications.id, codeId));
+    }
     return NextResponse.json(
-      { error: smsResult.error || "Unable to send verification SMS." },
+      {
+        error: mayHaveArrived
+          ? "We could not confirm that the code was sent. If a text arrives, enter its code. If not, ask for a new code in a minute, or contact the organizers if it keeps failing."
+          : "We could not send the code. Please try again in a minute, or contact the organizers if it keeps failing.",
+        phoneNumber: e164,
+        mayHaveArrived,
+        retryAfterSeconds: secondsToWait(startedAt),
+      },
       { status: 502 }
     );
   }

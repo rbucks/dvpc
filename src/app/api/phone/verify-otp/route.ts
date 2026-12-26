@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { phoneVerifications, user as userTable } from "@/db/schema";
 import { whileSignedIn } from "@/lib/access";
 import { readJson } from "@/lib/request-body";
 import { getCaller } from "@/lib/session";
 import type { Tx } from "@/lib/tenant-admins";
 import {
+  CODE_NOT_SENT,
   normalizePhoneToE164,
   verifyOtpHash,
   OTP_MAX_ATTEMPTS,
@@ -53,6 +54,7 @@ export async function POST(req: NextRequest) {
         and(
           eq(phoneVerifications.userId, user.id),
           eq(phoneVerifications.phoneNumber, e164),
+          ne(phoneVerifications.codeHash, CODE_NOT_SENT),
           isNull(phoneVerifications.consumedAt)
         )
       )

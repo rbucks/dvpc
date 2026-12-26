@@ -51,6 +51,11 @@ export function PhoneVerificationGate({
       if (!res.ok) {
         setError(data.error || "Could not send verification code.");
         if (data.retryAfterSeconds) setCooldown(data.retryAfterSeconds);
+        if (data.mayHaveArrived) {
+          setNormalizedPhone(data.phoneNumber);
+          setDevCode(null);
+          setStep("code");
+        }
         return;
       }
       setNormalizedPhone(data.phoneNumber);
@@ -210,7 +215,7 @@ export function PhoneVerificationGate({
       ) : (
         <form onSubmit={verifyOtp} style={{ display: "grid", gap: 14 }}>
           <div style={{ fontSize: 14, color: "var(--ink-2)" }}>
-            Code sent to <strong>{normalizedPhone}</strong>.{" "}
+            Code for <strong>{normalizedPhone}</strong>.{" "}
             <button
               type="button"
               onClick={() => {
