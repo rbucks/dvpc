@@ -159,9 +159,14 @@ export function ForgotPasswordClient({
                 color: "var(--green-deep)",
               }}
             >
-              <strong>Check your inbox.</strong> If an account exists for{" "}
-              <strong>{email}</strong>, we sent a password reset link. (In local
-              dev without Resend, the link is printed in the server console.)
+              <p style={{ margin: "0 0 12px" }}>
+                If there is an account for <strong>{email}</strong>, we are sending it a
+                link. If nothing arrives in a few minutes, check your spam folder, then
+                try again or contact the organizers.
+              </p>
+              <button type="button" onClick={() => setSent(false)} className="cta-btn ghost sm">
+                Try again
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} style={{ display: "grid", gap: 14 }}>

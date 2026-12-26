@@ -49,6 +49,22 @@ export function deliveryKey(
   return `${key}-${text.slice(0, 16)}`;
 }
 
+/** Well under the auth route's `maxDuration`, so there is time left to record the result. */
+export const EMAIL_TIMEOUT_MS = 40_000;
+
+/** Rejects if the provider takes too long. The email may still go out. */
+async function inTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Email timeout")), EMAIL_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([answer, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** False on a deployed site without the email settings, where no email can go out. */
 export function canSendEmail(): boolean {
   return Boolean(process.env.RESEND_API_KEY) || isLocal();
@@ -101,15 +117,17 @@ export async function sendEmail(params: SendEmailParams): Promise<EmailResult> {
     let error: { name?: unknown } | null;
     try {
       const resend = new Resend(apiKey);
-      ({ error } = await resend.emails.send(
-        {
-          from,
-          to: params.to,
-          subject: params.subject,
-          html: params.html.toString(),
-          text: params.text,
-        },
-        params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : undefined
+      ({ error } = await inTime(
+        resend.emails.send(
+          {
+            from,
+            to: params.to,
+            subject: params.subject,
+            html: params.html.toString(),
+            text: params.text,
+          },
+          params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : undefined
+        )
       ));
     } catch {
       await log("resend", "failed", "No answer from Resend. The email may have been sent.");

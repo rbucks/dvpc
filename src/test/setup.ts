@@ -51,6 +51,7 @@ const state = vi.hoisted(() => ({
   emailMode: "ok" as "ok" | "error" | "throw",
   emailGate: null as Promise<void> | null,
   blockedHosts: [] as string[],
+  afterAnswer: [] as (() => Promise<void>)[],
 }));
 (globalThis as unknown as { __testState: typeof state }).__testState = state;
 
@@ -68,6 +69,12 @@ vi.mock("next/headers", () => ({
       return undefined;
     },
   }),
+}));
+
+// Next runs these once the answer has gone out. In tests, `authRequest` does.
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: (task: () => Promise<void>) => void state.afterAnswer.push(task),
 }));
 
 vi.mock("resend", () => ({
@@ -121,6 +128,7 @@ beforeEach(() => {
   state.emailKeys.length = 0;
   state.emailMode = "ok";
   state.emailGate = null;
+  state.afterAnswer.length = 0;
 });
 
 afterAll(async () => {

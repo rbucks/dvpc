@@ -26,6 +26,8 @@ interface TestState {
   emailGate: Promise<void> | null;
   /** Hosts a test tried to reach for real. Anything left here fails the test. */
   blockedHosts: string[];
+  /** Work a route left for after its answer. */
+  afterAnswer: (() => Promise<void>)[];
 }
 export const testState = (
   globalThis as unknown as { __testState: TestState }
@@ -51,8 +53,12 @@ function nextIp() {
   return `10.1.${Math.floor(ipCounter / 250)}.${(ipCounter % 250) + 1}`;
 }
 
+/** Does the work that routes left for after their answers. */
+export const finishAfterAnswer = () =>
+  Promise.all(testState.afterAnswer.splice(0).map((task) => task()));
+
 /** Sends a real HTTP-shaped request through the better-auth handler. */
-export function authRequest(
+export async function authRequest(
   path: string,
   opts: {
     body?: unknown;
@@ -60,6 +66,8 @@ export function authRequest(
     origin?: string;
     host?: string;
     headers?: Record<string, string>;
+    /** Leaves the work for after the answer undone, to look at the answer alone. */
+    answerOnly?: boolean;
   } = {}
 ): Promise<Response> {
   const headers = new Headers({
@@ -72,7 +80,7 @@ export function authRequest(
     headers.set("content-type", "application/json");
     headers.set("origin", opts.origin ?? BASE);
   }
-  return auth.handler(
+  const res = await auth.handler(
     new Request(path.startsWith("http") ? path : `${BASE}/api/auth${path}`, {
       method: opts.body !== undefined ? "POST" : "GET",
       headers,
@@ -80,6 +88,8 @@ export function authRequest(
       redirect: "manual",
     })
   );
+  if (!opts.answerOnly) await finishAfterAnswer();
+  return res;
 }
 
 export function cookieFrom(res: Response): string {

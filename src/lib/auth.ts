@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { after } from "next/server";
 import { magicLink } from "better-auth/plugins";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -143,6 +144,18 @@ function emailNotSent(what: string, mayHaveArrived: boolean): APIError {
   });
 }
 
+/**
+ * Sends an email once the answer has gone out, for requests where only an address with an
+ * account gets one. Neither an error nor the time the email takes can then show who has an
+ * account. `after` keeps the function running until it is done, up to the `maxDuration` of
+ * the auth route; sendEmail gives up before that and records what happened.
+ */
+function sendAfterAnswer(email: Parameters<typeof sendEmail>[0]): void {
+  after(async () => {
+    await sendEmail(email);
+  });
+}
+
 const SIGN_UP_PATH = "/sign-up/email";
 
 /**
@@ -241,7 +254,7 @@ export const auth = betterAuth({
       });
     },
     sendResetPassword: async ({ user, url }) => {
-      await sendEmail({
+      sendAfterAnswer({
         tenantId: NO_TENANT,
         to: user.email,
         subject: "Reset your password — Pitch Competition Portal",
@@ -268,7 +281,7 @@ export const auth = betterAuth({
       await revokeAllAccess(user.id);
     },
     sendVerificationEmail: async ({ user, url }, request) => {
-      const result = await sendEmail({
+      const email = {
         tenantId: NO_TENANT,
         to: user.email,
         subject: "Verify your email — Pitch Competition Portal",
@@ -281,16 +294,16 @@ export const auth = betterAuth({
           <p style="font-size:13px;color:#6b7787">Open this link in the browser you signed up with. If you open it anywhere else, we clear the password and any phone number for your security. You can set a new password with "Forgot password" and add the number again on your account page.</p>
           <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
         </div>`,
-      });
-      if (result.ok) return;
+      };
       const signUp = signUpEmail.getStore();
-      if (signUp) {
-        signUp.problem = result.mayHaveArrived ? "unknown" : "failed";
-      } else if (await hasSessionFor(user.id, request?.headers)) {
-        // Only the account's own holder is told. To anyone else, an error would show that
-        // the address has an account.
-        throw emailNotSent("verification email", result.mayHaveArrived);
+      // Only the account's own holder is told how it went.
+      if (!signUp && !(await hasSessionFor(user.id, request?.headers))) {
+        return sendAfterAnswer(email);
       }
+      const result = await sendEmail(email);
+      if (result.ok) return;
+      if (!signUp) throw emailNotSent("verification email", result.mayHaveArrived);
+      signUp.problem = result.mayHaveArrived ? "unknown" : "failed";
     },
   },
   rateLimit: {

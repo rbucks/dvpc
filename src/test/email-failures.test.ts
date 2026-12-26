@@ -3,8 +3,10 @@ import { POST as finalists } from "@/app/api/tenants/[tenant]/admin/finalists/ro
 import { GET as messages } from "@/app/api/tenants/[tenant]/admin/messages/route";
 import { POST as inviteToRoster } from "@/app/api/tenants/[tenant]/admin/roster/route";
 import { PATCH as patchApp } from "@/app/api/tenants/[tenant]/applications/[id]/route";
+import { maxDuration } from "@/app/api/auth/[...all]/route";
+import { EMAIL_TIMEOUT_MS } from "@/lib/comms";
 import {
-  authRequest, call, cookieFrom, db, eq, makeApp, makeCycle, makeRole, makeTenant, PASSWORD, s,
+  authRequest, call, cookieFrom, db, eq, finishAfterAnswer, makeApp, makeCycle, makeRole, makeTenant, PASSWORD, s,
   signIn, signUp, testState, verifiedUser,
 } from "./helpers";
 
@@ -199,21 +201,86 @@ describe("a deployed site without the email settings", () => {
   });
 });
 
-describe("a refused password reset or verification email", () => {
-  it.each([
-    ["password reset", resetFor],
-    ["verification email", (email: string) => verifyFor(email)],
-  ])("%s: tells a stranger nothing about the address", async (_n, ask) => {
+describe("a password reset, or a verification email asked for by a stranger", () => {
+  const asks: Record<string, (email: string, more?: object) => Promise<Response>> = {
+    "password reset": (email, more) =>
+      authRequest("/request-password-reset", { body: { email, redirectTo: "/reset-password" }, ...more }),
+    "verification email": (email, more) =>
+      authRequest("/send-verification-email", { body: { email, callbackURL: "/" }, ...more }),
+  };
+  const services: Record<string, () => void> = {
+    "works": () => {},
+    "refuses": failures["the service refuses the email"],
+    "fails": loseReply,
+    "is slow": () => {
+      testState.emailGate = new Promise(() => {});
+    },
+  };
+  const each = Object.keys(asks).flatMap((ask) => Object.keys(services).map((how) => [ask, how]));
+
+  it.each(each)("%s: the answer is the same for every address when the service %s", async (ask, how) => {
     await signUp(`plain@${slug}.edu`);
-    for (const fail of [failures["the service refuses the email"], loseReply]) {
-      fail();
-      const answers = await Promise.all(
-        [admin.email, `plain@${slug}.edu`, `nobody@${slug}.edu`].map(async (e) => seen(await ask(e)))
-      );
-      expect(answers[0].status).toBe(200);
-      expect(answers[1]).toEqual(answers[0]);
-      expect(answers[2]).toEqual(answers[0]);
+    testState.outbox.length = 0;
+    services[how]();
+    const answers = [];
+    for (const e of [admin.email, `plain@${slug}.edu`, `nobody@${slug}.edu`]) {
+      answers.push(await seen(await asks[ask](e, { answerOnly: true })));
     }
+    expect(answers[0].status).toBe(200);
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
+    // The service has not even been asked yet, so it can't have slowed the answer down.
+    expect(testState.outbox).toEqual([]);
+    expect(testState.afterAnswer.length).toBeGreaterThan(0);
+  });
+
+  it.each(Object.keys(asks))("%s: a failure after the answer is recorded without the link", async (ask) => {
+    const email = `plain@${slug}.edu`;
+    await signUp(email);
+    for (const fail of [failures["the service refuses the email"], loseReply]) {
+      await db.delete(s.communicationLogs);
+      fail();
+      await asks[ask](email);
+      await expectLoggedAsFailed(email);
+      expect(printed.join("\n")).toMatch(/\[email\] (Resend refused|No answer)/);
+      printed.length = 0;
+    }
+  });
+
+  it.each(Object.keys(asks))("%s: works on the next try, and the limit is the same for every address", async (ask) => {
+    const known = `plain@${slug}.edu`;
+    await signUp(known);
+    const results = [];
+    for (const [i, email] of [known, `nobody@${slug}.edu`].entries()) {
+      const headers = { "x-forwarded-for": `10.9.${n % 250}.${i + 1}` };
+      testState.outbox.length = 0;
+      testState.emailMode = "error";
+      const answers = [await seen(await asks[ask](email, { headers }))];
+      testState.emailMode = "ok";
+      for (let j = 0; j < 3; j++) answers.push(await seen(await asks[ask](email, { headers })));
+      if (email === known) expect(testState.outbox).toHaveLength(3);
+      results.push(answers);
+    }
+    expect(results[0].map((r) => r.status)).toEqual([200, 200, 200, 429]);
+    expect(results[1]).toEqual(results[0]);
+  });
+});
+
+describe("an email service that does not answer", () => {
+  it("is given up on in time to record it, within the auth route's limit", async () => {
+    expect(EMAIL_TIMEOUT_MS / 1000).toBeLessThanOrEqual(maxDuration - 15);
+    testState.emailGate = new Promise(() => {});
+    await authRequest("/request-password-reset", { body: { email: admin.email }, answerOnly: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const done = finishAfterAnswer();
+      await vi.advanceTimersByTimeAsync(EMAIL_TIMEOUT_MS);
+      vi.useRealTimers();
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
+    await expectLoggedAsFailed(admin.email);
   });
 });
 
