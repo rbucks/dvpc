@@ -1,4 +1,3 @@
-import { createHash } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
@@ -19,13 +18,13 @@ import {
   type TenantRow,
 } from "@/lib/session";
 import { lockApplications } from "@/lib/application-lock";
-import { sendEmail } from "@/lib/comms";
+import { deliveryKey, sendEmail } from "@/lib/comms";
 import {
   decisionEmailContent,
   decisionEmailState,
   startDecisionEmail,
-  type DecisionEmailState,
 } from "@/lib/domain/decision-email";
+import { stateAfter, type EmailState } from "@/lib/domain/email-record";
 import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
 import type { Tx } from "@/lib/tenant-admins";
@@ -108,7 +107,7 @@ async function sendDecisionEmail(
   email: DecisionEmail,
   tenant: TenantRow,
   cycle: CycleRow
-): Promise<DecisionEmailState | null> {
+): Promise<EmailState | null> {
   const thisAttempt = and(
     eq(applications.id, app.id),
     eq(applications.status, app.status),
@@ -136,16 +135,13 @@ async function sendDecisionEmail(
       dashboardUrl: `${baseUrl}/${tenant.slug}/dashboard`,
     }),
   };
-  // The provider rejects a key it has seen with other text, so an email that has changed
-  // since the last try, such as a new alternate number, needs its own key.
-  const text = createHash("sha256").update(JSON.stringify(message)).digest("hex");
   try {
     const result = await sendEmail({
       ...message,
       tenantId: tenant.id,
-      idempotencyKey: `${email.key}-${text.slice(0, 16)}`,
+      idempotencyKey: deliveryKey(email.key, message),
     });
-    const status = result.ok ? "sent" : result.mayHaveArrived ? "unknown" : "failed";
+    const status = stateAfter(result);
     await db
       .update(applications)
       .set({ decisionEmail: { ...email, status } })

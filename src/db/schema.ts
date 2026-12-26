@@ -47,15 +47,19 @@ export type ApplicationStatus =
 
 export type DecisionEmailKind = "finalist" | "promoted" | "alternate" | "not_selected";
 
-/** The last email about a team's finalist, alternate or not-selected status. */
-export interface DecisionEmail {
-  kind: DecisionEmailKind;
+/** What happened to an email that can be sent again. */
+export interface EmailRecord {
   /** "failed" means it was certainly not delivered; "unknown" means it may have been. */
   status: "sending" | "sent" | "failed" | "unknown";
   /** When sending started (ISO date). */
   at: string;
   attempt: string;
   key: string;
+}
+
+/** The last email about a team's finalist, alternate or not-selected status. */
+export interface DecisionEmail extends EmailRecord {
+  kind: DecisionEmailKind;
 }
 
 export type AwardRank = "1st" | "2nd" | "3rd" | "peoples_choice";

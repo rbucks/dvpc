@@ -1,8 +1,6 @@
 import type { ApplicationStatus, DecisionEmail, DecisionEmailKind } from "@/db/schema";
 import { html, typed, type Html } from "./email-html";
-
-/** Longer than any request can run, so an email still marked "sending" was interrupted. */
-const SENDING_LIMIT_MS = 15 * 60 * 1000;
+import { emailState, startEmail, type EmailState } from "./email-record";
 
 /** The status each email announces. */
 const ANNOUNCES: Record<DecisionEmailKind, ApplicationStatus> = {
@@ -12,41 +10,22 @@ const ANNOUNCES: Record<DecisionEmailKind, ApplicationStatus> = {
   not_selected: "not_selected",
 };
 
-export type DecisionEmailState = DecisionEmail["status"];
-
-/**
- * What happened to the email about a team's current status, or null if none was sent.
- * "unknown" means the reply was lost or the request stopped, so it may have arrived.
- */
+/** What happened to the email about a team's current status, or null if none was sent. */
 export function decisionEmailState(
   app: { status: string; decisionEmail: DecisionEmail | null },
   now: Date = new Date()
-): DecisionEmailState | null {
+): EmailState | null {
   const email = app.decisionEmail;
   if (!email || ANNOUNCES[email.kind] !== app.status) return null;
-  if (email.status !== "sending") return email.status;
-  return now.getTime() - Date.parse(email.at) > SENDING_LIMIT_MS ? "unknown" : "sending";
+  return emailState(email, now);
 }
 
-/**
- * The record of an email that is about to be sent. It is saved before sending, so only one
- * request sends it. `attempt` ties the result to this send: a newer one is never overwritten.
- *
- * `key` is given to the email provider, which delivers only once per key. A resend keeps
- * it after a lost reply, which can hide a success, but not after a clear rejection.
- */
 export function startDecisionEmail(
   kind: DecisionEmailKind,
   newId: () => string,
   previous?: DecisionEmail
 ): DecisionEmail {
-  return {
-    kind,
-    status: "sending",
-    at: new Date().toISOString(),
-    attempt: newId(),
-    key: previous && previous.status !== "failed" ? previous.key : newId(),
-  };
+  return { kind, ...startEmail(newId, previous) };
 }
 
 export function decisionEmailContent(input: {

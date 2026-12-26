@@ -317,7 +317,9 @@ export function ApplicationFormClient({
 
       if (submit) {
         router.push(
-          `/${tenantSlug}/dashboard?submitted=1&app=${encodeURIComponent(id)}`
+          `/${tenantSlug}/dashboard?submitted=1&app=${encodeURIComponent(id)}${
+            data.receipt && data.receipt !== "sent" ? `&receipt=${data.receipt}` : ""
+          }`
         );
         router.refresh();
       } else {

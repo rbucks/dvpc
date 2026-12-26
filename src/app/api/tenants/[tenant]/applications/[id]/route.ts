@@ -18,6 +18,7 @@ import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
 import { hideDraftAwards } from "@/lib/domain/results";
 import { sendEmail } from "@/lib/comms";
+import { stateAfter, type EmailState } from "@/lib/domain/email-record";
 import {
   canDeleteApplication,
   canWithdrawApplication,
@@ -366,6 +367,7 @@ export async function PATCH(
   if (result instanceof NextResponse) return result;
   const { updated, members, cycle, now } = result;
 
+  let receiptState: EmailState | undefined;
   if (result.firstSubmission) {
     const nextMilestoneLabel = cycle.finalistsAnnouncedAt
       ? "Finalists Announced"
@@ -393,13 +395,15 @@ export async function PATCH(
       baseUrl: appUrl(),
     });
 
-    await sendEmail({
-      tenantId: tenant.id,
-      to: user.email,
-      subject: receipt.subject,
-      text: receipt.text,
-      html: receipt.html,
-    });
+    receiptState = stateAfter(
+      await sendEmail({
+        tenantId: tenant.id,
+        to: user.email,
+        subject: receipt.subject,
+        text: receipt.text,
+        html: receipt.html,
+      })
+    );
   }
 
   return NextResponse.json({
@@ -407,6 +411,8 @@ export async function PATCH(
       ...hideDraftAwards(updated, cycle.resultsPublished),
       members,
     },
+    /** Set only by the first submission, which sends the one receipt. */
+    receipt: receiptState,
   });
 }
 

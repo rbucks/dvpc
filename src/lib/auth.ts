@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { magicLink } from "better-auth/plugins";
@@ -10,8 +11,9 @@ import {
   verifyAndRecord,
   withPasswordProof,
 } from "@/lib/auth-database";
-import { sendEmail } from "@/lib/comms";
+import { canSendEmail, sendEmail } from "@/lib/comms";
 import { html } from "@/lib/domain/email-html";
+import { VERIFICATION_EMAIL_HEADER } from "@/lib/domain/email-record";
 import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
 import { parseOptionalPhone } from "@/lib/domain/phone";
 import { safeNextPath } from "@/lib/domain/safe-next";
@@ -105,15 +107,67 @@ async function checkSchool(path: string, school: unknown) {
       message: "Please change your school on the account page.",
     });
   }
-  if (path !== "/sign-up/email" || school === undefined || school === null || school === "") return;
+  if (path !== SIGN_UP_PATH || school === undefined || school === null || school === "") return;
   if (!(await isListedSchool(school))) {
     throw new APIError("BAD_REQUEST", { message: SCHOOL_NOT_LISTED });
   }
 }
 
+const SENDS_AN_EMAIL = new Set([
+  "/request-password-reset",
+  "/sign-in/magic-link",
+  "/send-verification-email",
+]);
+
+/**
+ * Without the email settings no address can get an email. Saying so before anything is
+ * looked up gives every address the same answer, so it doesn't show who has an account.
+ */
+function checkEmailWorks(path: string) {
+  if (!SENDS_AN_EMAIL.has(path) || canSendEmail()) return;
+  console.error("[email] Not sent: the RESEND_API_KEY setting is missing.");
+  throw new APIError("SERVICE_UNAVAILABLE", {
+    message:
+      "This site can't send emails right now, so nothing was sent. Please try again later or contact the organizers.",
+    code: "EMAIL_UNAVAILABLE",
+  });
+}
+
+/** The answer to someone whose email was tried and did not certainly go out. */
+function emailNotSent(what: string, mayHaveArrived: boolean): APIError {
+  return new APIError("BAD_GATEWAY", {
+    message: mayHaveArrived
+      ? `We couldn't confirm that the ${what} was sent. Check your inbox before you try again.`
+      : `We couldn't send the ${what}. Please try again in a few minutes. If it keeps failing, contact the organizers.`,
+    code: "EMAIL_NOT_SENT",
+  });
+}
+
+const SIGN_UP_PATH = "/sign-up/email";
+
+/**
+ * How the verification email of a sign-up went, if it did not go out. The library hides
+ * this, as it should: the account exists either way. The answer carries it in a header.
+ */
+const signUpEmail = new AsyncLocalStorage<{ problem?: "failed" | "unknown" }>();
+
+async function reportSignUpEmail(
+  request: Request,
+  answer: () => Promise<Response>
+): Promise<Response> {
+  if (!new URL(request.url).pathname.endsWith(SIGN_UP_PATH)) return answer();
+  const email: { problem?: "failed" | "unknown" } = {};
+  const response = await signUpEmail.run(email, answer);
+  if (response.ok && email.problem) {
+    response.headers.set(VERIFICATION_EMAIL_HEADER, email.problem);
+  }
+  return response;
+}
+
 // Runs before the library opens a transaction, so the school check may use the pool.
 const checkRequest = createAuthMiddleware(async (ctx) => {
   checkReturnAddress({ ...ctx.query, ...ctx.body });
+  checkEmailWorks(ctx.path);
   await checkSchool(ctx.path, ctx.body?.defaultCollege);
 });
 
@@ -140,7 +194,7 @@ export const auth = betterAuth({
         before: async (data, ctx) => ({
           data: {
             ...withCleanName(data),
-            ...(ctx?.path === "/sign-up/email" ? phoneFromSignUp(ctx.body) : {}),
+            ...(ctx?.path === SIGN_UP_PATH ? phoneFromSignUp(ctx.body) : {}),
           },
         }),
       },
@@ -213,8 +267,8 @@ export const auth = betterAuth({
       if (await hasSessionFor(user.id, request?.headers)) return;
       await revokeAllAccess(user.id);
     },
-    sendVerificationEmail: async ({ user, url }) => {
-      await sendEmail({
+    sendVerificationEmail: async ({ user, url }, request) => {
+      const result = await sendEmail({
         tenantId: NO_TENANT,
         to: user.email,
         subject: "Verify your email — Pitch Competition Portal",
@@ -228,6 +282,15 @@ export const auth = betterAuth({
           <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
         </div>`,
       });
+      if (result.ok) return;
+      const signUp = signUpEmail.getStore();
+      if (signUp) {
+        signUp.problem = result.mayHaveArrived ? "unknown" : "failed";
+      } else if (await hasSessionFor(user.id, request?.headers)) {
+        // Only the account's own holder is told. To anyone else, an error would show that
+        // the address has an account.
+        throw emailNotSent("verification email", result.mayHaveArrived);
+      }
     },
   },
   rateLimit: {
@@ -286,7 +349,7 @@ export const auth = betterAuth({
     magicLink({
       expiresIn: 60 * 15,
       sendMagicLink: async ({ email, url }) => {
-        await sendEmail({
+        const result = await sendEmail({
           tenantId: NO_TENANT,
           to: email,
           subject: "Your sign-in link — Pitch Competition Portal",
@@ -298,12 +361,15 @@ export const auth = betterAuth({
             <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
           </div>`,
         });
+        // Every address gets a link, with or without an account, so an error shows nothing.
+        if (!result.ok) throw emailNotSent("sign-in link", result.mayHaveArrived);
       },
     }),
   ],
 });
 
 const handle = auth.handler;
-auth.handler = (request) => withPasswordProof(() => handle(request));
+auth.handler = (request) =>
+  reportSignUpEmail(request, () => withPasswordProof(() => handle(request)));
 
 export type AuthSession = typeof auth.$Infer.Session;

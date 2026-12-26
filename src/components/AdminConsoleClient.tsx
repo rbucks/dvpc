@@ -38,7 +38,7 @@ import {
   teamInTwoPlaces,
   type AwardPicks,
 } from "@/lib/domain/award-picks";
-import type { DecisionEmailState } from "@/lib/domain/decision-email";
+import type { EmailState } from "@/lib/domain/email-record";
 import {
   AdminCycleEditor,
   type AdminCycleData,
@@ -104,7 +104,7 @@ interface LeaderboardRow {
   pitchOrder?: number | null;
   alternateOrder?: number | null;
   /** The email about the current status, or null if none was sent. */
-  emailState: DecisionEmailState | null;
+  emailState: EmailState | null;
   reviewCount: number;
   assignedCount: number;
   averageScore: number | null;
@@ -162,7 +162,7 @@ const DIALOG = {
   resend_email: { title: "Send Email Again?", confirm: "Yes, Send Again" },
 };
 
-const EMAIL_STATE_LABELS: Record<DecisionEmailState, string> = {
+const EMAIL_STATE_LABELS: Record<EmailState, string> = {
   sent: "Email sent",
   sending: "Sending email…",
   failed: "Email failed",
@@ -649,7 +649,7 @@ export function AdminConsoleClient({
   }
 
   /** What to tell the organizer if a status was saved but its email did not go out. */
-  function emailProblem(email: DecisionEmailState | null): string | null {
+  function emailProblem(email: EmailState | null): string | null {
     if (email === "failed") {
       return "The email could not be sent. Use Send Email Again in the leaderboard.";
     }

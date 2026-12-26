@@ -30,6 +30,7 @@ export default async function TenantDashboardPage({
   searchParams: Promise<{
     submitted?: string;
     app?: string;
+    receipt?: string;
     emailVerified?: string;
   }>;
 }) {
@@ -175,6 +176,7 @@ export default async function TenantDashboardPage({
         emailJustVerified={sp.emailVerified === "1"}
         justSubmitted={sp.submitted === "1"}
         submittedAppId={sp.app ?? null}
+        receiptProblem={sp.receipt === "failed" || sp.receipt === "unknown" ? sp.receipt : null}
         requirePhoneVerification={asksForPhoneCode(tenant)}
         initialPhoneVerified={user.phoneNumberVerified}
         initialPhoneNumber={user.phoneNumber}

@@ -52,6 +52,8 @@ interface Props {
   emailJustVerified?: boolean;
   justSubmitted?: boolean;
   submittedAppId?: string | null;
+  /** Set when the receipt for that submission did not certainly go out. */
+  receiptProblem?: "failed" | "unknown" | null;
   requirePhoneVerification: boolean;
   initialPhoneVerified: boolean;
   initialPhoneNumber: string | null;
@@ -84,6 +86,7 @@ export function ApplicantDashboardClient({
   emailJustVerified = false,
   justSubmitted = false,
   submittedAppId = null,
+  receiptProblem = null,
   requirePhoneVerification,
   initialPhoneVerified,
   initialPhoneNumber,
@@ -333,10 +336,26 @@ export function ApplicantDashboardClient({
                 {submittedApp ? `: ${submittedApp.businessName}` : ""}!
               </strong>
               <div style={{ fontSize: 14, marginTop: 3 }}>
-                We emailed a confirmation receipt with your reference ID
-                {submittedAppId ? ` (${submittedAppId})` : ""} to{" "}
-                <strong>{userEmail}</strong>. You can still edit your entry
-                before the deadline.
+                {receiptProblem ? (
+                  <>
+                    Your entry is in, so don&apos;t submit it again.{" "}
+                    {receiptProblem === "failed"
+                      ? "We couldn't email you a receipt."
+                      : "We couldn't confirm that your receipt was emailed."}{" "}
+                    {submittedApp && (
+                      <>
+                        Keep your reference ID: <strong>{submittedApp.id}</strong>.{" "}
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    We emailed a confirmation receipt with your reference ID
+                    {submittedAppId ? ` (${submittedAppId})` : ""} to{" "}
+                    <strong>{userEmail}</strong>.{" "}
+                  </>
+                )}
+                You can still edit your entry before the deadline.
               </div>
             </div>
           </div>

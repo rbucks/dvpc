@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { Resend } from "resend";
 import { db } from "@/db";
 import { communicationLogs } from "@/db/schema";
@@ -36,22 +37,71 @@ const UNCLEAR_ERRORS = new Set<string>([
   "concurrent_idempotent_requests",
 ]);
 
-export async function sendEmail(params: SendEmailParams): Promise<{
-  ok: boolean;
-  provider: "resend" | "console";
-  error?: string;
-  /** Set on errors after which the email may still arrive. */
-  mayHaveArrived?: boolean;
-}> {
+/**
+ * The key for one email. The provider rejects a key it has seen with other text, so an email
+ * that has changed since the last try, such as a new alternate number, needs its own.
+ */
+export function deliveryKey(
+  key: string,
+  message: Pick<SendEmailParams, "to" | "subject" | "text" | "html">
+): string {
+  const text = createHash("sha256").update(JSON.stringify(message)).digest("hex");
+  return `${key}-${text.slice(0, 16)}`;
+}
+
+/** False on a deployed site without the email settings, where no email can go out. */
+export function canSendEmail(): boolean {
+  return Boolean(process.env.RESEND_API_KEY) || isLocal();
+}
+
+/**
+ * What the provider's refusal may leave in the log: the name of the error. Its message can
+ * repeat our text, which may hold a link.
+ */
+function describeEmailRefusal(name: unknown): string {
+  const known = typeof name === "string" && /^[a-z_]{1,40}$/i.test(name);
+  return `Resend refused the email${known ? ` (${name})` : ""}.`;
+}
+
+export type EmailResult =
+  | { ok: true }
+  /** `mayHaveArrived` is set when the email may have gone out after all. */
+  | { ok: false; mayHaveArrived: boolean };
+
+/** Never throws: the action an email belongs to is already saved. */
+export async function sendEmail(params: SendEmailParams): Promise<EmailResult> {
   const apiKey = process.env.RESEND_API_KEY;
   const from =
     process.env.RESEND_FROM_EMAIL ||
     "4CD Pitch Competition <noreply@4cdpitch.com>";
+  const log = async (
+    provider: "resend" | "console",
+    status: "sent" | "logged" | "failed",
+    errorMessage: string | null = null
+  ) => {
+    if (errorMessage) console.error(`[email] ${errorMessage}`);
+    try {
+      await writeLog({
+        tenantId: params.tenantId ?? null,
+        channel: "email",
+        provider,
+        recipient: params.to,
+        subject: params.subject,
+        body: params.text,
+        status,
+        errorMessage,
+      });
+    } catch {
+      // The database's error repeats the email, which may hold a link, so it isn't printed.
+      console.error("[email] An email could not be added to the message log.");
+    }
+  };
 
   if (apiKey) {
+    let error: { name?: unknown } | null;
     try {
       const resend = new Resend(apiKey);
-      const result = await resend.emails.send(
+      ({ error } = await resend.emails.send(
         {
           from,
           to: params.to,
@@ -60,72 +110,29 @@ export async function sendEmail(params: SendEmailParams): Promise<{
           text: params.text,
         },
         params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : undefined
-      );
-
-      if (result.error) {
-        await writeLog({
-          tenantId: params.tenantId ?? null,
-          channel: "email",
-          provider: "resend",
-          recipient: params.to,
-          subject: params.subject,
-          body: params.text,
-          status: "failed",
-          errorMessage: result.error.message,
-        });
-        return {
-          ok: false,
-          provider: "resend",
-          error: result.error.message,
-          mayHaveArrived: UNCLEAR_ERRORS.has(result.error.name),
-        };
-      }
-
-      await writeLog({
-        tenantId: params.tenantId ?? null,
-        channel: "email",
-        provider: "resend",
-        recipient: params.to,
-        subject: params.subject,
-        body: params.text,
-        status: "sent",
-      });
-      return { ok: true, provider: "resend" };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Unknown email error";
-      await writeLog({
-        tenantId: params.tenantId ?? null,
-        channel: "email",
-        provider: "resend",
-        recipient: params.to,
-        subject: params.subject,
-        body: params.text,
-        status: "failed",
-        errorMessage: message,
-      });
-      return { ok: false, provider: "resend", error: message, mayHaveArrived: true };
+      ));
+    } catch {
+      await log("resend", "failed", "No answer from Resend. The email may have been sent.");
+      return { ok: false, mayHaveArrived: true };
     }
+    if (error) {
+      await log("resend", "failed", describeEmailRefusal(error.name));
+      return { ok: false, mayHaveArrived: UNCLEAR_ERRORS.has(String(error.name)) };
+    }
+    await log("resend", "sent");
+    return { ok: true };
   }
 
-  // No email service. On a developer's machine the links are copied from the console. A
-  // deployment's log is read by others, so it never gets the message.
+  // No email service. On a developer's machine the links are copied from the console.
   if (isLocal()) {
     console.log(
       `\n[DEV EMAIL] To: ${params.to}\nSubject: ${params.subject}\n${params.text}\n`
     );
-  } else {
-    console.error("[email] Not sent: RESEND_API_KEY is not set.");
+    await log("console", "logged");
+    return { ok: true };
   }
-  await writeLog({
-    tenantId: params.tenantId ?? null,
-    channel: "email",
-    provider: "console",
-    recipient: params.to,
-    subject: params.subject,
-    body: params.text,
-    status: "logged",
-  });
-  return { ok: true, provider: "console" };
+  await log("resend", "failed", "Not sent: the RESEND_API_KEY setting is missing.");
+  return { ok: false, mayHaveArrived: false };
 }
 
 interface SendSmsParams {

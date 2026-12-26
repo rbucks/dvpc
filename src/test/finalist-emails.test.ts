@@ -170,13 +170,13 @@ describe("an email whose result is not known", () => {
     expect((await board()).emailState).toBe("unknown");
   });
 
-  it("includes one sent just before the message log failed", async () => {
+  it("control: does not include one that went out while the message log was down", async () => {
     await db.$client.query("ALTER TABLE communication_logs RENAME TO logs_away");
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const res = await promote();
       expect(res.status).toBe(200);
-      expect(res.json).toMatchObject({ emailed: false, email: "unknown" });
+      expect(res.json).toMatchObject({ emailed: true, email: "sent" });
       expect((await saved()).status).toBe("finalist");
     } finally {
       quiet.mockRestore();
