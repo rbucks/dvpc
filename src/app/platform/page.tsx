@@ -50,7 +50,6 @@ export default async function PlatformPage() {
         user={{
           name: user.name,
           email: user.email,
-          phoneNumberVerified: user.phoneNumberVerified,
           isSuperAdmin: user.isSuperAdmin,
         }}
         roles={{ isAdmin: true, isScreener: false, isJudge: false, isSuperAdmin: true }}

@@ -87,7 +87,6 @@ export default async function AccountPage({
         user={{
           name: user.name,
           email: user.email,
-          phoneNumberVerified: user.phoneNumberVerified,
           isSuperAdmin: user.isSuperAdmin,
         }}
         roles={{

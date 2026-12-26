@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { phoneVerifications, tenants } from "@/db/schema";
 import { whileSignedIn } from "@/lib/access";
 import { readJson } from "@/lib/request-body";
+import { PHONE_CODES_ON } from "@/lib/phone-codes";
 import { getCaller } from "@/lib/session";
 import {
   normalizePhoneToE164,
@@ -32,6 +33,9 @@ const secondsToWait = (since: number) =>
   Math.max(0, Math.ceil(OTP_RESEND_COOLDOWN_SECONDS - (Date.now() - since) / 1000));
 
 export async function POST(req: NextRequest) {
+  if (!PHONE_CODES_ON) {
+    return NextResponse.json({ error: "Phone numbers are not confirmed with codes." }, { status: 410 });
+  }
   const body = await readJson(req);
   const caller = await getCaller();
   if (!caller) {

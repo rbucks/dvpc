@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, applicationMembers, cycles } from "@/db/schema";
 import {
+  asksForPhoneCode,
   getCurrentUser,
   getCycleApplicationWindowStatus,
   getTenantBySlug,
@@ -129,7 +130,7 @@ export default async function EditApplicationPage({
         tenantName={tenant.name}
         colleges={tenant.colleges.map((c) => c.name)}
         deckTemplateUrl={tenant.marketingContent.deckTemplateUrl}
-        requirePhoneVerification={tenant.requirePhoneVerification}
+        requirePhoneVerification={asksForPhoneCode(tenant)}
         initialPhoneVerified={user.phoneNumberVerified}
         initialPhoneNumber={user.phoneNumber}
         user={user}

@@ -46,7 +46,6 @@ export async function GET(
       leadName: userTable.name,
       leadEmail: userTable.email,
       leadPhone: userTable.phoneNumber,
-      leadPhoneVerified: userTable.phoneNumberVerified,
     })
     .from(applications)
     .innerJoin(userTable, eq(applications.leadUserId, userTable.id))
@@ -69,7 +68,6 @@ export async function GET(
         leadName: r.leadName,
         leadEmail: r.leadEmail,
         leadPhone: r.leadPhone,
-        leadPhoneVerified: r.leadPhoneVerified,
         members,
       };
     })
@@ -83,7 +81,6 @@ export async function GET(
       "Lead Name",
       "Lead Email",
       "Lead Phone",
-      "Phone Verified",
       "College",
       "Enrollment Type",
       "Team Size",
@@ -104,7 +101,6 @@ export async function GET(
           a.leadName,
           a.leadEmail,
           a.leadPhone ?? "",
-          a.leadPhoneVerified ? "Yes" : "No",
           a.college,
           a.enrollmentType,
           a.members.length,

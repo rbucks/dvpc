@@ -1,9 +1,12 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import LoginPage from "@/app/login/page";
 import SignupPage from "@/app/signup/page";
 import VerifyPhonePage from "@/app/verify-phone/page";
 import { GET as shorthand } from "@/app/api/tenant-redirect/route";
 import { actAs, authRequest, BASE, call, cookieFrom, findProps, lastLink, makeTenant, PASSWORD, signUp, verifiedUser } from "./helpers";
+
+// Codes are turned off in the app. This keeps their code tested.
+vi.mock("@/lib/phone-codes", () => ({ PHONE_CODES_ON: true }));
 
 const ELSEWHERE = [
   "/\\evil.example", "//evil.example", "/%5Cevil.example", "/%255Cevil.example", "/%2Fevil.example", "/%252Fevil.example",

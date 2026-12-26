@@ -20,6 +20,7 @@ import {
   isValidTenantSlug,
   matchTenantSlugByCustomDomain,
 } from "@/lib/domain/tenant";
+import { PHONE_CODES_ON } from "@/lib/phone-codes";
 import { grantTenantAdmin, type Tx } from "@/lib/tenant-admins";
 
 export { getCycleApplicationWindowStatus, isFinalistActionLocked };
@@ -264,11 +265,15 @@ export async function getTenantUserRoles(
   };
 }
 
+/** Whether applicants to this school must confirm a phone number with a code. */
+export const asksForPhoneCode = (tenant: TenantRow) =>
+  PHONE_CODES_ON && tenant.requirePhoneVerification;
+
 export function isPhoneVerifiedForTenant(
   u: AppUser,
   tenant: TenantRow
 ): boolean {
-  if (!tenant.requirePhoneVerification) return true;
+  if (!asksForPhoneCode(tenant)) return true;
   return Boolean(u.phoneNumber && u.phoneNumberVerified);
 }
 

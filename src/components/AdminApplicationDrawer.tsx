@@ -37,7 +37,6 @@ interface DetailedApplication {
   leadName: string;
   leadEmail: string;
   leadPhone: string | null;
-  leadPhoneVerified: boolean;
   members: {
     id: string;
     fullName: string;
@@ -292,14 +291,7 @@ export function AdminApplicationDrawer({
                 <strong>Lead Applicant:</strong> {app.leadName} ({app.leadEmail})
               </div>
               <div>
-                <strong>Phone:</strong> {formatPhoneDisplay(app.leadPhone) || "—"}{" "}
-                <span
-                  className={
-                    app.leadPhoneVerified ? "portal-badge green" : "portal-badge amber"
-                  }
-                >
-                  {app.leadPhoneVerified ? "OTP Verified" : "Unverified"}
-                </span>
+                <strong>Phone:</strong> {formatPhoneDisplay(app.leadPhone) || "—"}
               </div>
               <div>
                 <strong>College &amp; Enrollment:</strong> {app.college} ·{" "}

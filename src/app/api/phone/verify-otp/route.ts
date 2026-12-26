@@ -4,6 +4,7 @@ import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { phoneVerifications, user as userTable } from "@/db/schema";
 import { whileSignedIn } from "@/lib/access";
 import { readJson } from "@/lib/request-body";
+import { PHONE_CODES_ON } from "@/lib/phone-codes";
 import { getCaller } from "@/lib/session";
 import type { Tx } from "@/lib/tenant-admins";
 import {
@@ -21,6 +22,9 @@ const bodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  if (!PHONE_CODES_ON) {
+    return NextResponse.json({ error: "Phone numbers are not confirmed with codes." }, { status: 410 });
+  }
   const body = await readJson(req);
   const caller = await getCaller();
   if (!caller) {

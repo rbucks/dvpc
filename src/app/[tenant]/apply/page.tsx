@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
 import {
+  asksForPhoneCode,
   getActiveCycleForTenant,
   getCurrentUser,
   getCycleApplicationWindowStatus,
@@ -173,7 +174,7 @@ export default async function ApplyPage({
         tenantName={tenant.name}
         colleges={tenant.colleges.map((c) => c.name)}
         deckTemplateUrl={tenant.marketingContent.deckTemplateUrl}
-        requirePhoneVerification={tenant.requirePhoneVerification}
+        requirePhoneVerification={asksForPhoneCode(tenant)}
         initialPhoneVerified={user.phoneNumberVerified}
         initialPhoneNumber={user.phoneNumber}
         user={user}

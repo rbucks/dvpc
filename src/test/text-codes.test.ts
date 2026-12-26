@@ -4,6 +4,9 @@ import { POST as verifyOtp } from "@/app/api/phone/verify-otp/route";
 import { GET as messages } from "@/app/api/tenants/[tenant]/admin/messages/route";
 import { call, db, eq, makeCycle, makeRole, makeTenant, s, signUp, verifiedUser } from "./helpers";
 
+// Codes are turned off in the app. This keeps their code tested.
+vi.mock("@/lib/phone-codes", () => ({ PHONE_CODES_ON: true }));
+
 const PHONE = "+19255550177";
 const none = {} as Record<string, never>;
 type User = Awaited<ReturnType<typeof signUp>>;

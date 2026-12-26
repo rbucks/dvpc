@@ -135,7 +135,6 @@ export default async function AdminPage({
           name: tenant.name,
           shortName: tenant.shortName,
           customDomain: tenant.customDomain,
-          requirePhoneVerification: tenant.requirePhoneVerification,
           theme: {
             primary: tenant.theme.primary,
             secondary: tenant.theme.secondary,

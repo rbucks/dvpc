@@ -8,6 +8,7 @@ import {
   screeningScores,
 } from "@/db/schema";
 import {
+  asksForPhoneCode,
   getActiveCycleForTenant,
   getCurrentUser,
   getTenantBySlug,
@@ -174,7 +175,7 @@ export default async function TenantDashboardPage({
         emailJustVerified={sp.emailVerified === "1"}
         justSubmitted={sp.submitted === "1"}
         submittedAppId={sp.app ?? null}
-        requirePhoneVerification={tenant.requirePhoneVerification}
+        requirePhoneVerification={asksForPhoneCode(tenant)}
         initialPhoneVerified={user.phoneNumberVerified}
         initialPhoneNumber={user.phoneNumber}
         activeCycle={

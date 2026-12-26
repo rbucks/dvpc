@@ -17,7 +17,6 @@ const patchSettingsSchema = z.object({
   name: z.string().min(2).max(120).optional(),
   shortName: z.string().min(2).max(40).optional(),
   customDomain: z.string().max(200).optional().nullable(),
-  requirePhoneVerification: z.boolean().optional(),
   theme: z.record(z.string(), z.unknown()).optional(),
   colleges: z
     .array(
@@ -88,9 +87,6 @@ export async function PATCH(
           }
           updates.customDomain = customDomain;
         }
-      }
-      if (parsed.requirePhoneVerification !== undefined) {
-        updates.requirePhoneVerification = parsed.requirePhoneVerification;
       }
       if (parsed.theme) {
         updates.theme = { ...saved.theme, ...parsed.theme } as typeof saved.theme;

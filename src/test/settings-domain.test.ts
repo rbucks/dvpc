@@ -1,5 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { PATCH } from "@/app/api/tenants/[tenant]/admin/settings/route";
+import { DEFAULT_4CD_THEME } from "@/lib/domain/tenant";
 import { call, db, eq, makeCycle, makeRole, makeTenant, s, verifiedUser } from "./helpers";
 
 type User = Awaited<ReturnType<typeof verifiedUser>>;
@@ -29,8 +30,8 @@ const stored = async () =>
 
 it.each(["cycleAdmin", "schoolAdmin"])("a %s cannot set, change or clear the domain", async (who) => {
   for (const customDomain of [`other${n}.example.com`, "", null]) {
-    const res = await save(organizers[who], { customDomain, requirePhoneVerification: true });
-    expect(await stored()).toMatchObject({ customDomain: domain, requirePhoneVerification: false });
+    const res = await save(organizers[who], { customDomain, theme: { primary: "#123456" } });
+    expect(await stored()).toMatchObject({ customDomain: domain, theme: DEFAULT_4CD_THEME });
     expect(res.status).toBe(403);
     expect(res.json.error).toMatch(/super-admin/);
   }
@@ -42,13 +43,13 @@ it.each(["cycleAdmin", "schoolAdmin"])("a %s cannot set, change or clear the dom
 it.each(["cycleAdmin", "schoolAdmin"])("a %s still saves everything else", async (who) => {
   for (const same of [domain, ` ${domain.toUpperCase()} `, undefined]) {
     const res = await save(organizers[who], {
-      customDomain: same, requirePhoneVerification: true, theme: { primary: "#123456" },
+      customDomain: same, theme: { primary: "#123456" },
     });
     expect(res.status).toBe(200);
     expect(res.json.tenant.customDomain).toBe(domain);
   }
   expect(await stored()).toMatchObject({
-    customDomain: domain, requirePhoneVerification: true, theme: { primary: "#123456" },
+    customDomain: domain, theme: { primary: "#123456" },
   });
   await db.update(s.tenants).set({ customDomain: null }).where(eq(s.tenants.slug, slug));
   expect((await save(organizers[who], { customDomain: null })).status).toBe(200);

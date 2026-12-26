@@ -38,7 +38,6 @@ export async function GET(
       leadName: userTable.name,
       leadEmail: userTable.email,
       leadPhone: userTable.phoneNumber,
-      leadPhoneVerified: userTable.phoneNumberVerified,
     })
     .from(applications)
     .innerJoin(userTable, eq(applications.leadUserId, userTable.id))
@@ -88,7 +87,6 @@ export async function GET(
       leadName: row.leadName,
       leadEmail: row.leadEmail,
       leadPhone: row.leadPhone,
-      leadPhoneVerified: row.leadPhoneVerified,
       members,
       screeningReviews: screeningRows,
     },

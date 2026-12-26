@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatPhoneDisplay } from "@/lib/domain/phone";
+import { PHONE_CODES_ON } from "@/lib/phone-codes";
+import { PhoneField } from "@/components/PhoneField";
 import { PhoneVerificationGate } from "@/components/PhoneVerificationGate";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 
@@ -68,8 +70,10 @@ export function AccountClient({
   const [showOtpGate, setShowOtpGate] = useState(
     !initialUser.phoneNumberVerified
   );
+  const savedPhone = formatPhoneDisplay(phoneNumber);
+  const [phone, setPhone] = useState(savedPhone);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -83,14 +87,19 @@ export function AccountClient({
         city,
         defaultCollege,
         enrollmentType,
+        // Only a number that was edited here, so an open page cannot bring back an old one.
+        ...(phone.trim() !== savedPhone && { phoneNumber: phone }),
       }),
-    });
+    }).catch(() => null);
+    const data = await res?.json().catch(() => null);
     setSaving(false);
-    if (res.ok) {
-      setMessage("Profile saved.");
+    if (res?.ok) {
+      setPhoneNumber(data.user.phoneNumber);
+      setPhone(formatPhoneDisplay(data.user.phoneNumber));
+      setMessage({ text: "Profile saved.", failed: false });
       router.refresh();
     } else {
-      setMessage("Could not save profile.");
+      setMessage({ text: data?.error || "Could not save profile.", failed: true });
     }
   }
 
@@ -123,7 +132,7 @@ export function AccountClient({
         justVerified={emailJustVerified}
       />
 
-      <div className="portal-two-col" style={{ gap: 24, alignItems: "start" }}>
+      <div className={PHONE_CODES_ON ? "portal-two-col" : undefined} style={{ gap: 24, alignItems: "start" }}>
         <div className="portal-card">
           <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: "0 0 16px" }}>
             Profile Details
@@ -187,9 +196,13 @@ export function AccountClient({
                 <option value="non_credit">Non-credit Comm Ed</option>
               </select>
             </div>
+            {!PHONE_CODES_ON && <PhoneField value={phone} onChange={setPhone} />}
             {message && (
-              <div style={{ fontSize: 14, color: "var(--green-deep)", fontWeight: 600 }}>
-                {message}
+              <div
+                role="status"
+                style={{ fontSize: 14, color: message.failed ? "#991b1b" : "var(--green-deep)", fontWeight: 600 }}
+              >
+                {message.text}
               </div>
             )}
             <button type="submit" disabled={saving} className="cta-btn">
@@ -198,40 +211,42 @@ export function AccountClient({
           </form>
         </div>
 
-        <div style={{ display: "grid", gap: 20 }}>
-          {phoneVerified && !showOtpGate ? (
-            <div className="portal-card" style={{ borderColor: "var(--green)", background: "var(--sage-soft)" }}>
-              <div className="portal-badge green" style={{ marginBottom: 10 }}>
-                Verified via SMS OTP
+        {PHONE_CODES_ON && (
+          <div style={{ display: "grid", gap: 20 }}>
+            {phoneVerified && !showOtpGate ? (
+              <div className="portal-card" style={{ borderColor: "var(--green)", background: "var(--sage-soft)" }}>
+                <div className="portal-badge green" style={{ marginBottom: 10 }}>
+                  Verified via SMS OTP
+                </div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "var(--navy)" }}>
+                  {formatPhoneDisplay(phoneNumber)}
+                </div>
+                <p style={{ fontSize: 14, color: "var(--ink-2)", margin: "8px 0 14px" }}>
+                  Your mobile number is confirmed for pitch competition applications.
+                </p>
+                <button
+                  type="button"
+                  className="cta-btn ghost sm"
+                  onClick={() => setShowOtpGate(true)}
+                >
+                  Update / re-verify number
+                </button>
               </div>
-              <div style={{ fontSize: 22, fontWeight: 800, color: "var(--navy)" }}>
-                {formatPhoneDisplay(phoneNumber)}
-              </div>
-              <p style={{ fontSize: 14, color: "var(--ink-2)", margin: "8px 0 14px" }}>
-                Your mobile number is confirmed for pitch competition applications.
-              </p>
-              <button
-                type="button"
-                className="cta-btn ghost sm"
-                onClick={() => setShowOtpGate(true)}
-              >
-                Update / re-verify number
-              </button>
-            </div>
-          ) : (
-            <PhoneVerificationGate
-              tenantId={tenantId ?? undefined}
-              tenantSlug={tenantSlug ?? undefined}
-              initialPhone={phoneNumber}
-              onVerified={(p) => {
-                setPhoneNumber(p);
-                setPhoneVerified(true);
-                setShowOtpGate(false);
-                router.refresh();
-              }}
-            />
-          )}
-        </div>
+            ) : (
+              <PhoneVerificationGate
+                tenantId={tenantId ?? undefined}
+                tenantSlug={tenantSlug ?? undefined}
+                initialPhone={phoneNumber}
+                onVerified={(p) => {
+                  setPhoneNumber(p);
+                  setPhoneVerified(true);
+                  setShowOtpGate(false);
+                  router.refresh();
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       <div className="portal-two-col" style={{ gap: 24 }}>

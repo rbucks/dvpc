@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUp } from "@/lib/auth-client";
 import { MAX_NAME_LENGTH } from "@/lib/domain/names";
+import { PHONE_CODES_ON } from "@/lib/phone-codes";
 import type { TenantTheme } from "@/lib/domain/tenant";
+import { PhoneField } from "@/components/PhoneField";
 import { themeToCssVars } from "@/components/TenantThemeStyle";
 
 interface SignupClientProps {
@@ -35,6 +37,7 @@ export function SignupClient({
   const [password, setPassword] = useState("");
   const [defaultCollege, setDefaultCollege] = useState(colleges[0] ?? "");
   const [enrollmentType, setEnrollmentType] = useState("credit");
+  const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,6 +52,7 @@ export function SignupClient({
         password,
         defaultCollege: defaultCollege.trim() || undefined,
         enrollmentType,
+        phone,
       } as Parameters<typeof signUp.email>[0]);
 
       if (res.error) {
@@ -56,7 +60,7 @@ export function SignupClient({
         return;
       }
 
-      router.push(`/verify-phone?${querySuffix}`);
+      router.push(PHONE_CODES_ON ? `/verify-phone?${querySuffix}` : nextUrl);
       router.refresh();
     } catch {
       setError("Signup failed. Please try again.");
@@ -123,7 +127,7 @@ export function SignupClient({
       <main style={{ maxWidth: 520, margin: "48px auto", padding: "0 20px" }}>
         <div className="portal-card">
           <div className="mono-tag" style={{ marginBottom: 8 }}>
-            Step 1 of 2 · Create account
+            Create account
           </div>
           <h1
             className="font-display"
@@ -137,9 +141,7 @@ export function SignupClient({
             Applicant Sign Up
           </h1>
           <p style={{ fontSize: 15, color: "var(--ink-2)", margin: "0 0 22px" }}>
-            Your persistent account carries across competition years. Next,
-            we&apos;ll confirm your mobile phone number with a quick SMS code
-            before you apply.
+            Your persistent account carries across competition years.
           </p>
 
           {error && (
@@ -251,13 +253,15 @@ export function SignupClient({
               </div>
             </div>
 
+            <PhoneField value={phone} onChange={setPhone} />
+
             <button
               type="submit"
               disabled={loading}
               className="cta-btn lg"
               style={{ width: "100%", marginTop: 6 }}
             >
-              {loading ? "Creating account..." : "Continue to Phone Verification →"}
+              {loading ? "Creating account..." : "Create Account →"}
             </button>
           </form>
 

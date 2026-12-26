@@ -1,9 +1,12 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { POST as sendOtp } from "@/app/api/phone/send-otp/route";
 import { POST as verifyOtp } from "@/app/api/phone/verify-otp/route";
 import {
   call, cookieFrom, db, eq, hold, ownerPaths, s, signUp,
 } from "./helpers";
+
+// Codes are turned off in the app. This keeps their code tested.
+vi.mock("@/lib/phone-codes", () => ({ PHONE_CODES_ON: true }));
 
 const PHONE = "+19255550188";
 const SLOW_PHONE = "+19255550199";

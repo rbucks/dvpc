@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm";
 import { user as userTable } from "@/db/schema";
 import { whileSignedIn } from "@/lib/access";
 import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
+import { parseOptionalPhone } from "@/lib/domain/phone";
+import { clearPhone } from "@/lib/phone-lock";
 import { readJson } from "@/lib/request-body";
 import { getCaller } from "@/lib/session";
 
@@ -17,7 +19,7 @@ const profileSchema = z.object({
     .enum(["credit", "dual_enrollment", "non_credit"])
     .optional()
     .nullable(),
-  clearPhone: z.boolean().optional(),
+  phoneNumber: z.string().nullable().optional(),
 });
 
 export async function PATCH(req: NextRequest) {
@@ -49,15 +51,21 @@ export async function PATCH(req: NextRequest) {
   if (parsed.enrollmentType !== undefined)
     updates.enrollmentType = parsed.enrollmentType || null;
 
-  if (parsed.clearPhone) {
-    updates.phoneNumber = null;
-    updates.phoneNumberVerified = false;
-    updates.phoneVerifiedAt = null;
+  let phone: string | null | undefined;
+  if (parsed.phoneNumber !== undefined) {
+    const read = parseOptionalPhone(parsed.phoneNumber);
+    if ("error" in read) return NextResponse.json({ error: read.error }, { status: 400 });
+    phone = read.number;
   }
 
   const result = await whileSignedIn(
     caller,
-    async (tx) => {
+    async (tx, current) => {
+      // A new number is one nobody has confirmed. The same number keeps its mark.
+      if (phone !== undefined && phone !== current.phoneNumber) {
+        await clearPhone(tx, current.id);
+        updates.phoneNumber = phone;
+      }
       const [updated] = await tx
         .update(userTable)
         .set(updates)

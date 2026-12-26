@@ -13,6 +13,7 @@ import {
 import { sendEmail } from "@/lib/comms";
 import { html } from "@/lib/domain/email-html";
 import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
+import { parseOptionalPhone } from "@/lib/domain/phone";
 import { safeNextPath } from "@/lib/domain/safe-next";
 import { clearPhone, deletePhoneCodes, NO_PHONE } from "@/lib/phone-lock";
 import { authSecret, setting } from "@/lib/settings";
@@ -63,6 +64,19 @@ function withCleanName<T extends { name?: string }>(data: T): T {
 }
 
 /**
+ * The phone number typed at sign-up. It arrives as "phone", because "phoneNumber" is closed
+ * to requests: the library's own update route would save it without the checks in
+ * /api/account/profile.
+ */
+function phoneFromSignUp(body: unknown): { phoneNumber?: string | null } {
+  const phone = (body as { phone?: unknown } | undefined)?.phone;
+  if (phone === undefined) return {};
+  const parsed = parseOptionalPhone(phone);
+  if ("error" in parsed) throw new APIError("BAD_REQUEST", { message: parsed.error });
+  return { phoneNumber: parsed.number };
+}
+
+/**
  * Stops an auth request whose return address could lead to another site. better-auth has a
  * check of its own, but lets "/..//evil.com" through and then sends people to "//evil.com"
  * when a link is out of date. It also refuses full addresses of other sites, so only the
@@ -99,7 +113,14 @@ export const auth = betterAuth({
       create: { before: async (_session, ctx) => mayCreateSession(ctx?.path) },
     },
     user: {
-      create: { before: async (data) => ({ data: withCleanName(data) }) },
+      create: {
+        before: async (data, ctx) => ({
+          data: {
+            ...withCleanName(data),
+            ...(ctx?.path === "/sign-up/email" ? phoneFromSignUp(ctx.body) : {}),
+          },
+        }),
+      },
       update: {
         // During a magic link the only account update is the one that marks an unverified
         // address as verified, after the plugin has deleted its passwords and sessions.
@@ -174,13 +195,13 @@ export const auth = betterAuth({
         tenantId: NO_TENANT,
         to: user.email,
         subject: "Verify your email — Pitch Competition Portal",
-        text: `Hello,\n\nPlease verify your email address so application receipts and competition updates reach your inbox:\n\n${url}\n\nOpen this link in the browser you signed up with. If you open it anywhere else, we clear the password for your security, and you can set a new one with "Forgot password".\n`,
+        text: `Hello,\n\nPlease verify your email address so application receipts and competition updates reach your inbox:\n\n${url}\n\nOpen this link in the browser you signed up with. If you open it anywhere else, we clear the password and any phone number for your security. You can set a new password with "Forgot password" and add the number again on your account page.\n`,
         html: html`<div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0e1d2c">
           <h2 style="color:#1a3a6c;margin-top:0">Verify your email address</h2>
           <p>Hello,</p>
           <p>Confirm your email address so application receipts and finalist announcements reach your inbox.</p>
           <p style="margin:24px 0"><a href="${url}" style="background:#01775b;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;display:inline-block">Verify Email →</a></p>
-          <p style="font-size:13px;color:#6b7787">Open this link in the browser you signed up with. If you open it anywhere else, we clear the password for your security, and you can set a new one with "Forgot password".</p>
+          <p style="font-size:13px;color:#6b7787">Open this link in the browser you signed up with. If you open it anywhere else, we clear the password and any phone number for your security. You can set a new password with "Forgot password" and add the number again on your account page.</p>
           <p style="font-size:13px;color:#6b7787">Or copy this link: ${url}</p>
         </div>`,
       });

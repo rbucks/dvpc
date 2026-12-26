@@ -13,7 +13,6 @@ interface PortalNavProps {
   user: {
     name: string;
     email: string;
-    phoneNumberVerified?: boolean;
     isSuperAdmin?: boolean;
   } | null;
   roles?: {
@@ -182,7 +181,6 @@ export function PortalNav({
                 }}
               >
                 {user.name.split(" ")[0]}
-                {user.phoneNumberVerified ? " ✓" : " • Verify"}
               </Link>
               <button
                 type="button"

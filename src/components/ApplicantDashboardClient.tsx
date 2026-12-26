@@ -618,7 +618,7 @@ export function ApplicantDashboardClient({
                         : ""}
                       . Keep your pitch deck ready — if a finalist withdraws
                       before event day, organizers will promote you and notify
-                      you immediately by email and SMS.
+                      you immediately by email.
                     </p>
                   </div>
                 )}

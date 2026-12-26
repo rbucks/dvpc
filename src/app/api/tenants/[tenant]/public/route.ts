@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { cycles, applications, applicationMembers } from "@/db/schema";
-import { getActiveCycleForTenant, getTenantBySlug } from "@/lib/session";
+import { asksForPhoneCode, getActiveCycleForTenant, getTenantBySlug } from "@/lib/session";
 import { formatFounderNames } from "@/lib/domain/results";
 
 export const runtime = "nodejs";
@@ -102,7 +102,7 @@ export async function GET(
       theme: tenant.theme,
       colleges: tenant.colleges,
       marketingContent: tenant.marketingContent,
-      requirePhoneVerification: tenant.requirePhoneVerification,
+      requirePhoneVerification: asksForPhoneCode(tenant),
     },
     activeCycle,
     cycles: allCycles,

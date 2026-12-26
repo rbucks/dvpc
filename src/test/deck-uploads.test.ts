@@ -18,6 +18,9 @@ import {
 } from "./helpers";
 import { finish, makePdf, removeIncoming, send, sendDeck, start, uploadDeck, type Kind } from "./upload-steps";
 
+// Codes are turned off in the app. This keeps their code tested.
+vi.mock("@/lib/phone-codes", () => ({ PHONE_CODES_ON: true }));
+
 type User = Awaited<ReturnType<typeof verifiedUser>>;
 type App = Awaited<ReturnType<typeof makeApp>>;
 type Bytes = Uint8Array<ArrayBuffer>;

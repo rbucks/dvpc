@@ -53,7 +53,6 @@ interface TenantData {
   name: string;
   shortName: string;
   customDomain: string | null;
-  requirePhoneVerification: boolean;
   theme: { primary: string; secondary: string };
 }
 
@@ -74,7 +73,6 @@ interface AppRow {
   leadName: string;
   leadEmail: string;
   leadPhone: string | null;
-  leadPhoneVerified: boolean;
   members: { fullName: string; email: string }[];
 }
 
@@ -372,7 +370,6 @@ export function AdminConsoleClient({
   const [primaryColor, setPrimaryColor] = useState(tenant.theme.primary);
   const [secondaryColor, setSecondaryColor] = useState(tenant.theme.secondary);
   const [customDomain, setCustomDomain] = useState(tenant.customDomain || "");
-  const [reqPhone, setReqPhone] = useState(tenant.requirePhoneVerification);
 
   // Create cycle form
   const [newYear, setNewYear] = useState(String(cycle.year + 1));
@@ -842,7 +839,6 @@ export function AdminConsoleClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...(canEditDomain ? { customDomain: customDomain.trim() || null } : {}),
-        requirePhoneVerification: reqPhone,
         theme: { primary: primaryColor, secondary: secondaryColor },
       }),
     });
@@ -1270,7 +1266,7 @@ export function AdminConsoleClient({
                 <tr style={{ borderBottom: "2px solid var(--navy)", textAlign: "left", fontFamily: "var(--narrow)", textTransform: "uppercase", fontSize: 12, color: "var(--ink-3)" }}>
                   <th style={{ padding: "10px 8px" }}>Business</th>
                   <th style={{ padding: "10px 8px" }}>Lead Applicant</th>
-                  <th style={{ padding: "10px 8px" }}>Verified Phone</th>
+                  <th style={{ padding: "10px 8px" }}>Phone</th>
                   <th style={{ padding: "10px 8px" }}>College</th>
                   <th style={{ padding: "10px 8px" }}>Deck</th>
                   <th style={{ padding: "10px 8px" }}>Status</th>
@@ -1301,9 +1297,6 @@ export function AdminConsoleClient({
                     </td>
                     <td style={{ padding: "10px 8px" }}>
                       <div>{formatPhoneDisplay(a.leadPhone) || "—"}</div>
-                      <span className={a.leadPhoneVerified ? "portal-badge green" : "portal-badge amber"}>
-                        {a.leadPhoneVerified ? "OTP Verified" : "Unverified"}
-                      </span>
                     </td>
                     <td style={{ padding: "10px 8px" }}>{a.college}</td>
                     <td style={{ padding: "10px 8px" }} onClick={(e) => e.stopPropagation()}>
@@ -1925,10 +1918,6 @@ export function AdminConsoleClient({
                 <input type="color" className="portal-input" style={{ height: 42, padding: 4 }} value={secondaryColor} onChange={(e) => setSecondaryColor(e.target.value)} />
               </div>
             </div>
-            <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
-              <input type="checkbox" checked={reqPhone} onChange={(e) => setReqPhone(e.target.checked)} />
-              Require SMS OTP phone verification before applying
-            </label>
             <button type="submit" disabled={busy} className="cta-btn">
               Save Settings
             </button>
@@ -1936,10 +1925,10 @@ export function AdminConsoleClient({
 
           <div className="portal-card-bone" style={{ display: "grid", gap: 12 }}>
             <h2 className="font-display" style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}>
-              Recent Emails &amp; SMS OTP Logs
+              Recent Messages
             </h2>
             {logs.length === 0 ? (
-              <p style={{ fontSize: 14, color: "var(--ink-3)" }}>No emails or SMS messages recorded yet.</p>
+              <p style={{ fontSize: 14, color: "var(--ink-3)" }}>No messages recorded yet.</p>
             ) : (
               <div style={{ display: "grid", gap: 10, maxHeight: 500, overflowY: "auto" }}>
                 {logs.map((l) => (

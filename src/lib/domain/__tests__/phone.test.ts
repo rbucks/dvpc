@@ -24,6 +24,8 @@ describe("phone normalization and OTP hashing", () => {
     expect(normalizePhoneToE164("12345")).toBeNull();
     expect(normalizePhoneToE164("000-000-0000")).toBeNull();
     expect(normalizePhoneToE164("")).toBeNull();
+    expect(normalizePhoneToE164("+1 555 0199")).toBeNull();
+    expect(normalizePhoneToE164("+1 (925) 555-0199")).toBe("+19255550199");
   });
 
   it("formats US E.164 numbers cleanly", () => {

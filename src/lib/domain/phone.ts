@@ -15,6 +15,7 @@ export function normalizePhoneToE164(raw: string): string | null {
   const digits = trimmed.replace(/\D/g, "");
 
   if (hasPlus) {
+    if (digits.startsWith("1")) return normalizePhoneToE164(digits);
     // E.164 allows 7 to 15 digits after +, cannot start with 0
     if (/^[1-9]\d{6,14}$/.test(digits)) {
       return `+${digits}`;
@@ -39,6 +40,18 @@ export function normalizePhoneToE164(raw: string): string | null {
   }
 
   return null;
+}
+
+/** Reads an optional phone field. An empty one means no number. */
+export function parseOptionalPhone(raw: unknown): { number: string | null } | { error: string } {
+  if (raw === null || (typeof raw === "string" && !raw.trim())) return { number: null };
+  const number = typeof raw === "string" ? normalizePhoneToE164(raw) : null;
+  return number
+    ? { number }
+    : {
+        error:
+          "That phone number doesn't look right. Enter 10 digits, or + and the country code for a number outside the US. You can also leave it empty.",
+      };
 }
 
 export function formatPhoneDisplay(e164: string | null | undefined): string {

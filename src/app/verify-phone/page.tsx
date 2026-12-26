@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { safeNextPath } from "@/lib/domain/safe-next";
+import { PHONE_CODES_ON } from "@/lib/phone-codes";
 import { getCurrentUser, resolveTenantFromContext } from "@/lib/session";
 import { VerifyPhoneClient } from "@/components/VerifyPhoneClient";
 
@@ -21,6 +22,8 @@ export default async function VerifyPhonePage({
     sp.next,
     tenant ? `/${tenant.slug}/apply` : "/account"
   );
+
+  if (!PHONE_CODES_ON) redirect(safeNext);
 
   const user = await getCurrentUser();
   if (!user) {

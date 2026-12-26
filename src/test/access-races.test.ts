@@ -30,6 +30,9 @@ import {
 } from "./helpers";
 import { makePdf, removeIncoming, sendDeck } from "./upload-steps";
 
+// Codes are turned off in the app. This keeps their code tested.
+vi.mock("@/lib/phone-codes", () => ({ PHONE_CODES_ON: true }));
+
 type User = { id: string; email: string; cookie: string };
 type Role = "admin" | "judge" | "screener";
 let n = 0;
