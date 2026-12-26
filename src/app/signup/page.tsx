@@ -1,4 +1,5 @@
 import { safeNextPath } from "@/lib/domain/safe-next";
+import { listSchools } from "@/lib/schools";
 import { resolveTenantFromContext } from "@/lib/session";
 import { SignupClient } from "@/components/SignupClient";
 
@@ -27,7 +28,7 @@ export default async function SignupPage({
       tenantName={tenant?.name ?? "Pitch Competition Portal"}
       logoUrl={tenant?.theme.logoLightUrl ?? null}
       theme={tenant?.theme ?? null}
-      colleges={tenant ? tenant.colleges.map((c) => c.name) : []}
+      schools={await listSchools()}
     />
   );
 }

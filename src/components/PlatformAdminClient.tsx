@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SchoolListEditor } from "@/components/SchoolListEditor";
+import type { SchoolEntry } from "@/lib/schools";
 
 interface TenantSummary {
   id: string;
@@ -15,7 +17,13 @@ interface TenantSummary {
   cycleCount: number;
 }
 
-export function PlatformAdminClient({ initialTenants }: { initialTenants: TenantSummary[] }) {
+export function PlatformAdminClient({
+  initialTenants,
+  initialSchools,
+}: {
+  initialTenants: TenantSummary[];
+  initialSchools: SchoolEntry[];
+}) {
   const router = useRouter();
   const [tenants, setTenants] = useState(initialTenants);
   const [slug, setSlug] = useState("");
@@ -208,6 +216,8 @@ export function PlatformAdminClient({ initialTenants }: { initialTenants: Tenant
           </form>
         </div>
       </div>
+
+      <SchoolListEditor initialSchools={initialSchools} />
     </main>
   );
 }

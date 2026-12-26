@@ -514,7 +514,7 @@ export function ApplicantDashboardClient({
                         color: "var(--ink-3)",
                       }}
                     >
-                      {app.college}
+                      {app.college || "No college chosen yet"}
                       {app.initialDeckSlideCount
                         ? ` · Initial deck: ${app.initialDeckSlideCount} slides`
                         : ""}

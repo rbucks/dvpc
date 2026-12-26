@@ -54,7 +54,8 @@ const patchSchema = z.object({
     .string()
     .max(8000, "Rationale must be 8,000 characters or fewer.")
     .optional(),
-  college: z.string().min(1, "Select a primary college.").max(160).optional(),
+  // May be empty in a draft. Submitting checks it.
+  college: z.string().max(160).optional(),
   enrollmentType: z.enum(["credit", "dual_enrollment", "non_credit"]).optional(),
   courseEnrolledConfirmed: z.boolean().optional(),
   isExistingBusiness: z.boolean().optional(),

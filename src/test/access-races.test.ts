@@ -6,6 +6,7 @@ import * as profile from "@/app/api/account/profile/route";
 import * as accept from "@/app/api/invites/[token]/accept/route";
 import * as sendOtp from "@/app/api/phone/send-otp/route";
 import * as verifyOtp from "@/app/api/phone/verify-otp/route";
+import * as schools from "@/app/api/platform/schools/route";
 import * as platform from "@/app/api/platform/tenants/route";
 import * as adminApp from "@/app/api/tenants/[tenant]/admin/applications/[id]/route";
 import * as cyclesRoute from "@/app/api/tenants/[tenant]/admin/cycles/route";
@@ -162,6 +163,16 @@ const cases: Record<string, Case> = {
       body: { slug: `${w.p.tenant}-new`, name: "New School", shortName: "New" },
     }),
   },
+  ["platform/schools POST"]: {
+    who: "super",
+    request: (w) => ({ handler: schools.POST, body: { name: `School of ${w.p.tenant}` } }),
+  },
+  ["platform/schools PATCH"]: {
+    who: "super",
+    request: () => ({
+      handler: schools.PATCH, method: "PATCH", body: { action: "use", id: "school_4cd", isActive: false },
+    }),
+  },
   [`${T}/admin/finalists POST, set_status`]: finalistAction((w) => ({
     action: "set_status", applicationId: w.submitted.id, status: "finalist",
   })),
@@ -294,7 +305,7 @@ const cases: Record<string, Case> = {
 const TABLES = [
   s.user, s.phoneVerifications, s.tenants, s.tenantMemberships, s.cycles, s.cycleRoles,
   s.applications, s.applicationMembers, s.screeningAssignments, s.screeningScores, s.judgeScores,
-  s.judgeRecusals, s.deckUploads,
+  s.judgeRecusals, s.deckUploads, s.schoolOptions,
 ];
 /** Everything these routes can change, so a refused request can be shown to change nothing. */
 const contents = async () =>

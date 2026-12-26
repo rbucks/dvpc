@@ -15,7 +15,9 @@ import { html } from "@/lib/domain/email-html";
 import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
 import { parseOptionalPhone } from "@/lib/domain/phone";
 import { safeNextPath } from "@/lib/domain/safe-next";
+import { SCHOOL_NOT_LISTED } from "@/lib/domain/schools";
 import { clearPhone, deletePhoneCodes, NO_PHONE } from "@/lib/phone-lock";
+import { isListedSchool } from "@/lib/schools";
 import { authSecret, setting } from "@/lib/settings";
 import { trustedOriginsFor } from "@/lib/trusted-origins";
 
@@ -82,8 +84,7 @@ function phoneFromSignUp(body: unknown): { phoneNumber?: string | null } {
  * when a link is out of date. It also refuses full addresses of other sites, so only the
  * path of a full address is checked here.
  */
-const checkReturnAddress = createAuthMiddleware(async (ctx) => {
-  const sent = { ...ctx.query, ...ctx.body };
+function checkReturnAddress(sent: Record<string, unknown>) {
   for (const field of ["callbackURL", "errorCallbackURL", "newUserCallbackURL", "redirectTo"]) {
     const address = sent[field];
     if (address === undefined || address === null) continue;
@@ -92,6 +93,28 @@ const checkReturnAddress = createAuthMiddleware(async (ctx) => {
       throw new APIError("FORBIDDEN", { message: "That return address is not allowed." });
     }
   }
+}
+
+/**
+ * Sign-up takes a school from the list, or none. The library's own update route takes none:
+ * the account page saves through /api/account/profile, which lets someone keep an old text.
+ */
+async function checkSchool(path: string, school: unknown) {
+  if (path === "/update-user" && school !== undefined) {
+    throw new APIError("BAD_REQUEST", {
+      message: "Please change your school on the account page.",
+    });
+  }
+  if (path !== "/sign-up/email" || school === undefined || school === null || school === "") return;
+  if (!(await isListedSchool(school))) {
+    throw new APIError("BAD_REQUEST", { message: SCHOOL_NOT_LISTED });
+  }
+}
+
+// Runs before the library opens a transaction, so the school check may use the pool.
+const checkRequest = createAuthMiddleware(async (ctx) => {
+  checkReturnAddress({ ...ctx.query, ...ctx.body });
+  await checkSchool(ctx.path, ctx.body?.defaultCollege);
 });
 
 /*
@@ -107,7 +130,7 @@ const MAGIC_LINK_PATH = "/magic-link/verify";
 
 export const auth = betterAuth({
   database: authDatabase,
-  hooks: { before: checkReturnAddress },
+  hooks: { before: checkRequest },
   databaseHooks: {
     session: {
       create: { before: async (_session, ctx) => mayCreateSession(ctx?.path) },

@@ -49,7 +49,8 @@ const createAppSchema = z.object({
     .max(8000, "Rationale must be 8,000 characters or fewer.")
     .optional()
     .default(""),
-  college: z.string().min(1, "Select a primary college.").max(160),
+  // May be empty in a draft. Submitting checks it.
+  college: z.string().max(160),
   enrollmentType: z.enum(["credit", "dual_enrollment", "non_credit"]),
   courseEnrolledConfirmed: z.boolean().optional().default(false),
   isExistingBusiness: z.boolean().optional().default(false),

@@ -13,7 +13,7 @@ interface AccountClientProps {
   tenantId?: string | null;
   tenantSlug?: string | null;
   tenantName?: string | null;
-  colleges: string[];
+  schools: string[];
   user: {
     id: string;
     name: string;
@@ -48,7 +48,7 @@ export function AccountClient({
   tenantId,
   tenantSlug,
   tenantName,
-  colleges,
+  schools,
   user: initialUser,
   emailJustVerified = false,
   applications,
@@ -57,9 +57,8 @@ export function AccountClient({
   const router = useRouter();
   const [name, setName] = useState(initialUser.name);
   const [city, setCity] = useState(initialUser.city || "");
-  const [defaultCollege, setDefaultCollege] = useState(
-    initialUser.defaultCollege || colleges[0] || ""
-  );
+  const [savedSchool, setSavedSchool] = useState(initialUser.defaultCollege || "");
+  const [school, setSchool] = useState(savedSchool);
   const [enrollmentType, setEnrollmentType] = useState(
     initialUser.enrollmentType || "credit"
   );
@@ -85,21 +84,26 @@ export function AccountClient({
       body: JSON.stringify({
         name,
         city,
-        defaultCollege,
         enrollmentType,
-        // Only a number that was edited here, so an open page cannot bring back an old one.
+        // Only a school or number that was edited here, so an open page cannot bring back
+        // an old one.
+        ...(school !== savedSchool && { defaultCollege: school }),
         ...(phone.trim() !== savedPhone && { phoneNumber: phone }),
       }),
     }).catch(() => null);
     const data = await res?.json().catch(() => null);
     setSaving(false);
     if (res?.ok) {
+      setSavedSchool(data.user.defaultCollege || "");
+      setSchool(data.user.defaultCollege || "");
       setPhoneNumber(data.user.phoneNumber);
       setPhone(formatPhoneDisplay(data.user.phoneNumber));
       setMessage({ text: "Profile saved.", failed: false });
       router.refresh();
     } else {
       setMessage({ text: data?.error || "Could not save profile.", failed: true });
+      // The list of schools may have changed since this page was opened.
+      router.refresh();
     }
   }
 
@@ -157,32 +161,27 @@ export function AccountClient({
               />
             </div>
             <div>
-              <label className="portal-label">
-                {colleges.length > 0 ? "Default college / campus" : "School / campus"}
+              <label htmlFor="school" className="portal-label">
+                School / campus
               </label>
-              {colleges.length > 0 ? (
-                <select
-                  className="portal-select"
-                  value={defaultCollege}
-                  onChange={(e) => setDefaultCollege(e.target.value)}
-                >
-                  {defaultCollege && !colleges.includes(defaultCollege) && (
-                    <option value={defaultCollege}>{defaultCollege}</option>
-                  )}
-                  {colleges.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  className="portal-input"
-                  value={defaultCollege}
-                  onChange={(e) => setDefaultCollege(e.target.value)}
-                  placeholder="Your college or campus"
-                />
-              )}
+              <select
+                id="school"
+                className="portal-select"
+                value={school}
+                onChange={(e) => setSchool(e.target.value)}
+              >
+                {!schools.includes(school) && (
+                  <option value={school}>{school || "Choose your school"}</option>
+                )}
+                {savedSchool && savedSchool !== school && !schools.includes(savedSchool) && (
+                  <option value={savedSchool}>{savedSchool}</option>
+                )}
+                {schools.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="portal-label">Enrollment type</label>

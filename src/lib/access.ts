@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, asc, eq, gt, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { cycleRoles, session, tenantMemberships, tenants, user } from "@/db/schema";
+import { cycleRoles, schoolOptions, session, tenantMemberships, tenants, user } from "@/db/schema";
 import {
   getTenantUserRoles,
   ownActiveRoles,
@@ -21,6 +21,7 @@ import type { Tx } from "@/lib/tenant-admins";
  * LOCK ORDER. Every transaction in the app takes row locks in this order and skips what
  * it does not need. Keep to it, or two requests can deadlock:
  *
+ *   0. school_options   the whole table, only to edit the list of schools
  *   1. session          key share here; deleted when someone loses their sessions
  *   2. account          only the auth code (auth-database.ts, auth.ts)
  *   3. user             share, or no key update when the change is to the account itself
@@ -139,6 +140,24 @@ export async function whileSuperAdmin<T>(
 ): Promise<T | NextResponse> {
   return db.transaction(async (tx) => {
     const current = await lockCaller(tx, caller, "share");
+    if (!current) return signInAgain();
+    return current.emailVerified && current.isSuperAdmin ? write(tx) : forbidden();
+  });
+}
+
+/**
+ * Makes a super-admin's change to the list of schools. The list is held first, so these run
+ * one at a time. A rename changes other people's accounts, and two super-admins who each
+ * held their own account and then wanted the other's would deadlock. Reading the list
+ * never waits.
+ */
+export async function whileEditingSchools<T>(
+  caller: Caller,
+  write: (tx: Tx) => Promise<T>
+): Promise<T | NextResponse> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`LOCK TABLE ${schoolOptions} IN SHARE ROW EXCLUSIVE MODE`);
+    const current = await lockCaller(tx, caller, "no key update");
     if (!current) return signInAgain();
     return current.emailVerified && current.isSuperAdmin ? write(tx) : forbidden();
   });

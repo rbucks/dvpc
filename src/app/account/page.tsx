@@ -7,6 +7,7 @@ import {
   getTenantBySlug,
   resolveTenantFromContext,
 } from "@/lib/session";
+import { listSchools } from "@/lib/schools";
 import { PortalNav } from "@/components/PortalNav";
 import { AccountClient } from "@/components/AccountClient";
 import { themeToCssVars } from "@/components/TenantThemeStyle";
@@ -100,7 +101,7 @@ export default async function AccountPage({
         tenantId={resolvedTenant?.id ?? null}
         tenantSlug={resolvedTenant?.slug ?? null}
         tenantName={resolvedTenant?.shortName ?? null}
-        colleges={resolvedTenant ? resolvedTenant.colleges.map((c) => c.name) : []}
+        schools={await listSchools()}
         user={{
           id: user.id,
           name: user.name,

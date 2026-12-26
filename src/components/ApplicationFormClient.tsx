@@ -54,7 +54,6 @@ interface Props {
   user: {
     name: string;
     email: string;
-    defaultCollege?: string | null;
     enrollmentType?: string | null;
   };
   cycle: {
@@ -74,6 +73,20 @@ function counterClass(len: number, max: number): string {
   if (len >= max) return "char-counter at-limit";
   if (len >= max * 0.9) return "char-counter near-limit";
   return "char-counter";
+}
+
+/** The colleges, after whatever else is chosen now: nothing yet, or one no longer offered. */
+function CollegeOptions({ colleges, chosen }: { colleges: string[]; chosen: string }) {
+  return (
+    <>
+      {!colleges.includes(chosen) && (
+        <option value={chosen}>{chosen || "Choose a college"}</option>
+      )}
+      {colleges.map((c) => (
+        <option key={c}>{c}</option>
+      ))}
+    </>
+  );
 }
 
 export function ApplicationFormClient({
@@ -105,8 +118,10 @@ export function ApplicationFormClient({
     initialApp?.ideaDescription ?? ""
   );
   const [rationale, setRationale] = useState(initialApp?.rationale ?? "");
+  // Nobody's college is chosen for them. The school on the account is another list.
+  const onlyCollege = colleges.length === 1 ? colleges[0] : "";
   const [college, setCollege] = useState(
-    initialApp?.college || user.defaultCollege || colleges[0] || ""
+    initialApp?.college || onlyCollege
   );
   const [enrollmentType, setEnrollmentType] = useState<
     "credit" | "dual_enrollment" | "non_credit"
@@ -152,7 +167,7 @@ export function ApplicationFormClient({
           {
             fullName: user.name,
             email: user.email,
-            college: user.defaultCollege || colleges[0] || "",
+            college: onlyCollege,
             isLead: true,
           },
         ]
@@ -835,9 +850,7 @@ export function ApplicationFormClient({
                       setMembers(next);
                     }}
                   >
-                    {colleges.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
+                    <CollegeOptions colleges={colleges} chosen={m.college} />
                   </select>
                 </div>
                 {!m.isLead ? (
@@ -878,18 +891,26 @@ export function ApplicationFormClient({
           </h2>
           <div className="portal-two-col">
             <div>
-              <label className="portal-label">Lead applicant college *</label>
+              <label htmlFor="lead-college" className="portal-label">
+                Lead applicant college *
+              </label>
               <select
+                id="lead-college"
                 className={`portal-select${fieldErrors.college ? " portal-input-error" : ""}`}
                 value={college}
                 onChange={(e) => {
-                  setCollege(e.target.value);
+                  const next = e.target.value;
+                  setCollege(next);
+                  // The lead's own line on the roster follows, and so does an empty one.
+                  setMembers((all) =>
+                    all.map((m) =>
+                      !m.college || (m.isLead && m.college === college) ? { ...m, college: next } : m
+                    )
+                  );
                   clearFieldError("college");
                 }}
               >
-                {colleges.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
+                <CollegeOptions colleges={colleges} chosen={college} />
               </select>
               {fieldErrors.college && (
                 <div className="field-error-text">{fieldErrors.college}</div>

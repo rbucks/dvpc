@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signUp } from "@/lib/auth-client";
 import { MAX_NAME_LENGTH } from "@/lib/domain/names";
+import { chosenSchool } from "@/lib/domain/schools";
 import { PHONE_CODES_ON } from "@/lib/phone-codes";
 import type { TenantTheme } from "@/lib/domain/tenant";
 import { PhoneField } from "@/components/PhoneField";
@@ -16,7 +17,8 @@ interface SignupClientProps {
   tenantName: string;
   logoUrl?: string | null;
   theme?: TenantTheme | null;
-  colleges: string[];
+  /** The schools to choose from, in order. */
+  schools: string[];
 }
 
 export function SignupClient({
@@ -25,7 +27,7 @@ export function SignupClient({
   tenantName,
   logoUrl,
   theme,
-  colleges,
+  schools,
 }: SignupClientProps) {
   const router = useRouter();
   const querySuffix = tenantSlug
@@ -35,7 +37,8 @@ export function SignupClient({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [defaultCollege, setDefaultCollege] = useState(colleges[0] ?? "");
+  const [pickedSchool, setPickedSchool] = useState("");
+  const school = chosenSchool(pickedSchool, schools);
   const [enrollmentType, setEnrollmentType] = useState("credit");
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
@@ -50,13 +53,15 @@ export function SignupClient({
         name: name.trim(),
         email: email.trim().toLowerCase(),
         password,
-        defaultCollege: defaultCollege.trim() || undefined,
+        defaultCollege: school || undefined,
         enrollmentType,
         phone,
       } as Parameters<typeof signUp.email>[0]);
 
       if (res.error) {
         setError(res.error.message || "Could not create account.");
+        // The list of schools may have changed since this page was opened.
+        router.refresh();
         return;
       }
 
@@ -207,50 +212,43 @@ export function SignupClient({
               />
             </div>
 
-            <div className="portal-two-col">
-              <div>
-                <label htmlFor="college" className="portal-label">
-                  {colleges.length > 0 ? "Primary college / campus" : "School / campus"}
-                </label>
-                {colleges.length > 0 ? (
-                  <select
-                    id="college"
-                    value={defaultCollege}
-                    onChange={(e) => setDefaultCollege(e.target.value)}
-                    className="portal-select"
-                  >
-                    {colleges.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    id="college"
-                    type="text"
-                    value={defaultCollege}
-                    onChange={(e) => setDefaultCollege(e.target.value)}
-                    className="portal-input"
-                    placeholder="Your college or campus"
-                  />
+            <div>
+              <label htmlFor="college" className="portal-label">
+                School / campus
+              </label>
+              <select
+                id="college"
+                value={school}
+                onChange={(e) => setPickedSchool(e.target.value)}
+                className="portal-select"
+              >
+                {!school && (
+                  <option value="">
+                    {schools.length > 0 ? "Choose your school" : "No schools to choose from yet"}
+                  </option>
                 )}
-              </div>
-              <div>
-                <label htmlFor="enrollment" className="portal-label">
-                  Enrollment type
-                </label>
-                <select
-                  id="enrollment"
-                  value={enrollmentType}
-                  onChange={(e) => setEnrollmentType(e.target.value)}
-                  className="portal-select"
-                >
-                  <option value="credit">Credit student</option>
-                  <option value="dual_enrollment">Dual-enrolled HS</option>
-                  <option value="non_credit">Non-credit Comm Ed</option>
-                </select>
-              </div>
+                {schools.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="enrollment" className="portal-label">
+                Enrollment type
+              </label>
+              <select
+                id="enrollment"
+                value={enrollmentType}
+                onChange={(e) => setEnrollmentType(e.target.value)}
+                className="portal-select"
+              >
+                <option value="credit">Credit student</option>
+                <option value="dual_enrollment">Dual-enrolled HS</option>
+                <option value="non_credit">Non-credit Comm Ed</option>
+              </select>
             </div>
 
             <PhoneField value={phone} onChange={setPhone} />
