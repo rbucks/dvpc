@@ -8,7 +8,7 @@ Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`
 
 > **Do not merge this app into `main`, and do not turn GitHub Pages off, before step 15.** Today `www.4cdpitch.com` is served by GitHub Pages from the root of `main`. The app's branch deletes `index.html`, so merging it early takes the live homepage down.
 
-Do every step once, from top to bottom. Do not open applications (step 17) until every check before it has passed. Start steps 3 and 4 early: approval for email and texts can take days.
+Do every step once, from top to bottom. Do not open applications (step 17) until every check before it has passed. Start step 3 early: approval for email can take days.
 
 `<...>` marks something you fill in. Keep the real values in Vercel or a password manager, never in this repo, a ticket or a chat.
 
@@ -57,7 +57,7 @@ Check each one before you start. Everything here runs in a terminal.
 
    If it says `server version mismatch`, your `pg_dump` is too old: see "Tools" above.
 3. **Email.** In Resend, add the domain you will send from, add the DNS records it shows, and wait until it says the domain is verified. Then create an API key. Leave the records for `www` and the bare domain alone.
-4. **Texts.** In Twilio, buy a number that can send texts to the US and complete the registration Twilio asks for (A2P 10DLC for a local number, or toll-free verification). Unregistered numbers are blocked by phone companies. Applicants cannot submit without a code sent by text.
+4. **Texts.** Nothing to do. The site sends no texts, and a phone number is optional. Codes by text were turned off in December 2026 because Twilio had too many requirements; `src/lib/phone-codes.ts` says more. Do not add any `TWILIO_` settings.
 5. **Private file store.** Follow "Set up" in section 8. The store must be **Private**.
 
 **Settings**
@@ -72,14 +72,13 @@ Check each one before you start. Everything here runs in a terminal.
    | `NEXT_PUBLIC_APP_URL` | the same address |
    | `OTP_SECRET` | another `openssl rand -hex 32` |
    | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | from step 3; the sender must be on the verified domain |
-   | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | from step 4 |
    | `DEFAULT_TENANT_SLUG` | `4cd` |
    | `BLOB_STORE_ID` | added by Vercel in step 5; check that it is there |
 
    - Without the first four, the app refuses to run, and the runtime log names what is missing. A secret that is short or copied from this repo's code is refused too.
-   - The email, text and storage settings are **not** checked at start. Without the email or text ones the site says it sent a message and sends nothing, so do step 12.
+   - The email and storage settings are **not** checked at start. Without the email ones the site says it sent an email and sends nothing, so do step 12.
    - `NEXT_PUBLIC_APP_URL` is written into the site when it is built. After changing any setting, redeploy.
-   - Changing `BETTER_AUTH_SECRET` later signs everyone out. Changing `OTP_SECRET` cancels codes already sent and lets a phone that has voted vote again, so never change it during the final.
+   - Changing `BETTER_AUTH_SECRET` later signs everyone out. Changing `OTP_SECRET` lets a phone that has voted vote again, so never change it during the final.
 
 **Database, then deployment**
 
@@ -126,9 +125,8 @@ Check each one before you start. Everything here runs in a terminal.
       If anything goes wrong, nothing is loaded. Use a `psql` of the same version as the `pg_dump` that made the file, or newer. To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Everything saved after the backup is missing there. Delete practice copies.
 
     If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone, but **do not roll back during judging**: section 7 says why.
-12. **Email, texts and files,** all on `https://<project>.vercel.app`.
+12. **Email and files,** all on `https://<project>.vercel.app`.
     - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
-    - Texts: verify a real mobile number on the site. The text must arrive and the code must work. Try phones on two different networks. If the page says the code could not be sent, check the `TWILIO_` settings and the failed text in **Settings & Logs**. If the page asks for the code and none comes, check Twilio's own log.
     - Files: do all of "Check that decks are private" in section 8. It needs an open application period; see step 18.
 
 **Domain, then merge**
@@ -188,7 +186,6 @@ c. **Settings.** In Environment Variables, choose **Preview** and the branch `re
    | `BETTER_AUTH_SECRET`, `OTP_SECRET` | two new outputs of `openssl rand -hex 32`, not the production ones |
    | `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` | the fixed address of step b, the same in both |
    | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | a second key from Resend, and the same sender. Without them nobody gets a verification email or invite, and the console still says "sent" |
-   | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | the same as production, or leave them out and switch phone verification off in step f |
    | `DEFAULT_TENANT_SLUG` | `4cd` |
    | `BLOB_STORE_ID` | added by Vercel when a private store is connected for Preview (section 8). Use a separate store |
 
@@ -209,7 +206,7 @@ f. **Organizer.** Sign up on the fixed address, open the emailed link (it must o
    DATABASE_URL="<preview direct URL>" pnpm db:admin <organizer email>
    ```
 
-   The production admin command does nothing here: each database has its own accounts. Without the `TWILIO_` settings, switch phone verification off in **Settings & Logs**.
+   The production admin command does nothing here: each database has its own accounts.
 
 g. **Check before you invite anyone:** `/4cd/admin` shows none of the real applicants. If it does, stop, delete the preview's `DATABASE_URL` in Vercel and look at step c.
 
@@ -236,7 +233,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
    - **Live final:** Friday morning at Diablo Room, DVC Pleasant Hill campus.
 4. Set the lifecycle phase as the season progresses:
    - `upcoming` → before applications open (`/[tenant]/apply` shows a closed notice with open/close dates)
-   - `open` → applicants can sign up, verify phone via SMS OTP, upload a validated PDF deck (≤ 15 slides), and submit; `opensAt` and `deadlineAt` are enforced automatically
+   - `open` → applicants can sign up, upload a validated PDF deck (≤ 15 slides), and submit; `opensAt` and `deadlineAt` are enforced automatically
    - `screening` → application form locks automatically (organizers can grant per-applicant extensions via **Applications → Inspect → Per-Applicant Deadline Override**); invite screeners & run **Auto-Assign 2 Screeners**
    - `mentoring` → promote Top 10 + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws (a team that has withdrawn can only be brought back with **Restore**, and an application that was never submitted cannot be given any of these statuses; see section 2); anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
    - `final` → Finalist Action Center locks read-only; judges score live at `/4cd/judge` (strictly isolated from Round 1 scores); toggle **Open Live Voting** to activate `/4cd/vote` and project the stage QR code (the ballot lists finalists only in `mentoring`, in `final`, or after results are published; voting stays closed in any other phase even if the toggle is on)
@@ -376,7 +373,7 @@ Super-admins can open **`/platform`** to create new school tenants with:
 - Optional custom domain (e.g., `pitch.laney.edu` — shorthand routes `/apply`, `/dashboard`, `/vote`, `/screen`, `/judge`, `/admin` resolve the host automatically via `/api/tenant-redirect` or optional `TENANT_HOST_MAP`)
   - Only a super-admin can set, change or clear a school's custom domain, when creating the school or later in that school's **Settings & Logs**. School admins see it there but cannot edit it.
   - Sign-up and sign-in work on that domain as soon as it is saved here and points at the site over https. Emailed links (verify, sign in, reset password) always open on the main site. Someone who signed up with a password on the school's domain therefore sets a new password after verifying, and signs in separately on each domain.
-- Custom primary/secondary brand colors and campus/college list (propagated into `/login`, `/signup`, `/verify-phone`, `/forgot-password`, `/reset-password`, `/account`, and SMS OTP copy)
+- Custom primary/secondary brand colors and campus/college list (propagated into `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/account`)
 - Independent cycles, applicants, screeners, judges, voting ballots, and tenant-scoped message logs
 
 ---
@@ -407,6 +404,8 @@ Do the same for the preview database, with its own direct URL. (Developers: afte
 If the site breaks during judging, go on with the paper score sheets and fix the newest version. If judging has started on a version you must leave, take a backup first, and compare every score with the judges afterwards.
 
 At other times a short rollback is fine. Then fix the problem and deploy again, and look at what was saved in between.
+
+**Phone codes turned off (December 2026).** No migration and no setting to change: a school's stored "require phone verification" value no longer does anything. Numbers already confirmed keep their mark in the database. Schools created earlier still have the old public text about codes stored. The site shows the new wording wherever that text was never edited, and leaves anything an organizer has changed alone. So after deploying, read the homepage once, and correct by hand any edited text that still mentions a code.
 
 **`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
 
