@@ -76,7 +76,7 @@ Check each one before you start. Everything here runs in a terminal.
    | `BLOB_STORE_ID` | added by Vercel in step 5; check that it is there |
 
    - Without the first four, the app refuses to run, and the runtime log names what is missing. A secret that is short or copied from this repo's code is refused too.
-   - The email and storage settings are **not** checked at start. Without the email ones the site says it sent an email and sends nothing, so do step 12.
+   - The email and storage settings are **not** checked at start. Without the email ones no email goes out. The site says so, for example at sign-up and next to an invite, but nobody can verify an address or reset a password. So do step 12.
    - `NEXT_PUBLIC_APP_URL` is written into the site when it is built. After changing any setting, redeploy.
    - Changing `BETTER_AUTH_SECRET` later signs everyone out. Changing `OTP_SECRET` lets a phone that has voted vote again, so never change it during the final.
 
@@ -186,7 +186,7 @@ c. **Settings.** In Environment Variables, choose **Preview** and the branch `re
    | `DATABASE_URL` | the pooled URL of the **preview** database |
    | `BETTER_AUTH_SECRET`, `OTP_SECRET` | two new outputs of `openssl rand -hex 32`, not the production ones |
    | `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` | the fixed address of step b, the same in both |
-   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | a second key from Resend, and the same sender. Without them nobody gets a verification email or invite, and the console still says "sent" |
+   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | a second key from Resend, and the same sender. Without them nobody gets a verification email or invite, and the site says that the email was not sent |
    | `DEFAULT_TENANT_SLUG` | `4cd` |
    | `BLOB_STORE_ID` | added by Vercel when a private store is connected for Preview (section 8). Use a separate store |
 
@@ -253,7 +253,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 - **Removing or deactivating an admin also cancels every invite they sent** that nobody has accepted yet: judges, screeners, stand-ins and admins, in every cycle of the school. Links those people already received stop working. Both **Remove** and **Deactivate** first show a confirmation that names each of these invites with its role, and its year if it is another one. The message afterwards lists them once more, until you reload the page. **Reactivate** gives the admin their access back but not the invites, so note the ones you still want and send them again. Do not remove or deactivate an organizer shortly before the final without checking this list. Invites sent by other admins, and people who have accepted, are not affected. Admins they invited who have already accepted keep their access, and so does anyone who already had a verified account when they were invited, because they become an admin at once. The message also names the admins they invited who still have access. Check each one, and remove those who should not have it.
 - An **admin invite for the active cycle** also covers the whole school, so that person keeps access when you activate the next cycle. An invite for a past cycle covers only that cycle. An admin carried over this way is not listed on the new cycle's roster; to remove them, invite them as an admin of the current cycle and then **Remove** that entry.
 - **Invitees must verify their email address** before any screener, judge or admin access works. Someone who signs up with a password should open the verification link in the same browser. Opened anywhere else, it clears that password (it may have been set by a stranger), and they can set a new one with **Forgot password** or sign in with a magic link.
-- Invites send an invite link by email. **Settings & Logs** shows that the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
+- Invites send an invite link by email. The roster shows what happened to it until the invite is accepted: **Email sent**, **Email failed** or **Email not confirmed**, with the same meaning as for the decision emails below. The invite is saved in every case. **Send Email Again** sends the same link and is not offered for an email that went out. Filling in the invite form again for the same address makes no second entry, but it replaces the link, so the earlier one stops working. **Settings & Logs** shows whether the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
 - Screeners who have a conflict of interest can click **Recuse myself** on any assignment. The page first says that their score is deleted, that the deck closes to them, that organizers see the reason (in **Applications → Inspect**), that it also holds for the live final, and that they cannot undo it. Afterwards, re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
 - **A screener's recusal carries over to the final.** Whoever recused from a team as a screener cannot open its deck or score it as a judge in the same cycle. It goes by the account, so it does not matter whether they became a judge before or after, by which entry or invited address, or whether they were removed and invited again. The judge sees the team marked as recused, with their reason. **Deliberation & Results** shows **Recused in screening** and does not list the score as missing. If they had already scored the team as a judge, that score or draft is deleted, and a submitted one is named like any other score a recusal removed. While results are published, a screener who has given the team a final score cannot recuse from it. An invite nobody has accepted belongs to no account yet, so it is listed as missing for every team. A person with two accounts must recuse in each.
 - **Decision emails:** the leaderboard shows what happened to the email about a team's current status.
@@ -261,6 +261,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
   - **Email failed:** it was rejected and not delivered. The team's status is saved. Click **Send Email Again**.
   - **Email not confirmed:** the reply was lost, so it may have arrived. Ask the team first, then use **Send Email Again** and confirm.
   - Nothing is shown if no email was sent for the current status, or if the status was set before this record existed (see section 7).
+- **Other emails that did not go out:** a new account works without its verification email, and the person can ask for another on the account page. A submitted application stays submitted without its receipt; the dashboard then shows the reference ID. The receipt is not sent again.
 - **Restoring a team that withdrew by mistake:** click **Restore** on its leaderboard row and confirm.
   - It goes back to under review, or to a draft if it was never submitted. It does not become a finalist or alternate again, and no email is sent. Promote it as usual afterwards.
   - Removed: its finalist or alternate place, pitch order, attendance confirmation and any award. If it had a place in published results, choose the winners again.
@@ -439,25 +440,27 @@ WHERE s.is_draft AND s.submitted_at IS NOT NULL;
 
 **`0009_school_list`** adds one table with the schools people choose from at sign-up, and puts in "4CD (Contra Costa Community College District)". Run it **before** deploying the code that uses it: without it, `/signup`, `/account` and `/platform` fail. The older code ignores it. No existing row is changed. It runs once, and neither `db:migrate` nor `db:seed` touches the list again, so changes made on `/platform` stay.
 
-While Vercel publishes the app's branch, **a push to that branch goes live at once.** So do all of this before the push:
+**`0010_invite_email`** adds one empty column that records whether an invite's email went out. Run it **before** deploying the code that uses it: without it, **the pages of signed-in people fail**. The older code ignores it. Invites from before it show no email state.
 
-1. Get the version with this migration onto your computer without pushing it, open its folder, and run `pnpm install --frozen-lockfile`. `ls drizzle/0009_school_list.sql` must find the file.
+While Vercel publishes the app's branch, **a push to that branch goes live at once.** So do all of this before the push. The steps run `0009` and `0010` together:
+
+1. Get the version with these migrations onto your computer without pushing it, open its folder, and run `pnpm install --frozen-lockfile`. `ls drizzle/0009_school_list.sql drizzle/0010_invite_email.sql` must find both files.
 2. Copy the production **direct** URL from Neon and check that it is the right database:
 
    ```bash
    psql "<production direct URL>" -c "SELECT slug, custom_domain FROM tenants" -c 'SELECT count(*) AS accounts FROM "user"' -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
    ```
 
-   You must see the schools and about the number of accounts the live site has, and **9** migrations. With 10, this one has already run: go to step 5. With any other number, stop and find out why.
+   You must see the schools and about the number of accounts the live site has, and **9** migrations, or 10 if `0009` has already run. With 11, both have run: go to step 5. With any other number, stop and find out why.
 3. Take a backup. It must say `ok`; without that there is no backup:
 
    ```bash
    mkdir -p ~/pitch-backups && chmod 700 ~/pitch-backups
-   (umask 077; pg_dump --no-owner --no-acl "<production direct URL>" > ~/pitch-backups/before-0009.sql) && echo ok
+   (umask 077; pg_dump --no-owner --no-acl "<production direct URL>" > ~/pitch-backups/before-0010.sql) && echo ok
    ```
 
    The file holds personal details and sign-in data. Leave it in that folder, which is outside the project and which only you can open.
-4. Run the migration, with the same URL:
+4. Run the migrations, with the same URL:
 
    ```bash
    DATABASE_URL="<production direct URL>" pnpm db:migrate
@@ -469,10 +472,10 @@ While Vercel publishes the app's branch, **a push to that branch goes live at on
    psql "<production direct URL>" -c "SELECT name, sort_order, is_active FROM school_options" -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
    ```
 
-   You must see the one 4CD entry, in use (`t`), and **10** migrations. Open the live site, still on the older version, and check that `/signup` and the homepage work.
-6. Push. When the deployment is **Ready**, open `/signup`: the school must be a dropdown with 4CD chosen. Then open `/account` and `/platform`.
+   You must see the one 4CD entry, in use (`t`), and **11** migrations. Open the live site, still on the older version, and check that `/signup` and the homepage work.
+6. Push. When the deployment is **Ready**, open `/signup`: the school must be a dropdown with 4CD chosen. Then open `/account` and `/platform`, and the roster in the console.
 
-**To go back:** if step 4 fails, nothing was changed; do not push. After the push, use **Instant Rollback** in Vercel and leave the table where it is. The backup is only for lost data (section 1, step 11). The older version fills in the application form's college from the account's school without showing it, so a new entry may get the 4CD name as its college. After a rollback, look for those and ask the teams to choose their college in the form:
+**To go back:** if step 4 fails, nothing was changed; do not push. After the push, use **Instant Rollback** in Vercel and leave the table and the column where they are. The backup is only for lost data (section 1, step 11). The older version fills in the application form's college from the account's school without showing it, so a new entry may get the 4CD name as its college. After a rollback, look for those and ask the teams to choose their college in the form:
 
 ```sql
 SELECT a.business_name, a.status, u.email FROM applications a JOIN "user" u ON u.id = a.lead_user_id
