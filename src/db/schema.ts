@@ -329,6 +329,8 @@ export const cycleRoles = pgTable(
     invitedBy: text("invited_by").references(() => user.id, { onDelete: "set null" }),
     invitedAt: timestamp("invited_at", { withTimezone: true }).notNull().defaultNow(),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    /** The invite's last email. Empty on invites from before this was recorded, and once accepted. */
+    inviteEmail: jsonb("invite_email").$type<EmailRecord>(),
   },
   (t) => [
     uniqueIndex("cycle_roles_cycle_email_role_uq").on(

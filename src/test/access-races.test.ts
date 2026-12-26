@@ -13,6 +13,7 @@ import * as cyclesRoute from "@/app/api/tenants/[tenant]/admin/cycles/route";
 import * as finalists from "@/app/api/tenants/[tenant]/admin/finalists/route";
 import * as results from "@/app/api/tenants/[tenant]/admin/results/route";
 import * as roster from "@/app/api/tenants/[tenant]/admin/roster/route";
+import * as rosterEmail from "@/app/api/tenants/[tenant]/admin/roster/email/route";
 import * as autoAssign from "@/app/api/tenants/[tenant]/admin/screening/auto-assign/route";
 import * as settings from "@/app/api/tenants/[tenant]/admin/settings/route";
 import * as appsRoute from "@/app/api/tenants/[tenant]/applications/route";
@@ -141,6 +142,14 @@ const cases: Record<string, Case> = {
   [`${T}/admin/roster DELETE`]: {
     who: "admin",
     request: (w) => ({ handler: roster.DELETE, method: "DELETE", search: `?id=${w.invite.id}` }),
+  },
+  [`${T}/admin/roster/email POST`]: {
+    who: "admin",
+    request: async (w) => {
+      const inviteEmail = { status: "failed" as const, at: new Date().toISOString(), attempt: "a", key: "k" };
+      await db.update(s.cycleRoles).set({ inviteEmail }).where(eq(s.cycleRoles.id, w.invite.id));
+      return { handler: rosterEmail.POST, body: { id: w.invite.id } };
+    },
   },
   [`${T}/admin/settings PATCH`]: {
     who: "admin",

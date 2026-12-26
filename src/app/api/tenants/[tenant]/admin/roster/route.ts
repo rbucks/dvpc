@@ -13,8 +13,9 @@ import {
 import { whileSchoolAdmin } from "@/lib/access";
 import { newId, newToken } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
-import { sendEmail } from "@/lib/comms";
-import { html, oneLine, typed } from "@/lib/domain/email-html";
+import { oneLine } from "@/lib/domain/email-html";
+import { startEmail } from "@/lib/domain/email-record";
+import { forViewer, sendInviteEmail } from "@/lib/invite-email";
 import { sameJudge } from "@/lib/domain/judging";
 import {
   adminsInvitedBy,
@@ -28,20 +29,6 @@ import {
 import { appUrl } from "@/lib/settings";
 
 export const runtime = "nodejs";
-
-/**
- * A roster entry as the organizer `viewerId` may see it. An invite link is shown only to
- * the person who sent it, so removing an admin has to cancel no other links.
- */
-function forViewer(row: typeof cycleRoles.$inferSelect, viewerId: string) {
-  const isAdminInvite = row.role === "admin" && !row.userId;
-  return {
-    ...row,
-    inviteToken: row.invitedBy === viewerId ? row.inviteToken : null,
-    /** Sent before the app recorded senders, so it no longer works. */
-    needsNewInvite: isAdminInvite && !row.invitedBy,
-  };
-}
 
 /** Keeps a judge's name with their scores, which still count after they are removed. */
 async function keepJudgeName(tx: Tx, row: typeof cycleRoles.$inferSelect) {
@@ -122,11 +109,12 @@ export async function POST(
     return NextResponse.json({ error: "Invalid invite fields." }, { status: 400 });
   }
 
-  const email = parsed.email.toLowerCase().trim();
+  const invitedEmail = parsed.email.toLowerCase().trim();
   const inviteToken = newToken(20);
+  const inviteEmail = startEmail(newId);
   const target = and(
     eq(cycleRoles.cycleId, cycle.id),
-    eq(cycleRoles.invitedEmail, email),
+    eq(cycleRoles.invitedEmail, invitedEmail),
     eq(cycleRoles.role, parsed.role)
   );
   const scope = { tenantId: tenant.id, cycleId: cycle.id };
@@ -136,7 +124,7 @@ export async function POST(
     const [existingUser] = await tx
       .select({ id: userTable.id, name: userTable.name })
       .from(userTable)
-      .where(and(eq(userTable.email, email), eq(userTable.emailVerified, true)))
+      .where(and(eq(userTable.email, invitedEmail), eq(userTable.emailVerified, true)))
       .limit(1);
     const [row] = await tx
       .insert(cycleRoles)
@@ -145,14 +133,15 @@ export async function POST(
         tenantId: tenant.id,
         cycleId: cycle.id,
         userId: existingUser?.id ?? null,
-        invitedEmail: email,
-        displayName: oneLine(parsed.displayName ?? "") || existingUser?.name || email,
+        invitedEmail,
+        displayName: oneLine(parsed.displayName ?? "") || existingUser?.name || invitedEmail,
         titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
         role: parsed.role,
         isActive: true,
         isStandIn: parsed.isStandIn,
         inviteToken,
         invitedBy: caller.user.id,
+        inviteEmail,
         acceptedAt: existingUser ? new Date() : null,
       })
       .onConflictDoUpdate({
@@ -168,9 +157,10 @@ export async function POST(
             THEN ${cycleRoles.invitedBy} ELSE excluded.invited_by END`,
           isActive: true,
           isStandIn: parsed.isStandIn,
-          displayName: oneLine(parsed.displayName ?? "") || existingUser?.name || email,
+          displayName: oneLine(parsed.displayName ?? "") || existingUser?.name || invitedEmail,
           titleOrAffiliation: parsed.titleOrAffiliation?.trim() || null,
           inviteToken,
+          inviteEmail,
         },
       })
       .returning();
@@ -180,26 +170,12 @@ export async function POST(
   });
   if (created instanceof NextResponse) return created;
 
-  const baseUrl = appUrl();
-  const inviteUrl = `${baseUrl}/invite/${inviteToken}`;
-  const roleLabel =
-    parsed.role === "screener"
-      ? "Screening Panelist"
-      : parsed.role === "judge"
-      ? "Live Final Judge"
-      : "Organizer / Admin";
-
-  const name = typed(created.displayName ?? email);
-  const school = typed(tenant.name);
-  await sendEmail({
-    tenantId: tenant.id,
-    to: email,
-    subject: `You're invited as a ${roleLabel} — ${cycle.year} ${typed(tenant.shortName)}`,
-    text: `Hello ${name},\n\nYou have been invited as a ${roleLabel} for the ${cycle.year} ${school}.\n\nAccept your invite here:\n${inviteUrl}\n`,
-    html: html`<p>Hello ${name},</p><p>You have been invited as a <strong>${roleLabel}</strong> for the ${cycle.year} ${school}.</p><p><a href="${inviteUrl}">Accept Invite →</a></p>`,
-  });
-
-  return NextResponse.json({ member: forViewer(created, caller.user.id), inviteUrl }, { status: 201 });
+  const inviteUrl = `${appUrl()}/invite/${inviteToken}`;
+  const email = await sendInviteEmail(created, tenant, cycle);
+  return NextResponse.json(
+    { member: forViewer(created, caller.user.id), inviteUrl, email },
+    { status: 201 }
+  );
 }
 
 const patchRosterSchema = z.object({

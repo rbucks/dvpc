@@ -4,6 +4,7 @@ import * as cyclesRoute from "@/app/api/tenants/[tenant]/admin/cycles/route";
 import { GET as deliberation } from "@/app/api/tenants/[tenant]/admin/deliberation/route";
 import { POST as finalists } from "@/app/api/tenants/[tenant]/admin/finalists/route";
 import { POST as results } from "@/app/api/tenants/[tenant]/admin/results/route";
+import { POST as inviteAgain } from "@/app/api/tenants/[tenant]/admin/roster/email/route";
 import * as roster from "@/app/api/tenants/[tenant]/admin/roster/route";
 import { GET as leaderboard } from "@/app/api/tenants/[tenant]/admin/screening/leaderboard/route";
 import { newId } from "@/lib/id";
@@ -60,6 +61,7 @@ let pending: Promise<unknown>[];
 
 const routes: [string, string, unknown][] = [
   ["GET", "deliberation", deliberation], ["GET", "roster", roster.GET],
+  ["POST", "roster", roster.POST], ["POST", "roster/email", inviteAgain],
   ["PATCH", "roster", roster.PATCH], ["DELETE", "roster", roster.DELETE],
   ["GET", "screening/leaderboard", leaderboard], ["POST", "finalists", finalists],
   ["POST", "results", results], ["PATCH", "cycles", cyclesRoute.PATCH],
@@ -408,6 +410,52 @@ it("asks before sending again when the email may have arrived", async () => {
   expect(text(dialog())).toContain("may already have arrived");
   await click("Yes, Send Again", dialog());
   expect(testState.outbox).toHaveLength(2);
+});
+
+/** Fills in the invite form and sends it. */
+async function sendInvite(email: string) {
+  const form = [...elements(render())].find((e) => e.type === "form" && text(e).includes("Send Invite"))!;
+  const field = [...elements(form)].find((e) => e.props.type === "email")!;
+  (field.props.onChange as (e: unknown) => void)({ target: { value: email } });
+  const ready = [...elements(render())].find((e) => e.type === "form" && text(e).includes("Send Invite"))!;
+  pending.push(Promise.resolve((ready.props.onSubmit as (e: unknown) => unknown)({ preventDefault() {} })));
+  await settle();
+}
+/** The innermost block about this address that has buttons. */
+const memberOf = (email: string) =>
+  [...elements(render())]
+    .filter((e) => e.type === "div" && text(e).includes(email) && buttons(e).length > 0).at(-1);
+
+it("shows a failed invite email, keeps the invite, and sends the same link again once", async () => {
+  await settle();
+  await click("Screening & Roster");
+  testState.emailMode = "error";
+  await sendInvite("guest@school.edu");
+  expect(text(render())).toContain("The invite for guest@school.edu is saved, but the email could not be sent.");
+  expect(text(render())).not.toContain("Invited guest@school.edu");
+  expect(text(memberOf("guest@school.edu"))).toContain("Email failed");
+  testState.emailMode = "ok";
+  await click("Send Email Again", memberOf("guest@school.edu"));
+  expect(text(render())).toContain("Sent the email to guest@school.edu.");
+  expect(text(memberOf("guest@school.edu"))).toContain("Email sent");
+  expect(buttons(memberOf("guest@school.edu")).map(text)).not.toContain("Send Email Again");
+  expect(testState.outbox).toHaveLength(2);
+  expect(testState.outbox[1]).toEqual(testState.outbox[0]);
+});
+
+it("asks before sending an invite again that may have arrived", async () => {
+  await settle();
+  await click("Screening & Roster");
+  testState.emailMode = "throw";
+  await sendInvite("guest@school.edu");
+  expect(text(render())).toContain("we could not confirm that the email was sent");
+  testState.emailMode = "ok";
+  await click("Send Email Again", memberOf("guest@school.edu"));
+  expect(testState.outbox).toHaveLength(1);
+  expect(text(dialog())).toContain("may already have arrived");
+  await click("Yes, Send Again", dialog());
+  expect(testState.outbox).toHaveLength(2);
+  expect(testState.emailKeys[1]).toBe(testState.emailKeys[0]);
 });
 
 it("offers only Restore for a withdrawn team, and explains it first", async () => {

@@ -88,6 +88,8 @@ interface RosterMember {
   inviteToken: string | null;
   invitedByName?: string | null;
   needsNewInvite: boolean;
+  /** The invite's last email, or null if none is recorded or the invite was accepted. */
+  emailState: EmailState | null;
   sameJudge: SameJudge | null;
   pendingInvites: { email: string; role: string; year: number }[];
 }
@@ -160,6 +162,7 @@ const DIALOG = {
   publish_results: { title: "Publish Results?", confirm: "Yes, Publish" },
   restore: { title: "Restore This Team?", confirm: "Yes, Restore" },
   resend_email: { title: "Send Email Again?", confirm: "Yes, Send Again" },
+  resend_invite: { title: "Send Email Again?", confirm: "Yes, Send Again" },
 };
 
 const EMAIL_STATE_LABELS: Record<EmailState, string> = {
@@ -168,6 +171,32 @@ const EMAIL_STATE_LABELS: Record<EmailState, string> = {
   failed: "Email failed",
   unknown: "Email not confirmed",
 };
+
+const EMAIL_STATE_COLORS: Record<EmailState, string> = {
+  sent: "var(--ink-3)",
+  sending: "var(--ink-3)",
+  failed: "#991b1b",
+  unknown: "#b45309",
+};
+
+/** What to tell the organizer if an invite was saved but its email did not go out. */
+export function inviteEmailProblem(
+  member: Pick<RosterMember, "invitedEmail" | "role" | "acceptedAt" | "inviteToken">,
+  email: EmailState | null
+): string | null {
+  const who = member.invitedEmail;
+  if (email !== "failed" && email !== "unknown") return null;
+  const saved = member.acceptedAt
+    ? `${who} already has access as ${member.role}`
+    : `The invite for ${who} is saved`;
+  const other =
+    !member.acceptedAt && member.inviteToken
+      ? ", or send them the link yourself with Copy Invite Link"
+      : "";
+  return email === "failed"
+    ? `${saved}, but the email could not be sent. Use Send Email Again in the roster${other}.`
+    : `${saved}, but we could not confirm that the email was sent. Ask them before sending it again${other}.`;
+}
 
 /** Judge scores that are not in yet. It is a warning only: winners can still be chosen. */
 function MissingScoresNotice({ missing, judges }: { missing: MissingScores[]; judges: number }) {
@@ -348,6 +377,7 @@ export function AdminConsoleClient({
     | { kind: "publish_results" }
     | { kind: "restore"; app: LeaderboardRow }
     | { kind: "resend_email"; app: LeaderboardRow }
+    | { kind: "resend_invite"; member: RosterMember }
     | null
   >(null);
 
@@ -502,8 +532,31 @@ export function AdminConsoleClient({
     setInvEmail("");
     setInvName("");
     setInvStandIn(false);
-    setNotice(`Invited ${d.member.invitedEmail} as ${d.member.role}.`);
-    loadData("screening");
+    const problem = inviteEmailProblem(d.member, d.email);
+    if (!problem) setNotice(`Invited ${d.member.invitedEmail} as ${d.member.role}.`);
+    await loadData("screening");
+    setError(problem);
+  }
+
+  async function resendInvite(member: RosterMember) {
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    const r = await fetch(`/api/tenants/${tenant.slug}/admin/roster/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: member.id,
+        // An email that may have arrived is sent again only after the dialog.
+        evenIfUnknown: member.emailState === "unknown",
+      }),
+    });
+    const d = await r.json();
+    setBusy(false);
+    setConfirmAction(null);
+    if (r.ok && d.email === "sent") setNotice(`Sent the email to ${member.invitedEmail}.`);
+    await loadData("screening");
+    setError(r.ok ? inviteEmailProblem(d.member, d.email) : d.error || "Could not send the email.");
   }
 
   /** Loads the roster again first, because the dialog names an admin's pending invites. */
@@ -919,6 +972,8 @@ export function AdminConsoleClient({
         return restoreApplication(confirmAction.app);
       case "resend_email":
         return resendEmail(confirmAction.app);
+      case "resend_invite":
+        return resendInvite(confirmAction.member);
     }
   }
 
@@ -1419,6 +1474,11 @@ export function AdminConsoleClient({
                             again.
                           </div>
                         )}
+                        {m.isActive && m.emailState && (
+                          <div style={{ color: EMAIL_STATE_COLORS[m.emailState] }}>
+                            {EMAIL_STATE_LABELS[m.emailState]}
+                          </div>
+                        )}
                         {m.sameJudge && (
                           <div style={{ color: "#b45309" }}>
                             {sameJudgeText(m.sameJudge, m.isActive)}
@@ -1427,6 +1487,22 @@ export function AdminConsoleClient({
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                      {m.isActive &&
+                        !m.needsNewInvite &&
+                        (m.emailState === "failed" || m.emailState === "unknown") && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              m.emailState === "failed"
+                                ? resendInvite(m)
+                                : setConfirmAction({ kind: "resend_invite", member: m })
+                            }
+                            className="cta-btn danger sm"
+                          >
+                            Send Email Again
+                          </button>
+                        )}
                       {m.inviteToken && !m.acceptedAt && (
                         <button
                           type="button"
@@ -1519,7 +1595,7 @@ export function AdminConsoleClient({
                             : row.status}
                         </span>
                         {row.emailState && (
-                          <div style={{ fontSize: 12, marginTop: 4, color: row.emailState === "failed" ? "#991b1b" : row.emailState === "unknown" ? "#b45309" : "var(--ink-3)" }}>
+                          <div style={{ fontSize: 12, marginTop: 4, color: EMAIL_STATE_COLORS[row.emailState] }}>
                             {EMAIL_STATE_LABELS[row.emailState]}
                           </div>
                         )}
@@ -2084,6 +2160,11 @@ export function AdminConsoleClient({
                   The last email to <strong>{confirmAction.app.businessName}</strong> may
                   already have arrived. Check with {confirmAction.app.leadName} at{" "}
                   {confirmAction.app.leadEmail} first. Send it again?
+                </>
+              ) : confirmAction.kind === "resend_invite" ? (
+                <>
+                  The last email to <strong>{confirmAction.member.invitedEmail}</strong> may
+                  already have arrived. Ask them first. Send it again?
                 </>
               ) : (
                 <>

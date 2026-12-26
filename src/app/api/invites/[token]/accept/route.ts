@@ -77,7 +77,7 @@ export async function POST(
 
     const [accepted] = await tx
       .update(cycleRoles)
-      .set({ userId: user.id, acceptedAt: new Date() })
+      .set({ userId: user.id, acceptedAt: new Date(), inviteEmail: null })
       .where(eq(cycleRoles.id, invite.id))
       .returning();
     await grantTenantAdmin(tx, accepted);

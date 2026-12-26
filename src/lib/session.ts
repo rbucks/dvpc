@@ -117,7 +117,7 @@ export async function bindPendingInvitesForUser(
       .for("update");
     const claimed = await tx
       .update(cycleRoles)
-      .set({ userId, acceptedAt: new Date() })
+      .set({ userId, acceptedAt: new Date(), inviteEmail: null })
       .where(claimable)
       .returning();
     claimed.sort((a, b) => (a.tenantId < b.tenantId ? -1 : 1));
