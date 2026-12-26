@@ -262,6 +262,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
   - **Email not confirmed:** the reply was lost, so it may have arrived. Ask the team first, then use **Send Email Again** and confirm.
   - Nothing is shown if no email was sent for the current status, or if the status was set before this record existed (see section 7).
 - **Other emails that did not go out:** a new account works without its verification email, and the person can ask for another on the account page. A submitted application stays submitted without its receipt; the dashboard then shows the reference ID. The receipt is not sent again.
+- **Forgot password** gives the same answer for every address, so it never shows who has an account. It therefore can't say that an email failed. If someone gets nothing, look for `[email]` in the Vercel runtime log at that time. They can try again three times a minute.
 - **Restoring a team that withdrew by mistake:** click **Restore** on its leaderboard row and confirm.
   - It goes back to under review, or to a draft if it was never submitted. It does not become a finalist or alternate again, and no email is sent. Promote it as usual afterwards.
   - Removed: its finalist or alternate place, pitch order, attendance confirmation and any award. If it had a place in published results, choose the winners again.
