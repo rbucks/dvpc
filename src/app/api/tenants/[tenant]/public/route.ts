@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { cycles, applications, applicationMembers } from "@/db/schema";
 import { asksForPhoneCode, getActiveCycleForTenant, getTenantBySlug } from "@/lib/session";
 import { formatFounderNames } from "@/lib/domain/results";
+import { currentContent, withCurrentTimeline } from "@/lib/domain/retired-text";
 
 export const runtime = "nodejs";
 
@@ -101,11 +102,11 @@ export async function GET(
       shortName: tenant.shortName,
       theme: tenant.theme,
       colleges: tenant.colleges,
-      marketingContent: tenant.marketingContent,
+      marketingContent: currentContent(tenant.marketingContent),
       requirePhoneVerification: asksForPhoneCode(tenant),
     },
-    activeCycle,
-    cycles: allCycles,
+    activeCycle: activeCycle && withCurrentTimeline(activeCycle),
+    cycles: allCycles.map(withCurrentTimeline),
     publishedFinalistsByCycle,
   });
 }

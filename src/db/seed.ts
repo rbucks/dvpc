@@ -271,7 +271,7 @@ const TIMELINE_2027: CycleTimelineItem[] = [
     subLabel: "Applications open",
     title: "Applications open",
     description:
-      "Create your account, verify your mobile number via SMS code, and submit a short business description plus a PDF deck of up to 15 slides.",
+      "Create your account and submit a short business description plus a PDF deck of up to 15 slides.",
   },
   {
     dateLabel: "Nov 1",

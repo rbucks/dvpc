@@ -8,6 +8,7 @@ import {
   getTenantBySlug,
   getTenantUserRoles,
 } from "@/lib/session";
+import { currentTimeline } from "@/lib/domain/retired-text";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { PortalNav } from "@/components/PortalNav";
 import { AdminConsoleClient } from "@/components/AdminConsoleClient";
@@ -110,7 +111,7 @@ export default async function AdminPage({
     maxFinalists: c.maxFinalists,
     existingBusinessCapUsd: c.existingBusinessCapUsd,
     prizes: c.prizes,
-    timeline: c.timeline,
+    timeline: currentTimeline(c.timeline),
     agenda: c.agenda,
     keynote: c.keynote ?? null,
     peoplesChoiceOpen: c.peoplesChoiceOpen,

@@ -24,6 +24,7 @@ import {
   parseOptionalDateInput,
   validateCycleDates,
 } from "@/lib/domain/admin";
+import { withCurrentTimeline } from "@/lib/domain/retired-text";
 import { whileAllowed } from "@/lib/access";
 import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
@@ -52,7 +53,7 @@ export async function GET(
     .where(eq(cycles.tenantId, tenant.id))
     .orderBy(desc(cycles.year));
 
-  return NextResponse.json({ cycles: list });
+  return NextResponse.json({ cycles: list.map(withCurrentTimeline) });
 }
 
 const isAdmin = (roles: { isAdmin: boolean }) => roles.isAdmin;
@@ -202,7 +203,7 @@ export async function POST(
     });
 
     if (created instanceof NextResponse) return created;
-    return NextResponse.json({ cycle: created }, { status: 201 });
+    return NextResponse.json({ cycle: withCurrentTimeline(created) }, { status: 201 });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (msg.includes("cycles_tenant_slug_uq")) {
@@ -387,5 +388,5 @@ export async function PATCH(
   if (updated instanceof NextResponse) return updated;
   if (!updated) return NextResponse.json({ error: "Cycle not found" }, { status: 404 });
 
-  return NextResponse.json({ cycle: updated });
+  return NextResponse.json({ cycle: withCurrentTimeline(updated) });
 }

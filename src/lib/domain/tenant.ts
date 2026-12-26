@@ -1,3 +1,5 @@
+import { PHONE_FAQ } from "@/lib/domain/retired-text";
+
 export const RESERVED_TENANT_SLUGS = new Set([
   "api",
   "admin",
@@ -295,7 +297,7 @@ export const DEFAULT_4CD_MARKETING_CONTENT: TenantMarketingContent = {
   heroTitleTop: "The 4CD",
   heroTitleAccent: "Pitch Competition",
   heroLede:
-    "You can enter with any kind of business idea if you’re taking a 4CD class, including a non-credit Community Education class. Create an account, verify your phone, and pitch your idea to the Diablo Valley.",
+    "You can enter with any kind of business idea if you’re taking a 4CD class, including a non-credit Community Education class. Create an account and pitch your idea to the Diablo Valley.",
   aboutHeading: "Who can enter?",
   aboutLead:
     "If you’re taking a class in the Contra Costa Community College District, you can enter.",
@@ -404,11 +406,7 @@ export const DEFAULT_4CD_MARKETING_CONTENT: TenantMarketingContent = {
       answer:
         "Anyone taking a 4CD course can apply. Credit students, dual-enrolled high school students, and non-credit students use the same portal. There are no citizenship or status requirements.",
     },
-    {
-      question: "Why do I need to verify my phone number?",
-      answer:
-        "We confirm every applicant's mobile number with a quick one-time SMS code before you submit so organizers can reach you quickly about screening updates, finalist notifications, mentoring schedules, or event-day logistics.",
-    },
+    PHONE_FAQ,
     {
       question: "I'm not a student. Can I still compete?",
       answer:
@@ -661,7 +659,7 @@ export function buildGenericTenantMarketingContent(params: {
     heroEyebrowSuffix: shortName,
     heroTitleTop: shortName,
     heroTitleAccent: "Pitch Competition",
-    heroLede: `Welcome to ${name}. Create an account, verify your mobile number, and submit your pitch deck.`,
+    heroLede: `Welcome to ${name}. Create an account and submit your pitch deck.`,
     aboutHeading: `About ${shortName}`,
     aboutLead: `Open to students and community members enrolled at ${name}.`,
     aboutParagraphs: [
@@ -701,11 +699,7 @@ export function buildGenericTenantMarketingContent(params: {
         question: "Who can apply?",
         answer: `Students and eligible community members affiliated with ${name} can create an account and submit an entry.`,
       },
-      {
-        question: "Why do I need to verify my phone number?",
-        answer:
-          "We confirm every applicant's mobile number with a quick SMS code so organizers can reach you about screening updates, finalist selection, and event-day logistics.",
-      },
+      PHONE_FAQ,
       {
         question: "What does the application include?",
         answer:

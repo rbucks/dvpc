@@ -12,6 +12,7 @@ import {
 import { themeToCssVars } from "@/components/TenantThemeStyle";
 import { GalleryLightbox } from "@/components/GalleryLightbox";
 import { areFinalistsPublic } from "@/lib/domain/cycle";
+import { currentContent, currentTimeline } from "@/lib/domain/retired-text";
 import { getRubricMaxPoints } from "@/lib/domain/rubric";
 import {
   buildLivePublishedEntries,
@@ -33,7 +34,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
     ? await getTenantUserRoles(user, tenant.id, activeCycle?.id)
     : null;
 
-  const content = tenant.marketingContent;
+  const content = currentContent(tenant.marketingContent);
   const phase = activeCycle?.phase ?? "upcoming";
   const prefix = `/${tenant.slug}`;
   const applicationsOpen = activeCycle
@@ -331,7 +332,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
               </div>
               <p>
                 Short description + PDF pitch deck up to {activeCycle.maxSlides}{" "}
-                slides. SMS phone verification required before submitting.
+                slides.
               </p>
               <p className="cell-link">
                 <Link href={`${prefix}/apply`}>
@@ -465,7 +466,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
               <h2>Key dates</h2>
             </div>
             <div>
-              {activeCycle.timeline.map((row, idx) => (
+              {currentTimeline(activeCycle.timeline).map((row, idx) => (
                 <div
                   key={idx}
                   className={`tl-row${row.highlight ? " highlight" : ""}`}
@@ -681,8 +682,8 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                   or non-credit Community Education class.
                 </li>
                 <li>
-                  <b>Phone verification</b> Applicants confirm a mobile number
-                  via SMS one-time code before applying.
+                  <b>Phone number</b> Optional. If you add one, organizers may
+                  call you about your application.
                 </li>
                 <li>
                   <b>What you submit</b> A short description plus a PDF deck of
@@ -1026,8 +1027,8 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
           </div>
           <h2>Ready to pitch your idea?</h2>
           <p>
-            Create a persistent student account, verify your mobile number via
-            SMS, and submit your deck directly in the portal.
+            Create a persistent student account and submit your deck directly in
+            the portal.
           </p>
           <div className="apply-actions">
             <Link href={`${prefix}/apply`} className="cta-btn lg">
