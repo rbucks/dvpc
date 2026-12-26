@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   text,
@@ -185,6 +186,22 @@ export const phoneVerifications = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("phone_verifications_user_idx").on(t.userId, t.createdAt)]
+);
+
+// ---------- Schools to choose from at sign-up ----------
+
+/** One list for the whole site. Accounts store the name (see src/lib/schools.ts). */
+export const schoolOptions = pgTable(
+  "school_options",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("school_options_name_uq").on(sql`lower(${t.name})`)]
 );
 
 // ---------- Multi-Tenant Organization & Membership ----------

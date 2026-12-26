@@ -64,6 +64,13 @@
       "when": 1798162783878,
       "tag": "0008_recusal_removed_score",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798327064413,
+      "tag": "0009_school_list",
+      "breakpoints": true
     }
   ]
 }
