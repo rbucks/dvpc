@@ -373,8 +373,16 @@ Super-admins can open **`/platform`** to create new school tenants with:
 - Optional custom domain (e.g., `pitch.laney.edu` — shorthand routes `/apply`, `/dashboard`, `/vote`, `/screen`, `/judge`, `/admin` resolve the host automatically via `/api/tenant-redirect` or optional `TENANT_HOST_MAP`)
   - Only a super-admin can set, change or clear a school's custom domain, when creating the school or later in that school's **Settings & Logs**. School admins see it there but cannot edit it.
   - Sign-up and sign-in work on that domain as soon as it is saved here and points at the site over https. Emailed links (verify, sign in, reset password) always open on the main site. Someone who signed up with a password on the school's domain therefore sets a new password after verifying, and signs in separately on each domain.
-- Custom primary/secondary brand colors and campus/college list (propagated into `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/account`)
+- Custom primary/secondary brand colors (propagated into `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/account`)
+- Its own list of colleges for the application form
 - Independent cycles, applicants, screeners, judges, voting ballots, and tenant-scoped message logs
+
+**The school / campus list** at the bottom of `/platform` is what people choose from at sign-up and on their account page. There is one list for the whole site, and only super-admins can change it. It is separate from the colleges in an application form, and no college is filled in there from it.
+
+- **Rename** corrects the name, also on every account that has it. For a different school, add a new entry.
+- **Take Out of Use** removes a school from the choices. Accounts that have it keep it, and you can put it back. Entries are never deleted.
+- With one school in use it is chosen already. With several, people choose one, and can sign up without choosing. With none, people sign up without a school.
+- Someone with another text from before the list keeps it until they choose a school.
 
 ---
 
@@ -427,6 +435,47 @@ WHERE s.is_draft AND s.submitted_at IS NOT NULL;
 **`0007_judge_recusals`** adds one empty table for judges who step back from a team. Run it **before** deploying the code that uses it: without it, the judge page, the deliberation page and deck links fail. The older code ignores it.
 
 **`0008_recusal_removed_score`** adds one empty column that records whether a judge's recusal deleted a submitted score. Run it **before** deploying the code that uses it: without it, the judge page and the deliberation page fail. The older code ignores it. For a recusal made before this, or by the older code, nobody knows whether it deleted a score; the console lists it and says so.
+
+**`0009_school_list`** adds one table with the schools people choose from at sign-up, and puts in "4CD (Contra Costa Community College District)". Run it **before** deploying the code that uses it: without it, `/signup`, `/account` and `/platform` fail. The older code ignores it. No existing row is changed. It runs once, and neither `db:migrate` nor `db:seed` touches the list again, so changes made on `/platform` stay.
+
+While Vercel publishes the app's branch, **a push to that branch goes live at once.** So do all of this before the push:
+
+1. Get the version with this migration onto your computer without pushing it, open its folder, and run `pnpm install --frozen-lockfile`. `ls drizzle/0009_school_list.sql` must find the file.
+2. Copy the production **direct** URL from Neon and check that it is the right database:
+
+   ```bash
+   psql "<production direct URL>" -c "SELECT slug, custom_domain FROM tenants" -c 'SELECT count(*) AS accounts FROM "user"' -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
+   ```
+
+   You must see the schools and about the number of accounts the live site has, and **9** migrations. With 10, this one has already run: go to step 5. With any other number, stop and find out why.
+3. Take a backup. It must say `ok`; without that there is no backup:
+
+   ```bash
+   pg_dump --no-owner --no-acl "<production direct URL>" > before-0009.sql && echo ok
+   ```
+
+   Keep the file out of this repository and private: it holds personal details and sign-in data.
+4. Run the migration, with the same URL:
+
+   ```bash
+   DATABASE_URL="<production direct URL>" pnpm db:migrate
+   ```
+
+5. Check it:
+
+   ```bash
+   psql "<production direct URL>" -c "SELECT name, sort_order, is_active FROM school_options" -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
+   ```
+
+   You must see the one 4CD entry, in use (`t`), and **10** migrations. Open the live site, still on the older version, and check that `/signup` and the homepage work.
+6. Push. When the deployment is **Ready**, open `/signup`: the school must be a dropdown with 4CD chosen. Then open `/account` and `/platform`.
+
+**To go back:** if step 4 fails, nothing was changed; do not push. After the push, use **Instant Rollback** in Vercel and leave the table where it is. The backup is only for lost data (section 1, step 11). The older version fills in the application form's college from the account's school without showing it, so a new entry may get the 4CD name as its college. After a rollback, look for those and ask the teams to choose their college in the form:
+
+```sql
+SELECT a.business_name, a.status, u.email FROM applications a JOIN "user" u ON u.id = a.lead_user_id
+WHERE a.college IN (SELECT name FROM school_options);
+```
 
 **Check who has admin access** after migration `0004`, before launch, and whenever an organizer leaves:
 

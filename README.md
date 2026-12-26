@@ -28,7 +28,7 @@ Every school/organization gets an isolated handle (`/[tenant]`):
 - `/4cd/vote` — Public mobile People's Choice ballot (anti-duplicate signed cookie)
 - `/4cd/admin` — Organizer console (cycle controls, applications + phone numbers + CSV export, screening roster/auto-assign/leaderboard, deliberation + live People's Choice tally + QR code, publish results to homepage, settings & message logs)
 - `/sample-college` — Demo second school tenant (burgundy/gold palette) included in `db:seed:demo`
-- `/platform` — Super-admin console to onboard additional schools with custom handles, domains, and themes
+- `/platform` — Super-admin console to onboard additional schools with custom handles, domains, and themes, and to edit the list of schools people choose from at sign-up
 - `/account` — Cross-cycle & cross-tenant persistent account page
 
 ---
