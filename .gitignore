@@ -18,3 +18,8 @@ out/
 .env.*.local
 tsconfig.tsbuildinfo
 next-env.d.ts
+
+# Database backups belong outside this folder (RUNBOOK section 1). The migrations in
+# drizzle/ are not affected.
+/*.sql
+*.dump

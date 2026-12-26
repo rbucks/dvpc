@@ -109,16 +109,17 @@ Check each one before you start. Everything here runs in a terminal.
 
 11. **Backup and rollback.** There are two ways to get data back. Practise both once.
     - **In Neon**, check how far back the database can be restored. Restore to a new branch and look at the data. This is the quickest way.
-    - **Your own copy**, before every migration and before the final. Keep it somewhere private, because it holds applicants' personal details and sign-in data:
+    - **Your own copy**, before every migration and before the final. It holds applicants' personal details and sign-in data, and this repository is public, so it goes in a folder outside the project that only you can open:
 
       ```bash
-      pg_dump --no-owner --no-acl "<production direct URL>" > backup.sql && echo ok
+      mkdir -p ~/pitch-backups && chmod 700 ~/pitch-backups
+      (umask 077; pg_dump --no-owner --no-acl "<production direct URL>" > ~/pitch-backups/backup.sql) && echo ok
       ```
 
-      If it does not say `ok`, there is no backup. To load it, create a **new, empty** database in Neon, never the live one, and run:
+      If it does not say `ok`, there is no backup. Use a new file name each time: even a backup that fails replaces a file with the same name. To load it, create a **new, empty** database in Neon, never the live one, and run:
 
       ```bash
-      psql --single-transaction -v ON_ERROR_STOP=1 "<direct URL of the new database>" -f backup.sql && echo ok
+      psql --single-transaction -v ON_ERROR_STOP=1 "<direct URL of the new database>" -f ~/pitch-backups/backup.sql && echo ok
       psql "<direct URL of the new database>" -c "SELECT count(*) FROM applications"
       ```
 
@@ -451,10 +452,11 @@ While Vercel publishes the app's branch, **a push to that branch goes live at on
 3. Take a backup. It must say `ok`; without that there is no backup:
 
    ```bash
-   pg_dump --no-owner --no-acl "<production direct URL>" > before-0009.sql && echo ok
+   mkdir -p ~/pitch-backups && chmod 700 ~/pitch-backups
+   (umask 077; pg_dump --no-owner --no-acl "<production direct URL>" > ~/pitch-backups/before-0009.sql) && echo ok
    ```
 
-   Keep the file out of this repository and private: it holds personal details and sign-in data.
+   The file holds personal details and sign-in data. Leave it in that folder, which is outside the project and which only you can open.
 4. Run the migration, with the same URL:
 
    ```bash
