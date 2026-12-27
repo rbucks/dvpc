@@ -632,6 +632,7 @@ body {
   margin-top: 5px;
 }
 .char-counter {
+  white-space: nowrap;
   font-family: var(--narrow);
   font-size: 12px;
   color: var(--ink-3);
@@ -643,6 +644,12 @@ body {
 .char-counter.at-limit {
   color: #991b1b;
 }
+/* One column as wide as its page. Without the 0, a grid column grows to fit the widest thing
+   that cannot shrink, such as a file picker, and the page gets wider than a phone. */
+.one-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 .team-member-row {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr auto;
@@ -651,7 +658,7 @@ body {
 }
 @media (max-width: 720px) {
   .team-member-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: 14px;
     border: 1px solid var(--rule);
     background: var(--bone);
@@ -664,7 +671,7 @@ body {
 }
 @media (max-width: 640px) {
   .portal-two-col {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

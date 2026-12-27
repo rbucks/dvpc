@@ -264,12 +264,13 @@ export function ApplicantDashboardClient({
 
   return (
     <main
+      className="one-column"
       style={{
         maxWidth: 1080,
         margin: "36px auto",
         padding: "0 24px",
-        display: "grid",
         gap: 24,
+        overflowWrap: "break-word",
       }}
     >
       <div
@@ -328,9 +329,9 @@ export function ApplicantDashboardClient({
             flexWrap: "wrap",
           }}
         >
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 12, minWidth: 0 }}>
             <CheckCircle2 size={22} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
+            <div style={{ minWidth: 0 }}>
               <strong style={{ fontSize: 16 }}>
                 Application submitted
                 {submittedApp ? `: ${submittedApp.businessName}` : ""}!
@@ -462,7 +463,7 @@ export function ApplicantDashboardClient({
           )}
         </div>
       ) : (
-        <div style={{ display: "grid", gap: 18 }}>
+        <div className="one-column" style={{ gap: 18 }}>
           {apps.map((app) => {
             const withdrawCheck = canWithdrawApplication(
               app.status,
@@ -482,7 +483,7 @@ export function ApplicantDashboardClient({
                     flexWrap: "wrap",
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div
                       style={{
                         display: "flex",

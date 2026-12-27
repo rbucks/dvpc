@@ -420,7 +420,7 @@ export function ApplicationFormClient({
   }
 
   return (
-    <main style={{ maxWidth: 880, margin: "36px auto 80px", padding: "0 24px" }}>
+    <main style={{ maxWidth: 880, margin: "36px auto 80px", padding: "0 24px", overflowWrap: "break-word" }}>
       <div style={{ marginBottom: 24 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <div className="mono-tag">
@@ -492,9 +492,9 @@ export function ApplicationFormClient({
         </div>
       )}
 
-      <div style={{ display: "grid", gap: 24 }}>
+      <div className="one-column" style={{ gap: 24 }}>
         {/* 1. Idea */}
-        <section className="portal-card" style={{ display: "grid", gap: 16 }}>
+        <section className="portal-card one-column" style={{ gap: 16 }}>
           <h2
             className="font-display"
             style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}
@@ -633,7 +633,7 @@ export function ApplicationFormClient({
         </section>
 
         {/* 2. Pitch Deck */}
-        <section className="portal-card" style={{ display: "grid", gap: 16 }}>
+        <section className="portal-card one-column" style={{ gap: 16 }}>
           <div
             style={{
               display: "flex",
@@ -715,7 +715,7 @@ export function ApplicationFormClient({
                   href={deckUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ color: "var(--green-deep)" }}
+                  style={{ color: "var(--green-deep)", minWidth: 0 }}
                 >
                   {deckFilename || "Uploaded deck"}
                 </a>
@@ -733,7 +733,7 @@ export function ApplicationFormClient({
               <button
                 type="button"
                 className="cta-btn ghost sm"
-                style={{ marginTop: 10 }}
+                style={{ marginTop: 10, maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }}
                 onClick={() => handleDeckUpload(failedDeck)}
               >
                 Try {failedDeck.name} again
@@ -768,7 +768,7 @@ export function ApplicationFormClient({
         </section>
 
         {/* 3. Team */}
-        <section className="portal-card" style={{ display: "grid", gap: 14 }}>
+        <section className="portal-card one-column" style={{ gap: 14 }}>
           <div
             style={{
               display: "flex",
@@ -884,7 +884,7 @@ export function ApplicationFormClient({
         </section>
 
         {/* 4. Eligibility & Rules */}
-        <section className="portal-card" style={{ display: "grid", gap: 14 }}>
+        <section className="portal-card one-column" style={{ gap: 14 }}>
           <h2
             className="font-display"
             style={{ fontSize: 28, color: "var(--navy)", margin: 0 }}
