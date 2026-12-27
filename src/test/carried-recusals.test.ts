@@ -18,6 +18,7 @@ import { LOCAL_UPLOAD_ROOT } from "@/lib/storage";
 import {
   actAs, call, db, eq, findProps, makeApp, makeCycle, makeRole, makeTenant, renderedText, s, verifiedUser,
 } from "./helpers";
+import { run } from "./owner-tool";
 
 // A recusal made as a screener also holds for the live final.
 
@@ -341,34 +342,20 @@ describe("once results are published", () => {
   });
 });
 
-/** The statements the runbook gives for the database, as they are written there. */
-async function runbook() {
-  const text = await fs.readFile("RUNBOOK.md", "utf8");
-  const blocks = [...text.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]);
-  const only = (part: string) => {
-    const found = blocks.filter((b) => b.includes(part));
-    expect(found, part).toHaveLength(1);
-    return found[0];
-  };
-  return {
-    list: only("AS recused_as"),
-    judge: only("DELETE FROM judge_recusals WHERE id"),
-    screener: only("UPDATE screening_assignments"),
-  };
+/** Undoes a recusal with the owner's command, as RUNBOOK.md, section 4, says. */
+async function undo(role: "judge" | "screener", id: string, answer?: string) {
+  const row = (await listed()).find((r) => r.id === id && r.recused_as === role)!;
+  const { out } = await run(["recusals", id], { answer: answer ?? row.email });
+  expect(out).toContain(answer === undefined ? "Done and saved." : "That is not the answer. Nothing was changed.");
 }
-/** Runs a change as it is written there, and then the COMMIT or ROLLBACK that is typed by hand. */
-async function undo(role: "judge" | "screener", id: string, end: "COMMIT" | "ROLLBACK" = "COMMIT") {
-  const block = (await runbook())[role].replace("<id from the list>", id);
-  const results = (await db.execute(sql.raw(`${block}${end};`))) as unknown as { command: string; rowCount: number | null }[];
-  expect(results.map((r) => r.command)).toEqual(["BEGIN", role === "judge" ? "DELETE" : "UPDATE", end]);
-  expect(results[1].rowCount).toBe(1);
-}
+/** The list the command shows, of this test's school. */
 async function listed() {
-  const query = (await runbook()).list.replaceAll("'4cd'", `'${p.tenant}'`);
-  return (await db.execute(sql.raw(query))).rows as { recused_as: "judge" | "screener"; id: string; reason: string }[];
+  const { out } = await run(["recusals"]);
+  return out.split("\n").map((l) => l.trim().split(" · ")).filter((l) => l[1] === p.tenant)
+    .map(([id, , , , email, as, reason]) => ({ recused_as: as.replace("as a ", "") as "judge" | "screener", id, email, reason }));
 }
 
-describe("undoing a mistaken recusal as the runbook says", () => {
+describe("undoing a mistaken recusal with the command", () => {
   it("opens the team again for the final, without the deleted score or its notice", async () => {
     await judgeEntry(ann);
     await save(ann, alpha, 5);
@@ -395,8 +382,8 @@ describe("undoing a mistaken recusal as the runbook says", () => {
     expect(both.map((r) => [r.recused_as, r.reason])).toEqual([["judge", "said as a judge"], ["screener", REASON]]);
     // The reason they gave as a judge comes first while both hold.
     expect((await shown(ann))[0][0]).toMatchObject({ recusalReason: "said as a judge", recusedAsScreener: false });
-    // Until COMMIT is typed, nothing is saved.
-    for (const { recused_as, id } of both) await undo(recused_as, id, "ROLLBACK");
+    // Without the right answer, nothing is saved.
+    for (const { recused_as, id } of both) await undo(recused_as, id, "yes");
     expect(await listed()).toEqual(both);
     await undo(first, both.find((r) => r.recused_as === first)!.id);
     expect((await save(ann, alpha)).status).toBe(400);
