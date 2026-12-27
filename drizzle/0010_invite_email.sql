@@ -1,0 +1,1 @@
+ALTER TABLE "cycle_roles" ADD COLUMN "invite_email" jsonb;

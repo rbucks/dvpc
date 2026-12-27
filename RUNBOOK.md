@@ -1,543 +1,1087 @@
-# Annual runbook — resetting the site for a new competition year
+# Runbook — Launching and Running the 4CD Pitch Competition
 
-Everything the site needs for a new cycle lives in five places: `index.html`,
-`assets/images/event/`, `flyers/`, `slides/`, and `print/` (the event-day
-program, certificates, and judges' name tents — Phase 6c). There is no build step, no framework, and
-no CMS. Edit, preview locally, commit, push — GitHub Pages serves `main` at
-[4cdpitch.com](https://www.4cdpitch.com).
-
-Work through the phases in order. Each one is independent enough to ship on its
-own, so you can push the date changes in the spring and come back for the
-gallery in December.
+Most annual updates happen directly inside the **Organizer Console (`/4cd/admin`)** rather than by editing HTML files. The homepage (`/` and `/4cd`), timelines, prizes, agenda, keynote, Current Finalists showcase, People's Choice voting, and winners archive all update straight from Postgres. The scoring rubrics cannot be changed in the console: each cycle has the ones it was created with.
 
 ---
 
-## Before you start
+## 1. First Launch, in This Order
 
-```bash
-git pull
-python3 -m http.server 8777
-```
+> **Do not merge this app into `main`, and do not turn GitHub Pages off, before step 15.** Today `www.4cdpitch.com` is served by GitHub Pages from the root of `main`. The app's branch deletes `index.html`, so merging it early takes the live homepage down.
 
-Then open <http://localhost:8777>. Leave the server running while you edit;
-refresh to see changes. Kill it with `pkill -f "http.server 8777"` when done.
+Do every step once, from top to bottom. Do not open applications (step 17) until every check before it has passed. Start step 3 early: approval for email can take days.
 
-**The one rule:** the live application form is the source of truth for every
-rule, date, and deadline on this site. If the form and the site disagree, the
-form wins and the site gets corrected — not the other way round.
+`<...>` marks something you fill in. Keep the real values in Vercel or a password manager, never in this repo, a ticket or a chat.
 
-The 2026 form is <https://forms.cloud.microsoft/r/RB7gvjDQPZ>.
+**What visitors see, and the way back**
 
----
-
-## Phase 1 — Roll the dates
-
-Five dates drive the whole page. Work out the new ones first, then search and
-replace. Write them down here before you touch anything:
-
-| What | 2026 | New year |
+| After step | Visitors see | Way back |
 |---|---|---|
-| Applications open | Sept 15 | |
-| Application deadline | Mon, Nov 2, 11:59pm PT | |
-| Finalists announced | Fri, Nov 6 | |
-| Live final | Fri, Nov 20 — doors 8:30am, welcome 9:00am, pitches 9:15am | |
-| Year label | 2026 | |
+| 1–12 | the old page on GitHub Pages | Nothing to undo. Stop and fix. |
+| 13, domain moved | the new site, as each network notices the change | Put the DNS records you wrote down back. GitHub Pages is still on and `main` is untouched, so the old page returns. |
+| 15, merged | the new site | A bad deployment: **Instant Rollback** in Vercel. The old page: revert the merge on `main`, wait until GitHub Pages has published it, then put the old DNS records back. |
+| 16, Pages off | the new site | The same, and first turn Pages on again: **Settings → Pages → Deploy from a branch**, `main`, `/ (root)`, custom domain `www.4cdpitch.com`. |
 
-### Constraints to respect
+Two things to know before you go back to GitHub Pages:
 
-- **The final is a Friday.** Check the day of week before you commit to a date.
-- **Finalists must be named exactly two weeks before the final.** The site
-  promises "a full two weeks of intensive support" in three separate places and
-  the timeline literally reads `Nov 6 → 20`. If you shorten the gap, that copy
-  becomes a lie — fix it or move the announcement date.
-- **The deadline is a Monday at 11:59pm PT**, and the timeline says the
-  screening panel "begins review the next morning." Keep those consistent.
+- **The certificate can take up to an hour,** above all after step 16. Until GitHub has made a new one, browsers show a warning. People who have already visited the new site cannot click past it, because Vercel tells browsers to use only https for the domain, for two years. In GitHub → Settings → Pages, wait until the certificate is ready. If nothing happens after several minutes, click **Remove** next to the custom domain, enter it again and save. So for a fault in the app, use **Instant Rollback** and leave the domain where it is.
+- **Reverting the merge has a second half.** On GitHub, open the merged pull request and click **Revert**, then merge the pull request this makes. Git still counts the app's commits as merged, so merging the app's branch again later does not bring the app back. First revert the revert in the same way, then merge anything new.
 
-### Where the dates appear
+**Tools on your computer**
 
-Search for each old string and replace every hit. Rough counts from the 2026
-cycle, so you know when you've found them all:
+Check each one before you start. Everything here runs in a terminal.
 
-| Search for | Hits | Notes |
+| Tool | Version | How to check |
 |---|---|---|
-| `Nov 20` | ~15 | Also `<title>`, the hero save-the-date card, section headings |
-| `Nov 2` | ~10 | Careful: `Nov 20` contains `Nov 2` — search `Nov 2<`, `Nov 2,`, `Nov 2.`, `Nov 2 ` |
-| `11:59pm` | 11 | Key-dates rail, timeline, scoring lede, entry rules, rubric band, FAQ (×3), apply CTA |
-| `Nov 6` | ~8 | |
-| `Sept 15` | ~3 | |
-| `2026` | ~20 | Includes the `2026` year chips on the flyers |
+| git | any recent one | `git --version` |
+| Node.js | 22 (this app is tested with 22.22) | `node --version` |
+| pnpm | 10.16 or a later 10 (tested with 10.25) | `pnpm --version` |
+| `pg_dump` and `psql` | the same major version as the Neon databases, or newer | `pg_dump --version`, `psql --version` |
 
-Then check these by eye, because they are worded rather than templated:
+A computer that has had Postgres for a while often finds an old `pg_dump` first, such as 14, and that one refuses to copy a newer database. "Connect to a database" in section 7 has the way out.
 
-- `<title>` and the `<meta name="description">` in the `<head>`
-- The `KEY DATES RAIL` — three `.date-cell` blocks
-- The `TIMELINE` section — five `.tl-row` blocks
-- The final’s date in the Timeline section (`#timeline`)
-- The `.rules-strip` entry-rules panel in Scoring (`#scoring`)
-- The `.deadline` line in the `APPLY` CTA
-- The FAQ entry "How do I apply?", which repeats the deadline
+**Services**
 
-**Verify:** `grep -c "Nov 20" index.html` should return zero hits for the old
-date after you're done. Run `grep -in "nov \|sept \|11:59" index.html` and read
-every line.
+1. **Project.** Import this repo as a project in Vercel. Its first deployment comes from `main` and shows the old page on a `vercel.app` address; no visitor is sent there. Then, before anything else:
+   - **Settings → Environments → Production → Branch Tracking:** enter the name of the app's branch and save. From now on a push to that branch makes a production deployment.
+   - **Framework Preset** must be **Next.js** and the Node.js version 22. Vercel chose them by looking at `main`, which holds no app.
+2. **Databases.** Create **two** Neon Postgres databases: one for Production, one for Preview. A preview must never use the production database. Choose the same Postgres version for both. Each has two connection URLs, and you need both:
+   - The **pooled** one (its host contains `-pooler`) is for the site: `DATABASE_URL` in Vercel.
+   - The **direct** one (switch **Connection pooling** off in the **Connect** window) is for every command you run on your own computer. Below it is called the direct URL. Never type it into a command: "Connect to a database" in section 7 reads it without showing or storing it.
+
+   Try a backup now, while there is nothing to lose: do "Connect to a database" and "Make a backup" in section 7.
+3. **Email.** In Resend, add the domain you will send from, add the DNS records it shows, and wait until it says the domain is verified. Then create an API key. Leave the records for `www` and the bare domain alone.
+4. **Texts.** Nothing to do. The site sends no texts, and a phone number is optional. Codes by text were turned off in December 2026 because Twilio had too many requirements; `src/lib/phone-codes.ts` says more. Do not add any `TWILIO_` settings.
+5. **Private file store.** Follow "Set up" in section 8. The store must be **Private**.
+
+**Settings**
+
+6. In Vercel → Settings → Environment Variables, set these for **Production** only. Preview gets its own values: see "The preview site" at the end of this section.
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the **pooled** Neon URL of that environment's own database |
+   | `BETTER_AUTH_SECRET` | output of `openssl rand -hex 32`; different for each environment |
+   | `BETTER_AUTH_URL` | the site's address: for now the project's own `https://<project>.vercel.app`, from step 13 on `https://www.4cdpitch.com` |
+   | `NEXT_PUBLIC_APP_URL` | the same address |
+   | `OTP_SECRET` | another `openssl rand -hex 32` |
+   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | from step 3; the sender must be on the verified domain |
+   | `DEFAULT_TENANT_SLUG` | `4cd` |
+   | `BLOB_STORE_ID` | added by Vercel in step 5; check that it is there |
+
+   - Without the first four, the app refuses to run, and the runtime log names what is missing. A secret that is short or copied from this repo's code is refused too.
+   - The email and storage settings are **not** checked at start. Without the email ones no email goes out. The site says so, for example at sign-up and next to an invite, but nobody can verify an address or reset a password. So do step 12.
+   - `NEXT_PUBLIC_APP_URL` is written into the site when it is built. After changing any setting, redeploy.
+   - Changing `BETTER_AUTH_SECRET` later signs everyone out. Changing `OTP_SECRET` lets a phone that has voted vote again, so never change it during the final.
+
+**Database, then deployment**
+
+7. **Migrate before you deploy.** On your own computer, in a copy of this repo, do "Connect to a database" in section 7 for the production database. Then, in the same window:
+
+   ```bash
+   pnpm install --frozen-lockfile
+   DATABASE_URL="${DB:?}" pnpm db:migrate
+   DATABASE_URL="${DB:?}" pnpm db:seed
+   ```
+
+   Step 5 of "Release a version" in section 7 says what success and failure of `db:migrate` look like.
+
+   The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. `db:seed:demo` is only for a developer's own computer and refuses any other database.
+
+8. **Deploy.** The app's branch was on GitHub before this project existed, so it may have no deployment yet, and nothing new to push. In **Deployments**, click **Create Deployment** and enter the name of the app's branch; if Vercel asks which branch's settings to use, choose the same one. If that starts nothing, push an empty commit to the branch: `git commit --allow-empty -m "Start the first deployment"`, then `git push`. Wait until **Deployments** shows the branch's latest commit as **Production** and **Ready**. Open `https://<project>.vercel.app` and its `/login`. You must see the new site, not the old page. If you see an error, look for `[settings]` in the runtime log.
+
+**First organizer**
+
+9. Sign up on that address with the organizer's email and open the link in the verification email. Then, in a copy of this repo and connected to the production database (section 7):
+
+   ```bash
+   DATABASE_URL="${DB:?}" pnpm db:admin <organizer email>
+   ```
+
+   It must say that the address "is now a super-admin and a 4CD admin". Anything else is an error that says what to do, and no access was given.
+10. Reload the site and open `/platform` and `/4cd/admin`. Then run the queries under "Who has admin access" in section 7. Only people you expect may appear.
+
+**Checks before the domain moves**
+
+11. **Backup and rollback.** Practise both ways to get data back once: the restore in Neon, and your own copy. "Make a backup" and "Get data back" in section 7 have the steps. Then read "Going back to an older version" there. **Do not roll back during judging:** that part says why.
+12. **Email and files,** all on `https://<project>.vercel.app`.
+    - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
+    - Files: do all of "Check that decks are private" in section 8. It needs an open application period; see step 18.
+
+**Domain, then merge**
+
+Do steps 13 and 14 on a quiet day. For a short time some visitors get the old page and some the new one, and a browser may warn about the certificate until Vercel has made it.
+
+13. **Move the domain.** GitHub Pages stays **on** and `main` stays as it is.
+    1. At the DNS provider, write down the current records of `www` and of the bare domain, with their values. They are the way back. Lower their TTL to 60 seconds, or the lowest value allowed, and wait until the old TTL has passed.
+    2. In Vercel → Settings → Domains, add `www.4cdpitch.com` and `4cdpitch.com`, with the bare domain redirecting to `www`. Vercel shows the records it wants. Nothing changes for visitors yet.
+    3. Change `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` for Production to `https://www.4cdpitch.com` and redeploy.
+    4. At the DNS provider, change only those records: the `CNAME` of `www` and the `A` records of the bare domain, and remove any `AAAA` records the bare domain has. Do not touch the mail records. Do not change the nameservers.
+
+    The file `CNAME` in this repo has nothing to do with this. It only tells GitHub Pages which domain it serves; it does not change DNS, and Vercel ignores it. Leave it, and leave the custom domain in GitHub's Pages settings, until step 16.
+14. **Check the domain.** All of these must be true, on your computer and on a phone with mobile data:
+    - Vercel shows both names as configured.
+    - `curl -sI https://www.4cdpitch.com | grep -i '^server'` says `Vercel`, not `GitHub.com`.
+    - `https://4cdpitch.com` goes to `https://www.4cdpitch.com`, without a certificate warning.
+    - You can sign in there, and a new **Forgot password** email has a link that opens `https://www.4cdpitch.com`.
+
+    Then wait a full day and check again, because some networks keep the old answer that long. If something is wrong, take the way back in the table above and set the two addresses in Vercel to `https://<project>.vercel.app` again.
+15. **Merge** the app's branch into `main` with the button on the GitHub pull request, choosing **Create a merge commit**. Do not merge or push `main` from the command line: that can leave `main` on a commit Vercel has already deployed, and then it makes no new deployment. Write down the last commit of `main` before the merge, and the merge commit after it. GitHub Pages now has no homepage any more, which nobody sees because the domain has moved. In Vercel the merge changes nothing for visitors: production still follows the app's branch, and the merge only makes a preview deployment of `main`. So, right after the merge:
+    1. In **Settings → Environments → Production → Branch Tracking**, change the branch to `main` and save. This alone deploys nothing.
+    2. In **Deployments**, find the deployment of `main` whose commit is the merge commit you wrote down. The newest one in the list can still be the old page. If there is none, use **Create Deployment** with `main`. Only then open its menu and choose **Promote to Production**. It is built again with the production settings.
+    3. Check the homepage, `/login` and `/4cd/admin`. If something is wrong, or you promoted the wrong deployment, use **Instant Rollback**.
+
+    From now on **every merge or push to `main` goes live**. Keep the app's branch until this has worked. After an Instant Rollback that is not so at first: see "Going back to an older version" in section 7.
+16. **Turn GitHub Pages off**, only after step 14 has passed twice and step 15 is done. In GitHub → Settings → Pages, choose **Deploy from a branch**, set the branch to `None` and save. No DNS record may still point at GitHub then: someone else could publish a page on the domain. After that, the files `CNAME` and `.nojekyll` can be deleted.
+
+**Open**
+
+17. In `/4cd/admin` → **Overview & Cycle**, check every date, the venue, prizes and limits of the 2027 cycle. When everything above has passed, set the phase to `open`. Applications start at the **opening date**, even if the phase is already `open`, and stop at the deadline.
+18. As soon as applications have started, and before you announce it, submit one complete test entry as an applicant with a real deck. Look at it in the console, then withdraw it. The site takes no entries before the opening date, so to try this earlier, for example for step 12, set the phase to `open` and an earlier opening date, and put both back afterwards.
+
+### The preview site, for rehearsals
+
+Do this any time after step 8, and at least two weeks before the final. It is a second copy of the site with its own database, file store and address.
+
+**Two rules.** The preview must never use the production database: no production URL in its settings, and no copy of production data in its database, because a copy holds real people's addresses. In the Neon and Vercel settings, leave off any option that makes a database copy for each preview. And it sends real emails, so use only addresses of people who have agreed to take part, for every account, team, judge and screener you make there.
+
+a. **Branch.** Make a branch called `rehearsal` from the same commit that production runs, add an empty commit, and push it. Vercel does not build a commit again that it has already deployed, so without the empty commit there may be no preview.
+
+   ```bash
+   git switch -c rehearsal <commit that production runs>
+   git commit --allow-empty -m "Start the rehearsal site"
+   git push -u origin rehearsal
+   ```
+
+   Vercel makes a preview deployment for it. It shows an error page until the settings exist. If no deployment appears, use **Deployments → Create Deployment** with the branch name.
+
+b. **Fixed address.** In Vercel, open that deployment and copy its **branch** address. It looks like `https://<project>-git-rehearsal-<team>.vercel.app` and always shows the newest deployment of the branch. Copy it rather than typing it, because Vercel shortens long names. Do not use the address with random letters: that one belongs to a single deployment, so emailed links would open an old one.
+
+c. **Settings.** In Environment Variables, choose **Preview** and the branch `rehearsal` for each of these:
+
+   | Name | Value for the preview |
+   |---|---|
+   | `DATABASE_URL` | the pooled URL of the **preview** database |
+   | `BETTER_AUTH_SECRET`, `OTP_SECRET` | two new outputs of `openssl rand -hex 32`, not the production ones |
+   | `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` | the fixed address of step b, the same in both |
+   | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | a second key from Resend, and the same sender. Without them nobody gets a verification email or invite, and the site says that the email was not sent |
+   | `DEFAULT_TENANT_SLUG` | `4cd` |
+   | `BLOB_STORE_ID` | added by Vercel when a private store is connected for Preview (section 8). Use a separate store |
+
+d. **Database.** On your own computer. Close every window that is connected to production, open a new one, and do "Connect to a database" in section 7 with the **preview** database's direct URL. Then:
+
+   ```bash
+   DATABASE_URL="${DB:?}" pnpm db:migrate
+   DATABASE_URL="${DB:?}" pnpm db:seed
+   ```
+
+   Then redeploy the branch, because settings only reach new deployments.
+
+e. **Let phones in.** Vercel normally asks visitors of a preview to sign in to Vercel, which stops judges, voters and emailed links. In Settings → **Deployment Protection** → **Deployment Protection Exceptions**, add the fixed address. The preview is then open to anyone who knows it. Remove the exception after the rehearsal.
+
+f. **Organizer.** Sign up on the fixed address, open the emailed link (it must open the same address), and run, in a window connected to the preview database:
+
+   ```bash
+   DATABASE_URL="${DB:?}" pnpm db:admin <organizer email>
+   ```
+
+   The production admin command does nothing here: each database has its own accounts.
+
+g. **Check before you invite anyone:** `/4cd/admin` shows none of the real applicants. If it does, stop, delete the preview's `DATABASE_URL` in Vercel and look at step c.
+
+h. **Test data.** In **Overview & Cycle**, set an opening date in the past and a deadline in the future, and set the phase to `open`. Enter at least four teams with made-up names, then invite two judges.
+
+When production gets a new version, merge it into `rehearsal` too. Migrate the preview database first, connected to it as in step d.
 
 ---
 
-## Phase 2 — Confirm the rules against the application form
-
-Open the live application form and read it top to bottom. For the 2026 cycle
-the rules were:
-
-- Enrolled at Contra Costa College, Diablo Valley College, or Los Medanos
-  College — any course, credit or non-credit Community Education
-- Existing businesses eligible under $25,000 in total assets or annual revenue
-- No more than five people on a team; solo founders permitted
-- Repeat entrants must submit a different concept
-- Multiple applications allowed, but a finalist pitches only once
-- Submission is a short description of the business idea plus a slide
-  presentation of no more than 15 slides
-- Top 10 finalists advance
-
-Anything that changed needs updating in **both** places, which must always
-agree:
-
-1. The `.rules-strip` panel at the top of Scoring (`#scoring`) — the one-glance
-   summary
-2. The FAQ entries — "Does my idea need to be a real business already?", "Can I
-   apply with a co-founder or team?", "What does the application include?",
-   "Can I submit more than one application?", "I entered a previous year…"
-
-If the number of finalists changes from ten, note that "ten" is spelled out in
-the scoring section, the rubric bands, the timeline, and the key-dates rail.
+**Where this comes from:** Vercel on [the production branch](https://vercel.com/docs/git#production-branch), [the first deployment](https://vercel.com/docs/deployments/environments#first-deployment), [creating a deployment from a branch](https://vercel.com/docs/git#creating-a-deployment-from-a-git-reference), [commits it has already deployed](https://vercel.com/docs/project-configuration/project-settings#ignored-build-step), [promoting a deployment](https://vercel.com/docs/deployments/promoting-a-deployment), [Instant Rollback](https://vercel.com/docs/instant-rollback), [adding a domain](https://vercel.com/docs/domains/working-with-domains/add-a-domain), [redirecting a domain](https://vercel.com/docs/domains/working-with-domains/deploying-and-redirecting) and [DNS changes and TTL](https://vercel.com/docs/domains/troubleshooting#dns-record-propagation-times), [branch addresses](https://vercel.com/docs/deployments/generated-urls#generated-from-git), [settings for one preview branch](https://vercel.com/docs/environment-variables#preview-environment-variables) [the https-only header](https://vercel.com/docs/headers/response-headers#strict-transport-security) and [opening a preview to everyone](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/deployment-protection-exceptions); GitHub on [the ways to merge a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges), [the custom domain and the `CNAME` file](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#cname-errors), [certificates](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https#troubleshooting-certificate-provisioning-certificate-not-yet-created-error) and [how long they take](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#https-errors), [reverting a pull request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/reverting-a-pull-request), [turning a Pages site off](https://docs.github.com/en/pages/getting-started-with-github-pages/deleting-a-github-pages-site) and [keeping the domain safe](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/about-custom-domains-and-github-pages#securing-the-custom-domain-for-your-github-pages-site). Git on [reverting a merge](https://git-scm.com/docs/git-revert#Documentation/git-revert.txt--mparent-number). Neon on [`pg_dump`](https://neon.com/docs/manage/backup-pg-dump) and [pooled and direct connections](https://neon.com/docs/connect/connection-pooling); Postgres on [which versions `pg_dump` accepts](https://www.postgresql.org/docs/current/app-pgdump.html). Read them again if a screen looks different.
 
 ---
 
-## Phase 2b — Point every CTA at the new form
+## 2. Roll to a New Competition Year (`/4cd/admin`)
 
-A new cycle means a new form and a new URL. The old one is
-<https://forms.cloud.microsoft/r/RB7gvjDQPZ>; find every hit with:
+1. Sign in as an organizer at `/login` and open **`/4cd/admin`**.
+2. In **Overview & Cycle**:
+   - Use **Create New Competition Cycle** to create the new year (e.g., `2028`) with its venue, milestone dates (`opensAt`, `deadlineAt`, `finalistsAnnouncedAt`, `finalEventAt`), and optional **Activate immediately** toggle.
+   - To switch to an existing cycle later, click **Activate Cycle** in the **All Cycles** list (atomically deactivates the prior active cycle).
+   - Click **Edit Dates, Venue, Prizes & Agenda** to update milestone dates, venue, hero labels, slide/team/finalist limits, keynote speaker, prizes, timeline milestones, and event-day agenda.
+     **The slides and flyers do not follow.** They keep the old dates, venue and prizes until someone makes them again: see "When a date, the venue or a prize changes" in section 5.
+3. **Timing constraints to keep consistent:**
+   - **Application deadline:** Monday at 11:59pm PT (screening begins the next morning).
+   - **Finalists announced:** Friday, **exactly two weeks before the live final** so teams receive a full two weeks of mentoring.
+   - **Live final:** Friday morning at Diablo Room, DVC Pleasant Hill campus.
+4. Set the lifecycle phase as the season progresses:
+   - `upcoming` → before applications open (`/[tenant]/apply` shows a closed notice with open/close dates)
+   - `open` → applicants can sign up, upload a validated PDF deck (≤ 15 slides), and submit; `opensAt` and `deadlineAt` are enforced automatically
+   - `screening` → application form locks automatically (organizers can grant per-applicant extensions via **Applications → Inspect → Per-Applicant Deadline Override**); invite screeners & run **Auto-Assign 2 Screeners**
+   - `mentoring` → promote the finalists the organizers have chosen + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws (a team that has withdrawn can only be brought back with **Restore**, and an application that was never submitted cannot be given any of these statuses; see section 2); anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
+   - `final` → Finalist Action Center locks read-only; judges score live at `/4cd/judge` (strictly isolated from Round 1 scores); toggle **Open Live Voting** to activate `/4cd/vote` and project the stage QR code (the ballot lists finalists only in `mentoring`, in `final`, or after results are published; voting stays closed in any other phase even if the toggle is on)
+   - `completed` → assign 1st / 2nd / 3rd / People's Choice winners in **Deliberation & Results** and click **Publish Results to Homepage**. You pick the People's Choice winner yourself; the vote count is a guide and never fills it in. The confirmation lists all four winners and the current vote counts, and says when your choice replaces a saved one or a team you chose is no longer a finalist. Read it before you confirm. A team can win one place, plus People's Choice. If the active cycle changed while your screen was open, nothing is saved: reload the page and choose again. If a draft was saved before this rule, check that its People's Choice winner is the one you want. Founder names and prize badges populate automatically from `application_members` and `cycles.prizes`.
+
+---
+
+## 3. Managing Applications, Screeners, Judges & Stand-Ins
+
+- **Inspect Applications & Extensions:** In **`/4cd/admin` → Applications**, click any row (or **Inspect**) to review full written answers, team members, initial/final PDF decks, YouTube links, screener scores & coaching feedback, confirmation/withdrawal status, and to grant or clear a **Deadline Override** (`deadlineOverrideUntil`).
+- **Decks near the deadline:** an application deck is on time if the file and the browser's last request for it arrived before the deadline, even if the check of the file ends after it. Each account has one deck checked at a time, across all its entries. The next one waits for up to a minute and keeps its own time of arrival; the page then says that it is waiting. Of several decks sent to one entry, the newest is attached. If the applicant sees a message to try again, the new try must also arrive before the deadline, or needs a **Deadline Override**. An entry that is still a draft at the deadline cannot be submitted afterwards, even if its deck was on time: that needs a **Deadline Override** too.
+- **Panel Roster:** Invite screeners, judges, stand-ins, and co-admins in **`/4cd/admin` → Screening & Roster**. Use **Copy Invite Link** for pending invites, **Deactivate / Reactivate** to pause panelist access (deactivating an admin asks first), or **Remove** (confirmed) to delete a roster entry.
+- **Removing or deactivating** someone ends that role straight away, including school-wide admin access, and their old invite link stops working. Anything they were still sending at that moment is refused. To bring the same person back, use **Reactivate**. If the wrong person accepted an invite, **Deactivate** or **Remove** their entry and invite the address again: the entry then belongs only to the invited address. A new judge or screener link works for whoever you send it to. After a new invite, someone who had accepted with a different address must open the new link. Do not use **Reactivate** for this, because it brings back the account that accepted. Reviews they already submitted are kept. Anyone can be removed, including yourself and the last admin; a platform super-admin can then restore access.
+- An **admin invite works only for the address you invited**, once that person has verified it. If they sign up with a different address, the link refuses them and nothing changes: invite the address they use, then **Remove** the first invite. Judge and screener links still work for whoever opens them, so send them with care. Once an account has accepted an invite, the entry belongs to that account alone, and the invited address gets no access from it. If someone cannot get in because another account opened their link, **Remove** that entry and invite their address again.
+- The roster shows who sent each invite. **Copy Invite Link** appears only for the admin who sent the invite. To send someone else's invite again, invite the address yourself: the earlier link stops working and the invite becomes yours.
+- **Removing or deactivating an admin also cancels every invite they sent** that nobody has accepted yet: judges, screeners, stand-ins and admins, in every cycle of the school. Links those people already received stop working. Both **Remove** and **Deactivate** first show a confirmation that names each of these invites with its role, and its year if it is another one. The message afterwards lists them once more, until you reload the page. **Reactivate** gives the admin their access back but not the invites, so note the ones you still want and send them again. Do not remove or deactivate an organizer shortly before the final without checking this list. Invites sent by other admins, and people who have accepted, are not affected. Admins they invited who have already accepted keep their access, and so does anyone who already had a verified account when they were invited, because they become an admin at once. The message also names the admins they invited who still have access. Check each one, and remove those who should not have it.
+- An **admin invite for the active cycle** also covers the whole school, so that person keeps access when you activate the next cycle. An invite for a past cycle covers only that cycle. An admin carried over this way is not listed on the new cycle's roster; to remove them, invite them as an admin of the current cycle and then **Remove** that entry.
+- **Invitees must verify their email address** before any screener, judge or admin access works. Someone who signs up with a password should open the verification link in the same browser. Opened anywhere else, it clears that password and any phone number (a stranger may have entered them). The page they land on says so and has a button that emails them a link to set a new password.
+- Invites send an invite link by email. The roster shows what happened to it until the invite is accepted: **Email sent**, **Email failed** or **Email not confirmed**, with the same meaning as for the decision emails below. The invite is saved in every case. **Send Email Again** sends the same link and is not offered for an email that went out. Filling in the invite form again for the same address makes no second entry, but it replaces the link, so the earlier one stops working. **Settings & Logs** shows whether the email was sent but never shows its link; use **Copy Invite Link** on the roster instead. Password-reset, sign-in and verification emails belong to no school and do not appear there.
+- Screeners who have a conflict of interest can click **Recuse myself** on any assignment. The page first says that their score is deleted, that the deck closes to them, that organizers see the reason (in **Applications → Inspect**), that it also holds for the live final, and that they cannot undo it. Afterwards, re-run **Auto-Assign 2 Screeners** to fill the open slot automatically.
+- **A screener's recusal carries over to the final.** Whoever recused from a team as a screener cannot open its deck or score it as a judge in the same cycle. It goes by the account, so it does not matter whether they became a judge before or after, by which entry or invited address, or whether they were removed and invited again. The judge sees the team marked as recused, with their reason. **Deliberation & Results** shows **Recused in screening** and does not list the score as missing. If they had already scored the team as a judge, that score or draft is deleted, and a submitted one is named like any other score a recusal removed. While results are published, a screener who has given the team a final score cannot recuse from it. An invite nobody has accepted belongs to no account yet, so it is listed as missing for every team. A person with two accounts must recuse in each.
+- **Decision emails:** the leaderboard shows what happened to the email about a team's current status.
+  - **Email sent:** the email service accepted it. It is not sent again.
+  - **Email failed:** it was rejected and not delivered. The team's status is saved. Click **Send Email Again**.
+  - **Email not confirmed:** the reply was lost, so it may have arrived. Ask the team first, then use **Send Email Again** and confirm.
+  - Nothing is shown if no email was sent for the current status, or if the status was set before this record existed (see section 7).
+- **Other emails that did not go out:** a new account works without its verification email, and the person can ask for another on the account page. A submitted application stays submitted without its receipt; the dashboard then shows the reference ID. The receipt is not sent again.
+- **Forgot password** gives the same answer for every address, so it never shows who has an account. It therefore can't say that an email failed. If someone gets nothing, look for `[email]` in the Vercel runtime log at that time. They can try again three times a minute.
+- **Restoring a team that withdrew by mistake:** click **Restore** on its leaderboard row and confirm.
+  - It goes back to under review, or to a draft if it was never submitted. It does not become a finalist or alternate again, and no email is sent. Promote it as usual afterwards.
+  - Removed: its finalist or alternate place, pitch order, attendance confirmation and any award. If it had a place in published results, choose the winners again.
+  - Judge scores go back to drafts, keeping what each judge wrote last. Each judge must submit again for them to count.
+  - Kept: screening scores, decks, video link and audience votes. The votes count again if it is promoted.
+  - If you promote it again, the team must confirm again, which is not possible once the phase is `final`.
+  - A draft restored after the deadline needs a **Deadline Override** before the team can submit it.
+- **Judge scores and drafts:** a submitted score counts until the judge submits a new one. **Save Draft** afterwards keeps the changes separately, and the judge sees both numbers. A score that was never submitted is only a draft and does not count.
+- **Removing or deactivating a judge** keeps every score they submitted. **Deliberation & Results** marks those as from a removed judge and still counts them in the averages. Their drafts do not count. If the same person comes back with the same account, by **Reactivate** or a new invite to the same address, they are an ordinary judge again with the scores they had. If they come back with a different account, both sets of scores count, so invite the address they used before.
+- **Missing scores:** above the winners in **Deliberation & Results**, and again before you publish, the console names each judge whose score for a team is not in: no score, only a draft, or an invite not accepted. It is a warning. You can still go on. A stand-in is listed only once they have started scoring. To clear a judge who will not come, **Deactivate** their entry.
+- **Scores that are not counted:** the same two places name every submitted score whose account is not a judge on the roster, with the team and the account's address. The averages leave it out. To count it, invite that address as a judge; if another account had opened their invite, **Remove** that entry first. The score then counts without being entered again.
+- **Averages and ties:** averages have two decimals, and ranks use the same two decimals. Teams that show the same average have the same rank, and in the final a **Tie** mark. With fewer than 13 judges, that means their averages really are equal. The console does not break ties: the organizer chooses.
+- **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again; section 4 has the way to undo a real mistake in the database, also for a screener. If the deleted score had been submitted, **Deliberation & Results** and the publish confirmation name the judge and the team, because the averages have changed.
+- **Judging closes when results are published.** Judges can still look at their scores, but the site refuses new scores, drafts and recusals. **Save Draft Awards** takes the results down again and judging can go on; judges reload the page first.
+- **Screeners open only the decks of entries assigned to them,** even if someone sends them a link to another one. If a screener needs to look at another entry, assign it to them. Someone who is also a judge can open the finalists' decks as a judge.
+- **Decks after a recusal:** a screener or judge who recuses can no longer open that team's decks, in either role, even with a link they had saved. A copy they downloaded, or a link the team gave to its own slides elsewhere, cannot be taken back. An organizer who recuses as a judge can still open decks as an organizer.
+- **One account with two judge entries** (for example, invited at two addresses and both links opened in one account) counts as one judge. The roster marks both entries, and **Deliberation & Results** names them. The entry that counts is the ordinary one rather than a stand-in one, then the one accepted first; only its name is shown. The person stays a judge until every entry of theirs is removed or deactivated. An invite nobody has accepted belongs to no account yet, so it is listed as missing even if it was meant for the same person: remove it. If the two entries are really two people, one of them opened the other's link: **Remove** the entry of the person who is missing and invite their address again.
+- Only people on the roster as a judge can save scores. An organizer who also judges needs a judge entry of their own.
+- After removing or deactivating a screener, re-run **Auto-Assign 2 Screeners** too. It hands their unfinished reviews to other screeners and keeps the reviews they completed.
+
+---
+
+## 4. The Night of the Final
+
+**A week before**
+
+1. Rehearse on the preview site (end of section 1): score as two judges, vote from a few phones, choose winners and publish.
+2. Invite every judge and stand-in. Ask each to sign in once on the device they will bring, and check that the roster says **Accepted** for all of them and that each sees the judge page in their own account.
+3. In **Screening & Roster**, check that every team has confirmed, that its final deck opens, and that the pitch order is right.
+
+**On the day, before doors open**
+
+4. Take a backup ("Make a backup" in section 7). Until the results are out, do not deploy, merge into `main`, migrate, change settings, or roll back (section 7 says why).
+5. In **Overview & Cycle**, set the phase to `final`. From then on finalists can no longer change their deck, confirm or withdraw.
+6. On the venue's network, have every judge sign in and open the first deck. Keep the decks on a laptop as well, in case the network fails.
+7. Show the vote QR code from **Deliberation & Results** on the big screen and scan it with a phone that uses mobile data.
+
+**During the pitches**
+
+8. In **Overview & Cycle**, click **Open Live Voting** after the last pitch, or when you announce it. The page counts one vote per device, so treat the result as a guide.
+9. Have paper score sheets ready, one per judge and team. If a judge cannot sign in: resend the magic link, then try another device, then paper. If the network fails, collect everything on paper and enter it later.
+
+**Before the awards**
+
+10. Click **Close Voting**.
+11. In **Deliberation & Results**, wait until the yellow notice about missing scores is gone, or decide to go on without the scores it names. Drafts do not count. Press **Refresh Live Scores** to update it: the page does not update by itself.
+12. Tell the judges to **stop**: no more scores, changes or recusals. Wait until each has said they are done.
+13. Press **Refresh Live Scores** once more, and only then choose the winners. Look at the ranks, any **Tie**, and any notice that a recusal removed a submitted score or that a score is not counted.
+14. Let **one** person choose the winners and publish. The confirmation loads the newest warnings and vote counts, but not the averages. Read all four names in it aloud to a second person first. If it shows a warning you have not seen, or a judge has changed anything, cancel and go back to 13.
+15. Open the homepage on a phone and check the winners there before announcing them. From now on the site refuses new scores, drafts and recusals from judges.
+
+**If something is wrong after publishing**
+
+- **A wrong winner:** choose the right winners and press **Publish Results to Homepage** again. The homepage shows the new ones at once, and judging stays closed.
+- **A judge must still change a score:** press **Save Draft Awards**. This **takes the results down**: the homepage shows neither winners nor finalists until you publish again. Judges reload their page and can go on. Afterwards start again at 12.
+- So do not press **Save Draft Awards** after publishing unless you want that.
+
+**If a judge or screener recused from a team by mistake**
+
+The site cannot undo it. Whoever runs the database can. In a window in the folder of the last release, do "Connect to a database" in section 7 for production, and list the recusals of the active year:
 
 ```bash
-grep -rn RB7gvjDQPZ index.html slides/
+DATABASE_URL="${DB:?}" pnpm db:owner recusals
 ```
 
-Nine in `index.html`, four in `slides/index.html`. Replace them all in one pass
-— a half-updated site sends some people to last year's closed form, and the
-form itself will not tell them it is the wrong year.
-
-Where they are in `index.html`:
-
-1. The nav button in the `TOP BAR`
-2. The hero button
-3. The `Application` cell in the `KEY DATES RAIL` (`p.cell-link`)
-4. The `Sept 15` row in the `TIMELINE`
-5. The `Where to apply` bullet in `.rules-strip`
-6. FAQ — "How do I apply?"
-7. FAQ — "What does the application include?"
-8. The `APPLY` CTA button
-9. The footer's `Event` list
-
-And in `slides/index.html`: the closing `foot-note` on slide 2, the `Sept 15`
-row on slide 4, the `.applyline` block on slide 11, and the `Apply →` link in
-the bottom bar. The slides print the URL as visible text as well as linking it,
-so the text has to change too.
-
-**Before the form opens.** If you are shipping the site ahead of the form going
-live, the pre-launch state is three edits: nav button reads `Applications
-soon`, hero button reads `Applications coming soon`, and the `APPLY` CTA
-becomes a non-clickable `<span class="cta-btn lg is-soon">` with a `.note-line`
-paragraph pointing people at the Discord. The `.is-soon` rule was deleted from
-the stylesheet when the 2026 form went live — restore it alongside
-`.apply .note-line` if you need it. Also set the `.deadline` line in the `APPLY`
-CTA back to `Not open yet · …`.
-
----
-
-## Phase 3 — Update the prizes
-
-The `PRIZES` section has four `.prize` cards. Each has an `.amount` div. There
-is a caveat paragraph under the grid noting the amounts are from the previous
-year — **once the current year's prizes are confirmed, delete that caveat and
-state them plainly.** Leaving a stale hedge on confirmed numbers is worse than
-having no hedge.
-
-The prize amounts are also printed on both flyers, so Phase 6 has to follow
-this one.
-
----
-
-## Phase 4 — Move last year's finalists into the archive
-
-The `PAST FINALISTS` section is a stack of `.year-block` divs, newest first.
-
-1. Copy the most recent `.year-block` as a template and put the new one at the
-   top of the stack.
-2. Set `.year-head .y` to the year, `.label` to the event name, and `.meta` to
-   the venue and date.
-3. One `.finalist` div per team. Winners get a `winner-1` / `winner-2` /
-   `winner-3` / `winner-pc` class, which colors the rank badge; everyone else
-   is a plain `.finalist` with a "Finalist" badge.
-4. Each card is: rank badge, `<h4>` team name, `<p>` one-sentence description,
-   `.by` line with the founder names and their city.
-
-Keep descriptions to one sentence. Use the words the team used about
-themselves, not a rewrite.
-
-If a past winner comes back and places again, it's worth saying so — the 2024
-entry for Scholarise.org notes it returned and placed third in 2025.
-
----
-
-## Phase 5 — Add photos to the gallery
-
-Photos live in `assets/images/event/`. Full-resolution camera originals go in
-`assets/images/event/_originals/`, which is **gitignored and never published**.
-Only the web derivatives get committed.
-
-### Generate the derivatives
-
-From `assets/images/event/`, for each photo (`NN` = 01, 02, 03…):
+Someone who recused in both roles has two lines for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person. Then:
 
 ```bash
-magick IN.JPG -auto-orient -strip -resize 1600x -unsharp 0x0.6+0.6+0.01 -quality 78 -define webp:method=6 event-YYYY-NN.webp
-magick IN.JPG -auto-orient -strip -resize 800x  -unsharp 0x0.6+0.6+0.01 -quality 76 -define webp:method=6 event-YYYY-NN-800.webp
-magick IN.JPG -auto-orient -strip -resize 1200x -unsharp 0x0.6+0.6+0.01 -quality 80 -sampling-factor 4:2:0 -interlace JPEG event-YYYY-NN.jpg
+DATABASE_URL="${DB:?}" pnpm db:owner recusals undo
 ```
 
-`-strip` removes EXIF, including camera model and any GPS coordinates. Keep it.
-The 2024 set went from 31MB to 1.3MB this way.
+It shows the list with a number in front of each line. Type the number of the one to undo, and it shows that line once more. If it is the right one, type that person's email address. Any other answer changes nothing. "The owner's commands" in section 7 says more. Undoing a screener's recusal ends it for the final too.
 
-### Wire them into the page
-
-Copy a `<figure class="shot">` block in the `GALLERY` section and change the six
-filenames, the `alt` text, the `data-caption`, and the `<figcaption>`. The
-`data-caption` and the `<figcaption>` must carry identical text — one shows in
-the grid, the other in the lightbox.
-
-- Keep `width="1600" height="1067"` on the `<img>` if the crop is 3:2, so the
-  page doesn't shift while images load.
-- Six photos fills two rows of three cleanly. Nine fills three rows.
-- Update the `.gallery-meta` line above the grid with the new year, venue, date.
-
-### Before you publish anyone's face
-
-Get permission. Photos of identifiable students go on a public site indexed by
-search engines. Write real `alt` text describing what's in the frame — it is
-what a screen-reader user gets instead of the photo. Don't name individuals in
-captions unless they've said yes to being named.
+They reload the page and can open the deck and score the team again. **The scores they had given do not come back**, neither for screening nor for the final, not even a draft: they must enter them again and submit. Until they do, a judge is listed under missing scores, and a screener's review of the team is open again, even if someone else has taken the slot. Do this only for a real mistake, not to bring back someone with a conflict of interest.
 
 ---
 
-## Phase 6 — Rebuild the flyers
+## 5. Optional Print Pieces, Flyers & Slide Deck (4CD Only)
 
-Sources are `flyers/flyer-full.html` and `flyers/flyer-quarter.html`. They are
-self-contained apart from Google Fonts and the logo at `../assets/`, and they
-carry their own copy of the brand palette — they do **not** read `index.html`,
-so every date, rule, and prize has to be updated in them separately.
+4CD's static print/display assets are preserved under `public/` and gated strictly to the `4cd` tenant on the homepage FAQ:
 
-### Edit
+- **Slide deck:** `/slides` (`public/slides/index.html`) — 11-slide 16:9 deck (arrow keys or a tap to advance, `F` fullscreen). On a phone the slides are one page to scroll, with **Prev** and **Next** at the bottom.
+- **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the 4CD homepage FAQ). The `.jpg` and `.png` files there are pictures of these three pages.
+- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — the HTML pages are templates: replace each blank (“Finalist name”, “Business name”, “Judge name”, the keynote speaker and the descriptions) in the lists at the bottom of `certificates.html` and `judge-tent-cards.html` and on page 2 of `program.html`, then run `public/print/render.sh` for the PDFs. The PDFs in the folder are the ones from the 2026 final.
 
-- **Full page** (`flyer-full.html`) — one `.sheet` at exactly 8.5×11in. Sections
-  top to bottom: district bar, green hero, navy date strip, four `.fact` cards,
-  four `.tl` timeline columns, four `.prize` cards, navy footer.
-- **Quarter page** (`flyer-quarter.html`) — four identical `.card` divs, each
-  4.25×5.5in, in a 2×2 grid with dashed cut lines. **Edit one card, then paste
-  it over the other three.** They must match.
+### When a date, the venue or a prize changes
 
-### Check it still fits before rendering
+The console changes the homepage only. The slides and flyers are separate files, so somebody has to change them on a Mac with this project, Google Chrome and ImageMagick (`magick -version` shows whether it is there), and with an internet connection:
 
-The full-page sheet has no slack — content sums to exactly 1056px. If you add a
-line, something else has to give. With the local server running:
+1. Open these four files in a text editor and correct every place. A date is in several places in each file, and the quarter-page flyer has the same card four times:
+   - `public/slides/index.html`
+   - `public/flyers/flyer-full.html`
+   - `public/flyers/flyer-quarter.html`
+   - `public/flyers/screen-slide.html`
+2. In Terminal, in the project folder, look for what you missed. Here it is Nov 19: put the old date there. No answer means nothing is left. The slides also have the two weeks of mentoring, written `Nov 5 → 19`, and the weekdays:
+
+   ```bash
+   grep -n -E "Nov(&nbsp;| )19|→ 19" public/slides/index.html public/flyers/*.html
+   ```
+
+3. Make the three pictures again. It takes less than a minute and replaces them under the same names:
+
+   ```bash
+   public/flyers/render.sh
+   ```
+
+4. Open the three pictures in `public/flyers` and read them next to the homepage: dates, weekday, venue, prizes. Check that no line has become too long. Scan the code on the screen slide with a phone: it must open 4cdpitch.com.
+5. Commit the changed files and publish them like any other change (section 7). Then open `/slides` and the flyer links in the FAQ on the live site.
+6. Paper copies, and files people have downloaded, stay as they were: replace them.
+
+### The privacy and terms pages
+
+`/privacy` and `/terms` are written for 4CD only. On another school's domain they give "not found", and no other school's homepage links to them.
+
+The texts are in `src/content/privacy.ts` and `src/content/terms.ts`. Each still has open questions in square brackets, such as `[Q8: under 18]`, and `[Q1]` where the date goes. **While one is left in either page, or a date is missing, both pages give "not found" and nothing links to them.** There is no other switch. The site also keeps them closed for a mark in other brackets or with an address after it, for words like `TBD`, `to be decided`, `???` or `...`, and for a heading with nothing under it.
+
+The repository is public, so **once they are pushed, anyone can read these draft texts on GitHub,** with their open questions, while the site still says "not found".
+
+To finish them:
+
+1. Replace each mark with its sentence, in both files. `[Q8: under 18]` is in both. `[Q11: ...]`, how long you keep data, **always needs a sentence**: without the mark the page would open without a period, and the commands in section 10 would delete. They stop as long as anything is open in the part "How long we keep it", or if that heading is gone. If another point needs no text, delete the mark. For law and liability, `[Q6: law and liability]`, that leaves the subject out.
+2. Leave the rest of the file as it is, above all the first and last line of the text with their `` ` `` signs. Don't use that sign, a backslash or `${` in a sentence. A link is written `[words](/address)`, on one line. Its words need a small letter, because `[Q8](/address)` and `[LEGAL NAME](/address)` count as open questions.
+3. Do "Leftover data from earlier versions" in section 7. The privacy page doesn't mention that data, so it must be cleared before the page opens. If you keep some of it, add a sentence about it to the page first.
+4. Read both pages on your own computer: run `pnpm dev` and open `/privacy?draft=1` and `/terms?draft=1`. At the top each lists what is still open. Now that must only be `[Q1], date`. This works only there. On a deployed site, previews included, `?draft=1` does nothing.
+5. When both read well, replace `[Q1]` in both files with the day of publication, written like `January 5, 2027`. A date that doesn't exist, is written another way or is before December 26, 2026 keeps the pages closed. So does a date in the future, until that day starts in California: then they open by themselves. Look at both drafts once more. They must say "Still open on this page: nothing". With a date in the future they still list `date` until that day, and nothing else.
+
+When the last mark and both dates are in, the pages open by themselves with the next deployment, or on the date if that is later, and the footer of 4CD's homepage links to both. **On the branch that Vercel publishes, a push is that deployment,** so push the last change only when everything has been read. Then open both pages and the footer links on the live site. To close the pages again, put a mark such as `[closed]` into either text and push.
+
+If the app changes what it collects, who can see it or which companies it uses, change the privacy page with it, and both dates.
+
+**After every later change to either text, look at both drafts again before you push** (step 4). If one lists something, both pages close with that push. Harmless words can do that too, such as "Q1 2027" or "to be confirmed".
+
+The privacy page lets people ask for a new email address, a copy of their data or its deletion. [Section 10](#10-requests-about-personal-data) says how to do each.
+
+---
+
+## 6. Onboarding Additional Schools (Multi-Tenant)
+
+Super-admins can open **`/platform`** to create new school tenants with:
+- A unique handle (e.g., `/laney-college`)
+- Optional custom domain (e.g., `pitch.laney.edu` — shorthand routes `/apply`, `/dashboard`, `/vote`, `/screen`, `/judge`, `/admin` resolve the host automatically via `/api/tenant-redirect` or optional `TENANT_HOST_MAP`)
+  - Only a super-admin can set, change or clear a school's custom domain, when creating the school or later in that school's **Settings & Logs**. School admins see it there but cannot edit it.
+  - Sign-up and sign-in work on that domain as soon as it is saved here and points at the site over https. Emailed links (verify, sign in, reset password) always open on the main site. Someone who signed up with a password on the school's domain therefore sets a new password after verifying, and signs in separately on each domain.
+- Custom primary/secondary brand colors (propagated into `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/account`)
+- Its own list of colleges for the application form
+- Independent cycles, applicants, screeners, judges, voting ballots, and tenant-scoped message logs
+
+**The school / campus list** at the bottom of `/platform` is what people choose from at sign-up and on their account page. There is one list for the whole site, and only super-admins can change it. It is separate from the colleges in an application form, and no college is filled in there from it.
+
+- **Rename** corrects the name, also on every account that has it. For a different school, add a new entry.
+- **Take Out of Use** removes a school from the choices. Accounts that have it keep it, and you can put it back. Entries are never deleted.
+- With one school in use it is chosen already. With several, people choose one, and can sign up without choosing. With none, people sign up without a school.
+- Someone with another text from before the list keeps it until they choose a school.
+- Each entry shows how many accounts have it. Below the list are the number of accounts without a school and the number with a school that isn't on the list. No names are shown.
+
+---
+
+## 7. Production Database and Releases
+
+Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate` runs only the ones a database has not had yet, all together: either all of them take effect or none.
+
+While Vercel publishes a branch, **a push to it goes live at once,** and new code on the old database fails. So the database always comes first. For the preview database, use the same steps with its own direct URL.
+
+**Start every window in the project folder,** except for the owner's commands, which need the folder of the last release ("The owner's commands" below). A new Terminal window opens somewhere else. Type `cd` and a space, drag the project's folder from the Finder into the window, and press Return:
 
 ```bash
-open http://localhost:8777/flyers/flyer-full.html
+cd <project folder>
 ```
 
-In the browser console:
-
-```js
-const s = document.querySelector('.sheet');
-[...s.children].reduce((h, c) => h + c.getBoundingClientRect().height, 0)
-```
-
-Must be **≤ 1056**. If it's over, the footer silently falls off the bottom of
-the render. Trim padding in `.hero`, `.body`, or `.foot`.
-
-Same check for the quarter page, against **528** per `.card`.
-
-### Render to JPEG
-
-With the server running:
+Then check it:
 
 ```bash
-CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-for f in full quarter; do
-  "$CHROME" --headless --disable-gpu --hide-scrollbars --virtual-time-budget=8000 \
-    --screenshot="/tmp/$f.png" --window-size=816,1056 --force-device-scale-factor=3.125 \
-    "http://localhost:8777/flyers/flyer-$f.html"
-  magick "/tmp/$f.png" -background white -alpha remove -alpha off \
-    -quality 92 -density 300 -units PixelsPerInch "flyers/4cd-pitch-flyer-$f.jpg"
-done
-magick identify flyers/*.jpg   # must both be 2550x3300
+git log -1 --format="%h %s" && ls RUNBOOK.md
 ```
 
-816×1056 CSS px at scale 3.125 is 2550×3300 — exactly 300 dpi on US Letter.
-`--virtual-time-budget` gives Google Fonts time to load; without it you get
-Impact instead of Anton.
+You must see a commit and `RUNBOOK.md`. After `not a git repository` or `No such file or directory` it is the wrong folder.
 
-**Look at both JPEGs before committing.** A missing font or a dropped footer is
-obvious to the eye and invisible to the tooling.
+(Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file. Before handing over a version, `pnpm test && pnpm typecheck && pnpm lint && pnpm build` must pass. Say in the notes below what a new migration adds, what to check, and what an older version does with it.)
 
-### Print test
+### Connect to a database
 
-Print one of each at 100% / actual size — not "fit to page". Confirm the
-quarter-page cut lines land on the halves and that nothing important sits within
-a quarter inch of the paper edge.
+Do this first in every Terminal window you use for a database. The commands are for zsh, the shell in a Mac's Terminal. Paste one block at a time. Use a window for one database only, and **close it when you are done**, so that no later command can reach that database.
 
-The filenames are linked from the FAQ ("Is there a flyer I can print about this
-competition?"), so keep them exactly as they are and the links keep working.
+1. Once on each Mac: `brew install libpq`. It installs current versions of `psql` and `pg_dump` without touching a Postgres you already have.
+2. In Neon, open the right database and choose **Connect**. Switch **Connection pooling** off and copy the address. Then run this and paste the address when it asks. Nothing shows while you paste, and the address does not end up in the shell's history.
 
----
+   ```bash
+   export PATH="$(brew --prefix libpq)/bin:$PATH"
+   read -rs "DB?Paste the direct URL, then press Return: "
+   ```
 
-## Phase 6b — Update the slide deck
+3. Check it:
 
-`slides/index.html` is one self-contained file: eleven 16:9 slides, one per nav
-section, plus a cover and a closing card. Like the flyers, it carries its own
-copy of the palette and does **not** read `index.html` — every date, rule, and
-prize has to be changed here too.
+   ```bash
+   case "$DB" in *-pooler*) echo "STOP: pooled address"; DB="";; postgres*@*) echo "right kind of address";; *) echo "STOP: not an address"; DB="";; esac
+   psql "${DB:?}" -Atc "SHOW server_version"; pg_dump --version
+   ```
 
-Open it at <http://localhost:8777/slides/>. Arrow keys or space advance,
-<kbd>F</kbd> is full screen, `#7` in the URL jumps to slide 7.
+   You must see "right kind of address", then the server's version, then `pg_dump`'s. The first number of `pg_dump` must be the same or higher. If it is lower, `libpq` is not installed or the `export` line was not run in this window.
 
-### What's on each slide
+After "STOP" the address is forgotten, so go back to 2. The commands in this runbook say `"${DB:?}"` and not `"$DB"`: when there is no address, they stop with `DB: parameter not set`. With an empty address, `db:migrate` would quietly use a database on your own computer and could report success.
 
-| # | Slide | Pulls from |
-|---|---|---|
-| 1 | Cover | Hero + save-the-date card |
-| 2 | About | `#about`: eligibility and the three colleges |
-| 3 | The Room | `#room`: Main Street, trades, science and product |
-| 4 | Timeline | `#timeline`: all five dates |
-| 5 | Prizes | `#prizes`: four prize cards and caveat |
-| 6 | Scoring | `#judges` / `#scoring`: both rubrics, five categories each |
-| 7 | Finalists | `#finalists`: last year's four winners |
-| 8 | Gallery | `#gallery`: three photos from `assets/images/event/` |
-| 9 | FAQ | `#faq`: eight rules as Q&A |
-| 10 | Community | Discord and what it's for |
-| 11 | Closing | URL + the three key dates |
+To run a query from this runbook, open `psql -P pager=off "${DB:?}"`, paste the query, press Return, and leave with `\q`. Neon's SQL Editor works too. The queries in this runbook only read. **Never change data by hand in `psql`:** after a lost connection it connects again by itself and saves the rest at once. Use the commands below.
 
-### What to change each year
+### Make a backup
 
-- **Slides 1, 4, 11** carry dates. Slide 11 repeats the three key dates, so it
-  is the easiest one to forget.
-- **Slides 2, 4, 11** print the application URL as visible text, not just as a
-  link — see Phase 2b. So does the `Apply →` link in the bottom bar.
-- **The `← 4cdpitch.com` link** at the top left is the only way out of the deck
-  for anyone who opened it directly; the FAQ link on the main site opens the
-  deck in a new tab. Leave both in place.
-- **Slide 5** must match the prize cards in `index.html` and both flyers.
-- **Slide 9** must match the `.rules-strip` panel and the FAQ.
-- **Slide 7** needs last year's winners moved in — same content you wrote in
-  Phase 4, cut to one sentence each.
-- **Slide 8** needs three new photo filenames from Phase 5. It uses the
-  `-800.webp` variants; the paths are relative (`../assets/images/event/…`).
-- **Slide 6** only changes if the official rubric changes.
+In a window connected to the database:
 
-### Check nothing overflows
-
-Slides silently clip at 720px. With the deck open, in the console:
-
-```js
-[...document.querySelectorAll('.slide')]
-  .map((s, i) => [i + 1, s.scrollHeight])
-  .filter(([, h]) => h > 720)
+```bash
+mkdir -p ~/pitch-backups && chmod 700 ~/pitch-backups
+F=~/pitch-backups/backup-$(date +%Y%m%d-%H%M%S).sql
+(umask 077; pg_dump --no-owner --no-acl "${DB:?}" > "$F") && tail -5 "$F" | grep "dump complete" && ls -lh "$F"
 ```
 
-Must return an empty array. If a slide is over, cut a bullet — don't shrink the
-type below 15px, because it has to read from the back of a room.
+You must see "PostgreSQL database dump complete" and a file that is not empty. **Without that line there is no backup,** even if there is a file. After `server version mismatch`, go back to "Connect to a database". The date and time in the name keep one backup from replacing another.
 
-### Presenting and exporting
+The file holds applicants' personal details and sign-in data, and this repository is public. Leave it in that folder, which is outside the project and which only you can open.
 
-The deck is meant to be presented from the browser, full screen. The **Print**
-button in the bottom bar (or ⌘P) lays it out one slide per page in landscape —
-"Save as PDF" from there gives you a shareable deck. Turn on "Background
-graphics" in the print dialog or every slide comes out white.
+### The owner's commands
 
-The deck is linked from the FAQ ("Is there a flyer I can print about this
-competition?"), and the URL `4cdpitch.com/slides/` depends on the file staying
-at `slides/index.html`. Don't rename it.
+`pnpm db:owner` does what has to be done in the database by hand: undoing a recusal (section 4), leftover data (below) and requests about personal data (section 10). Do "Connect to a database" first, and run it in that window. Each command begins with `DATABASE_URL="${DB:?}"`.
 
----
+**Which folder:** the one of the last release. If it is gone, make it again with step 1 of "Release a version" below. In an older folder `pnpm` doesn't know the command and suggests another one, such as `db:generate`. **Don't run what it suggests.**
 
-## Phase 6c — Event-day print pieces
+**When:** not during judging or voting, and not just before a deadline. While a command saves, saving on the site can wait up to about 10 seconds.
 
-Three documents are printed for the live final. They live in `print/` and, like
-the flyers and the deck, carry their own copy of the palette and do **not**
-read `index.html`.
+**Which database is the live one?** The first line of each command shows a name in two parts, such as `ep-cool-name/neondb`: the first part of the host, and the database on it. Two databases can share the first part, so **compare both**. To do that, open Settings → Environment Variables in Vercel and look at `DATABASE_URL` for **Production**: the first part stands after the `@`, up to the first dot, without `-pooler`. The second stands after the slash that follows the host, up to the question mark. Write down only these two parts, such as `ep-cool-name/neondb`, because the rest is secret. If Vercel doesn't show the value, open the production database in Neon and choose **Connect**: its address has the same two parts. That is the live one only if `DATABASE_URL` in Vercel was set from it last. If you aren't sure, change nothing. After changing `DATABASE_URL`, write down the new name.
 
-| Source | Output | Pages | What it is |
-|---|---|---|---|
-| `print/program.html` | `4cd-pitch-YYYY-program.pdf` | 2 | Half-fold program: Letter landscape, page 1 is the outside (back cover left, front cover right), page 2 the inside (agenda, keynote, judges left; finalists, prizes right) |
-| `print/certificates.html` | `4cd-pitch-YYYY-certificates.pdf` | one per finalist **person** | Finalist certificates, Letter landscape |
-| `print/judge-tent-cards.html` | `4cd-pitch-YYYY-judge-tent-cards.pdf` | one per judge | Name tents: Letter landscape folded along the long centre line; the top half prints upside down so the name reads from both sides |
+1. **It shows which database it is:** its name, the schools and the number of accounts and entries. Compare both parts of the name with the live one. A copy has the same schools and nearly the same numbers.
+2. **It asks who it is about:** `Whose address?` **Wait for this question,** then paste the address and press Return. Never put an address into the command itself or paste it when no question waits: Terminal could run a part of it as a command.
+3. **It shows the address it read.** If it says `LOOK CLOSELY`, the address has a character that is not an ordinary one, and it says which and where. It may only look like the right address. If you didn't expect that, stop with Ctrl+C and ask the developer.
+4. **It shows** what it found and what it would change. Nothing is locked while you read, and you can take your time.
+5. **It asks you to confirm.** Type exactly what it asks for. Any other answer, Return alone or Ctrl+C changes nothing.
+6. **It changes everything or nothing,** in a moment, and only if every row concerned is still as it was shown.
 
-Each also renders a `-press.pdf` version for a print shop (see *Render*
-below). `print/press.js` handles that; `print/render.sh` does all the
-rendering.
-
-### When to do this
-
-Start once finalists are named (Phase 1's "finalists announced" date) and the
-judges and keynote are confirmed. Expect to re-run it several times: in 2026
-two finalists withdrew and two alternates were added, and a judge named a
-stand-in, all in the last two weeks. Every change is an edit plus one
-`print/render.sh`. Leave at least three working days for a print shop.
-
-### Gather the inputs first
-
-Write these down before editing. Ask the organizer for anything you can't find.
-
-| Input | Where it comes from |
+| It says | What it means |
 |---|---|
-| Finalist teams: name, founders, college, one-line description | The 2026 finalists `year-block` in `#finalists` in `index.html`, which you update first (Phase 4). For a late addition, the application export from the Microsoft Form (a CSV the organizer downloads, e.g. `~/Downloads/4CD Business Pitch Competition (Fall YYYY)(Sheet1).csv`, columns *What is your name?*, *Which college(s)…*, *What is the name of your business idea?*, *Describe your business idea…*) and the applicant's pitch deck linked in that row. If the form's description is thin, write the line from the deck. |
-| Agenda times | Organizer. 2026: doors 8:30, welcome 9:00, pitches 9:15, judges' deliberation and keynote 11:00, awards and lunch 11:30. |
-| Pitch format | Organizer. 2026: five minutes to pitch, five for questions. This also appears on the website, the deck, and the full flyer — change all of them together. |
-| Keynote speaker: name, title, photo | Organizer; photo from the speaker's official bio page. |
-| Judges, including any stand-ins | Organizer. |
-| Prize amounts and sponsors | `#prizes` in `index.html`. |
+| `Done and saved.` | It is saved. |
+| `Nothing was changed.` | That is true, whatever the reason. Read the reason and run it again, for example if someone was saving or something changed. |
+| `RESULT UNKNOWN` | The connection broke while it was saving. **Don't guess.** Run the command it names, which shows whether it was saved. Do the same if you closed the window after your answer. |
 
-**Treat applicants' contact details as private.** The CSV holds student email
-addresses; never copy them into the repo.
+Running a command twice does no harm. Capital letters in an address don't matter. When a command didn't do its work, `pnpm` adds the line `ELIFECYCLE`, which you can ignore. A long `SECURITY WARNING` about SSL modes is harmless too.
 
-### What to change in `print/program.html`
+### Get data back
 
-- **Year and date** — `grep -n -i "nov 20\|2026" print/program.html`. They
-  appear on the cover, the date strip, and the agenda heading.
-- **Team count** — the word ("Ten") appears three times: the cover `<h1>`, the
-  agenda's 9:15 `<small>` line, and the inside `<h2>`. It must match the
-  number of `.team` blocks and the current year’s cards under `#finalists` in `index.html`.
-  `grep -n -i -w "eight\|nine\|ten\|eleven\|twelve" print/program.html`.
-- **Cover lede** (`p.lede`) — states the pitch format.
-- **Agenda** — one `div.ag` per row; the pitches row is `div.ag.hot`.
-- **Keynote** — the `.keynote` block. Put the photo at
-  `assets/images/speakers/<first>-<last>.jpg` and `.webp`, cropped square,
-  640px, EXIF stripped:
+A backup is only for lost or damaged data. A bad version of the site does not need one: see "Going back to an older version". Everything saved after the moment you go back to is missing in the restored database.
+
+- **In Neon,** check how far back the database can be restored. Restore to a new branch and look at the data. This is the quickest way.
+- **From your own copy.** Create a **new, empty** database in Neon, never the live one. Open a new window, do "Connect to a database" with the **new** database's direct URL, and load the file:
+
   ```bash
-  magick IN.jpg -auto-orient -strip -gravity center -crop "%[fx:min(w,h)]x%[fx:min(w,h)]+0+0" +repage \
-    -resize 640x640 -quality 82 -interlace JPEG assets/images/speakers/first-last.jpg
+  ls ~/pitch-backups
+  F=~/pitch-backups/<name of the file>
+  psql --single-transaction -v ON_ERROR_STOP=1 "${DB:?}" -f "${F:?}" > /dev/null && echo ok
+  psql "${DB:?}" -c "SELECT count(*) FROM applications"
   ```
-  The website's Agenda section shows the same photo.
-- **Judges** — the `<ul>` inside `.judges`, one `<li>` each. It lays out in two
-  columns that read left to right.
-- **Finalists** — one `div.team` each (`h3` team, `p` one line, `.by` founders ·
-  college), in alphabetical order. Keep each description to about 100
-  characters so ten or more teams fit. A team name starting with "The" was
-  sorted under its next word in 2026.
-- **Prizes and sponsors** — the `.prize` cards on the inside, and the sponsor
-  logos on the back cover (`assets/sponsors/`).
-- **District logo** — `assets/4cd-logo.png`, the only image the district
-  publishes, 200px wide. It prints at about 210 dpi, slightly soft. If the
-  district's communications office can supply a vector or larger file, swap
-  it in.
 
-### What to change in `print/certificates.html`
+  If it does not say `ok`, nothing was loaded. `unrecognized configuration parameter "transaction_timeout"` means that the backup was made with version 17 tools or newer and the new database is older than 17. Create one of version 17 or later and load it there. Use a `psql` at least as new as the `pg_dump` that made the file.
 
-Edit the `FINALISTS` list at the bottom of the file: **one row per person**,
-`["Full Name", "Team name"]`. A team of three founders gets three
-certificates — in 2026 ten teams made twelve certificates. The page count of
-the rendered PDF must equal the number of rows. The wording ("one of the YYYY
-finalists") and the date band are in the `<template>`. Long names shrink
-automatically to fit the line.
+**People who were deleted or changed their address since the backup are back as they were.** Repeat those requests first: "After loading a backup" in [section 10](#10-requests-about-personal-data).
 
-### What to change in `print/judge-tent-cards.html`
+To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Delete practice copies.
 
-Edit the `JUDGES` list at the bottom. Include confirmed stand-ins as extra
-entries (the organizer prints only the cards needed on the day). Long names
-shrink automatically.
+### Release a version
 
-### Render
+Choose a quiet moment, and never the time of judging. `<branch>` is the branch Vercel publishes: the app's branch until section 1, step 15, and `main` after that. `<commit>` is the short name of the version to release, such as `1a2b3c4`; whoever made the version gives it to you.
+
+**1. Get exactly that version.** One that is not pushed yet exists only on the computer where it was made, in any copy of the project there. (If it was made on another computer, have it pushed to a branch that Vercel does not publish, and run `git fetch origin` first.) In that copy, this makes a separate folder with only that version, where nobody else's work can slip in. Fill in the two names:
 
 ```bash
-print/render.sh              # all three pieces, standard and press
-print/render.sh --downloads  # ...and copy the PDFs to ~/Downloads
+V=<commit>
+B=<branch>
+git worktree add --detach "../release-${V:?}" "$V" && cd "../release-$V" && pnpm install --frozen-lockfile
 ```
 
-It starts its own local server, renders each piece twice — standard (11×8.5in
-pages, for an office printer) and press (`?bleed`: 0.125in bleed, crop marks,
-fold marks, 11.75×9.25in pages, for a print shop) — and prints a page-count
-table. It also writes a tall PNG preview of every page and prints the folder.
+Then check it. Stay in this window and this folder until the end:
 
-Check the table: program **2**, certificates **= rows in `FINALISTS`**, tent
-cards **= entries in `JUDGES`**. Then **look at every preview page.** Things
-the table cannot catch:
+```bash
+git log -1 --format="%h %s"
+test "$(git rev-parse HEAD)" = "$(git rev-parse "${V:?}")" && echo "right version"
+test -z "$(git status --short)" && echo "clean folder"
+```
 
-- the program's finalist list running into "The prizes" (trim descriptions,
-  or reduce `.team p` font size slightly);
-- a name or team that wrapped badly;
-- Anton missing (headlines in Impact means fonts didn't load — re-run).
+You must see your commit, "right version" and "clean folder". If one is missing, stop: the later steps would check and migrate something else. `invalid reference` in the first block means that this copy of the project does not have that version. A warning about ignored build scripts is normal.
 
-Do not render by hand with a long-lived Chrome profile. In 2026 a reused
-profile served cached HTML and produced a byte-identical PDF of the previous
-version; the script avoids that with a fresh profile and a cache-busting URL.
+**After a closed window, or if the first block says `already exists`,** the folder is there from the last try. Open a window in the project folder and fill in the same two names again:
 
-### Print instructions to pass on
+```bash
+V=<commit>
+B=<branch>
+cd "../release-${V:?}" && pnpm install --frozen-lockfile
+```
 
-- Print everything at **actual size**, never "fit to page".
-- **Program**: double-sided, flip on the **short edge**, then fold in half.
-- **Tent cards**: card stock, fold along the centre marks.
-- **Press files** are RGB; most shops convert to CMYK automatically, but ask
-  for a proof if the greens must match exactly.
+Do the check above. Then see whether that version was already pushed:
 
-### Ship
+```bash
+git fetch origin
+test "$(git rev-parse "origin/${B:?}")" = "$(git rev-parse "${V:?}")" && echo "already pushed"
+```
 
-Commit the HTML sources and the six PDFs together. The PDFs are published at
-`4cdpitch.com/print/…` (nothing links to them), so judges' names are public
-once pushed.
+- **Without "already pushed",** do step 2 again, and step 3 if there is something to migrate. They change nothing, and the window has forgotten the database address. The number of migrations in step 3 then says where to go on: with the **before** number at step 4, with a new backup even if you had made one, and with the **after** number at the check in step 5.
+- **With "already pushed",** go to step 7. If the release had new migrations and you aren't sure that they ran, first read "If you pushed before migrating" below.
+
+**2. Work out the number of migrations.**
+
+```bash
+git fetch origin
+git merge-base --is-ancestor "origin/${B:?}" HEAD && echo "contains the live version"
+echo "before: $(git ls-tree --name-only "origin/${B:?}" drizzle/ | grep -c "sql$")"
+echo "after: $(ls drizzle/*.sql | wc -l)"
+git diff --name-status "origin/${B:?}" HEAD -- "drizzle/*.sql"
+```
+
+You must see "contains the live version". **Before** is the number of migrations in the version on the branch, **after** the number in yours. Each file counts as one. The list at the end shows the new files, each with an `A`; read their notes below. If one has another letter, stop: a migration that has already run must never change.
+
+If before and after are the same, there is nothing to migrate: go to step 6.
+
+**3. Connect and check that it is the right database.** Do "Connect to a database" for production, in this window. Then:
+
+```bash
+psql "${DB:?}" -c "SELECT slug, custom_domain FROM tenants" -c 'SELECT count(*) AS accounts FROM "user"' -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
+```
+
+You must see the schools and about the number of accounts the live site has, and the **before** number of migrations. With the **after** number, they have already run: go to the check in step 5. A number in between means that some have run already; go on. With any other number, stop and find out why.
+
+**4. Make a backup,** as above. Without "dump complete", stop.
+
+**5. Migrate and check.**
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:migrate
+```
+
+- **Success** ends with `migrations applied successfully!`. A long `SECURITY WARNING` about SSL modes is harmless.
+- **Failure** ends with `Command failed with exit code 1`, usually without a reason.
+- **If nothing happens for more than a minute,** press Ctrl+C. Something else is probably holding a table, such as an unfinished change in an SQL window. Meanwhile pages of the live site can wait too.
+
+In every case, and above all after anything unclear, this check tells you where you are:
+
+```bash
+psql "${DB:?}" -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
+```
+
+| It says | Meaning | What to do |
+|---|---|---|
+| the **after** number | the change is made | Do the checks in the notes on the new migrations. |
+| the same number as in step 3 | nothing was changed, and the live site is as it was | Try once more. If it fails again, stop and do not push. |
+| it cannot connect | not known yet | Check the connection and run the check again. |
+
+Then open the live site, which still runs the older version: the homepage and `/signup` must work.
+
+**6. Push that same version.** First make sure that nothing has changed since step 1:
+
+```bash
+git log -1 --format="%h %s"
+test "$(git rev-parse HEAD)" = "$(git rev-parse "${V:?}")" && echo "right version"
+test -z "$(git status --short)" && echo "clean folder"
+```
+
+It must show the same commit, "right version" and "clean folder". Then:
+
+```bash
+git push origin "${V:?}:${B:?}"
+```
+
+This pushes that commit and nothing else, whatever other work there is on the computer. If git answers `rejected`, somebody has pushed in the meantime: stop, and never force it. If you release by merging a pull request instead, everything in it goes live, so its last commit must be the one you checked.
+
+**7. Look at the result.** When Vercel shows the deployment as **Ready**, open the homepage, sign in, and open `/account` and `/4cd/admin`. Do the checks in the notes. Then close the window. The extra folder can go: in the project, run `git worktree remove ../release-<commit>`.
+
+**If you pushed before migrating.** Whatever uses the new tables or columns fails; the notes say which pages. Pages that don't use them, often the homepage, still work, so Vercel's **Ready** does not show it. Do steps 3 to 5 now, in the folder of step 1. The database still has fewer migrations than **after**, and that is what you expect here; if you do step 2 only now, before and after are the same, because the branch already has the new version. The site then works again by itself, without a rollback or a new deployment. This holds for migrations that only add something, as all those below that change tables do; a note must say so if one is different. What people tried to save in between was not saved, so they must do it again.
+
+### Going back to an older version
+
+If a new version is bad, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Leave the database as it is: the older code runs on the new one, so a migration never has to be undone, and no stored data is lost. That does not make going back harmless. The older code does not know the newer rules, and what it saves stays.
+
+- **New pushes do not go live after an Instant Rollback,** until you promote a deployment in Vercel (**Deployments**, the deployment's menu, **Promote to Production**). The fixed version needs that too.
+- **Versions from before phone codes were turned off** (December 2026) ask applicants for a code again and refuse those without a confirmed number. Right after going back to one, untick "Require SMS OTP phone verification before applying" in **Settings & Logs** of **every** school.
+- **Colleges** can be filled in without the applicant seeing it: see the note on `0009` below.
+- **Versions from before the new public wording** (680d108, December 2026) bring back what that version changed:
+  - Every screener can open the first deck of every entry again.
+  - Sign-up and the account page ask for a city again, show the one that is stored and save a new one. Once the newer version is back, clear the cities again ("Leftover data from earlier versions" below).
+  - The old wording is back: the homepage calls the screening blind and says that the highest scores advance, and the FAQ and the application form name fewer things that may be used for promotion. Who applies in that time confirms the shorter list. Texts an organizer has edited stay as they are.
+  - `/privacy` and `/terms` say "not found", and the links to them are gone.
+
+**Do not roll back during judging,** from the first judge's score until the results are out. Depending on how old the version is:
+
+- A judge who recused can open the deck and score the team again, and that score counts until this version is back. Then it is left out and named like a score the recusal removed. If the recusal is undone, it counts.
+- Someone who recused as a screener can score that team as a judge, with the same effect.
+- **Save Draft** turns a score that was already submitted back into a draft and overwrites its numbers. They cannot be brought back.
+- Changes a judge saved after submitting are not shown, and can come back later as an old draft.
+- Scores of a removed judge drop out of the averages, so ranks change.
+- A judge with two entries is counted twice.
+- If another account opened a judge's invite, that judge can still score, and the score is left out without a notice.
+- Judges can change scores after the results are published.
+
+If the site breaks during judging, go on with the paper score sheets and fix the newest version. If judging has started on a version you must leave, take a backup first ("Make a backup" above), and compare every score with the judges afterwards.
+
+At other times a short rollback is fine. Then fix the problem and deploy again, and look at what was saved in between.
+
+### Leftover data from earlier versions
+
+Earlier versions asked for a city, and until December 2026 they confirmed phone numbers with codes sent by text. The site no longer uses any of that, but the live database can still hold it. This finds it and clears it. Only the owner runs these steps.
+
+**When:** after 680d108 or a newer version is live, and before `/privacy` opens. An older version saves cities and codes again. Do it at a quiet moment.
+
+**Count.** Open a window in the folder of the last release and do "Connect to a database" for production. This only counts, and shows no names or numbers:
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner leftovers
+```
+
+Where it says 0, there is nothing to clear. If only "phone numbers without it (given since)" has a number, you are done.
+
+**Then make a backup** in the same window ("Make a backup" above). Without "dump complete", stop.
+
+**Then clear, one kind at a time.** Each command counts again, and asks you to type the word for what it clears ("The owner's commands" above).
+
+**a. Cities.**
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner leftovers cities
+```
+
+After going back to an older version, people see an empty city field and can fill it in again. Nothing else there needs a city.
+
+**b. Text messages in the log.** The recipient is a phone number, the text of a message that wasn't sent can hold an old code, and Twilio's error can hold the number again. Emails in the log stay.
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner leftovers texts
+```
+
+An older version only lists them in **Settings & Logs**, so there the list is shorter.
+
+**c. Records of codes.** Each holds a phone number and a scrambled code that stopped working after minutes.
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner leftovers codes
+```
+
+An older version makes a new record whenever someone asks for a code. It does not miss the old ones.
+
+**Phone numbers: decide before step d.** Some numbers were confirmed with a code. Others were given since codes were turned off, on purpose. **Only the mark tells them apart,** and step d removes it. The mark can't tell everything: someone from the code time who has seen the number on the account page since and wants to keep it looks the same as someone who has forgotten it.
+
+We suggest **keeping the numbers**. Organizers use them to call applicants, the privacy page says so, and people can remove their own on the account page. If you want the numbers from the code time gone all the same, do step e **instead of** step d.
+
+**d. Confirmed marks.** This removes the mark and its date. The numbers stay.
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner leftovers marks
+```
+
+**This one matters after going back.** A version from before codes were turned off refuses to create or change an application without the mark. Everybody would need a new code, also those who once had one, and without working `TWILIO_` settings no code arrives. Unticking "Require SMS OTP phone verification before applying" for every school, as "Going back to an older version" says, avoids that. People who signed up since codes were turned off have no mark anyway, so you must untick it either way.
+
+**e. Instead of d: numbers from the code time, with their marks.** **This also deletes the number of everyone who confirmed one and still wants organizers to have it.** They get no notice and must enter it again on the account page. Numbers without the mark stay.
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner leftovers numbers
+```
+
+After going back it has the same effect as step d, and the number has to be typed again too. The older version and this one both show those applicants to organizers without a number.
+
+**At the end,** count again. Only the numbers given since may be left, and the marks with their numbers if you kept them. If you ever go back to an older version, count again once this one is back.
+
+- **Requests from single people,** for a new address, a copy or deletion, are in [section 10](#10-requests-about-personal-data).
+- **Backups still hold everything you cleared.** Delete the files in `~/pitch-backups` from before this day once you no longer need them. Neon also keeps the old state for as long as its restore history goes back.
+- **Twilio has its own records.** If "handed to Twilio" was not 0, Twilio received those numbers, and nothing here changes that. Look in the Twilio console at what its message log still holds.
+- **If you keep** marks, codes or text messages, the privacy page needs a sentence that says what, and that Twilio sent the codes.
+
+### Notes on each change
+
+**Public wording, screeners' decks and the city (December 2026).** No migration and no setting to change.
+
+- The homepage says that the organizers choose the finalists and the winners, and no longer calls the screening blind. The FAQ and the application form name everything that may be used for promotion. Old texts that are still stored are shown in the new wording wherever nobody has edited them, as with the phone codes below. So read the homepage once after deploying, and correct an edited text by hand.
+- Screeners can no longer open the decks of entries that aren't assigned to them. An older version lets them again.
+- Accounts are no longer asked for a city, and none is saved or shown. A city saved earlier stays in the database, where people can't see or change it themselves. "Leftover data from earlier versions" above says how to clear them.
+- No new school can take the handles `privacy` and `terms`. This must show no rows. If it shows one, that school needs another handle before the next release, because its homepage would stop opening:
+
+  ```sql
+  SELECT slug, name FROM tenants WHERE slug IN ('privacy', 'terms');
+  ```
+
+**Phone codes turned off (December 2026).** No migration and no setting to change: a school's stored "require phone verification" value no longer does anything. Numbers already confirmed keep their mark in the database until you clear it: see "Leftover data from earlier versions" above. Schools created earlier still have the old public text about codes stored. The site shows the new wording wherever that text was never edited, and leaves anything an organizer has changed alone. So after deploying, read the homepage once, and correct by hand any edited text that still mentions a code.
+
+**`0002_decision_email`** adds one empty column that records each decision email. The older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
+
+**`0003_deck_uploads`** adds one empty table that holds permission to upload a deck until the upload is finished. Without it, no deck can be uploaded. The older code ignores it. Existing entries and decks are not changed.
+
+**`0004_invite_senders`** adds one empty column that records who sent each invite. The older code ignores it. No existing row is changed. Admins who have accepted keep their access, and existing judge and screener invites still work. An admin invite that was still pending has no recorded sender, so it **stops working**, both by its link and by signing up at that address. The roster marks it; invite the address again.
+
+**`0005_judge_drafts`** adds one empty column for changes a judge saves after submitting. The older code ignores it. No existing score is changed. The older code turned a submitted score into a draft whenever the judge saved a draft, and overwrote the submitted numbers, so those cannot be brought back. They stay drafts: ask each judge listed here to submit again.
+
+```sql
+SELECT t.slug, a.business_name, u.email FROM judge_scores s
+JOIN applications a ON a.id = s.application_id JOIN tenants t ON t.id = s.tenant_id
+JOIN "user" u ON u.id = s.judge_user_id
+WHERE s.is_draft AND s.submitted_at IS NOT NULL;
+```
+
+**`0006_removed_judges`** adds one column that keeps a removed judge's name with their scores, and fills it in for existing scores. The older code ignores it. No score is changed. Submitted scores of judges who were removed earlier count again, so look at the averages once more if a final is being judged. The one exception is a judge who is also an organizer and was already deleted from the roster as a judge: those scores stay out until you add them back as a judge, and the console lists them.
+
+**`0007_judge_recusals`** adds one empty table for judges who step back from a team. Without it, the judge page, the deliberation page and deck links fail. The older code ignores it.
+
+**`0008_recusal_removed_score`** adds one empty column that records whether a judge's recusal deleted a submitted score. Without it, the judge page and the deliberation page fail. The older code ignores it. For a recusal made before this, or by the older code, nobody knows whether it deleted a score; the console lists it and says so.
+
+**`0009_school_list`** adds one table with the schools people choose from at sign-up, and puts in "4CD (Contra Costa Community College District)". Without it, `/signup`, `/account` and `/platform` fail. The older code ignores it. No existing row is changed. It runs once, and neither `db:migrate` nor `db:seed` touches the list again, so changes made on `/platform` stay.
+
+Check after migrating. You must see the one 4CD entry, in use (`t`):
+
+```sql
+SELECT name, sort_order, is_active FROM school_options;
+```
+
+Check after the push: `/signup` has a dropdown with 4CD chosen, and `/platform` opens for a super-admin.
+
+Versions before this one fill in the application form's college from the account's school without showing it, so an entry can have a college that the competition does not offer. Run this once after the release, and again after going back to such a version. It lists the entries whose college is not one of their competition's own. Ask those teams to choose their college in the form:
+
+```sql
+SELECT t.slug, a.business_name, a.status, a.college, u.email FROM applications a
+JOIN "user" u ON u.id = a.lead_user_id JOIN tenants t ON t.id = a.tenant_id
+WHERE a.college <> '' AND NOT t.colleges @> jsonb_build_array(jsonb_build_object('name', a.college))
+ORDER BY 1, 2;
+```
+
+An entry is also listed if the competition's own list of colleges has changed since.
+
+**`0010_invite_email`** adds one empty column that records whether an invite's email went out. Without it, **the pages of signed-in people fail**. The older code ignores it. Invites from before it show no email state. Check after the push: the roster in `/4cd/admin` opens.
+
+### Who has admin access
+
+Check this after migration `0004`, before launch, and whenever an organizer leaves:
+
+```sql
+-- Everyone who is an admin of a school. Remove anyone you do not recognise.
+SELECT t.slug, u.email FROM tenant_memberships m
+JOIN tenants t ON t.id = m.tenant_id JOIN "user" u ON u.id = m.user_id
+WHERE m.role = 'tenant_admin'
+UNION
+SELECT t.slug, coalesce(u.email, r.invited_email) FROM cycle_roles r
+JOIN tenants t ON t.id = r.tenant_id LEFT JOIN "user" u ON u.id = r.user_id
+WHERE r.role = 'admin' AND r.is_active AND r.user_id IS NOT NULL ORDER BY 1, 2;
+-- Platform super-admins.
+SELECT email FROM "user" WHERE is_super_admin;
+-- Invites nobody has accepted, and who sent them. An admin invite without a sender does not work.
+SELECT t.slug, r.role, r.invited_email, s.email AS sent_by FROM cycle_roles r
+JOIN tenants t ON t.id = r.tenant_id LEFT JOIN "user" s ON s.id = r.invited_by
+WHERE r.user_id IS NULL ORDER BY 1, 2, 3;
+```
+
+Super-admin is taken away in the database, not on the roster, so that does not cancel the invites the person sent. Remove those by hand from the last list.
 
 ---
 
-## Phase 7 — Judges, mentors, and sponsors
+## 8. Private Storage for Pitch Decks
 
-- Judges (`#judges`) has a `.panel-list` of past judges. Add the previous
-  year's panel; the note underneath says when the new panel is announced —
-  update that month.
-- The scoring rubrics in `#scoring` come from the official rubric document. Do not
-  reword them to fit the layout. If the rubric changes, change the tables, the
-  `tfoot` totals, and the `.rubric-head .max` badge together.
+Uploaded decks are kept in a **private** Vercel Blob store. People open them only through the site (`/api/uploads/...`), which checks who is asking every time. On Vercel, both production and preview deployments need a private store. If it is missing or public, uploads fail with a plain message before the browser sends the deck, and nothing is saved anywhere else.
+
+Decks can be up to 20 MB. Vercel does not accept a request that large by default, so the browser sends the file straight to the store, with a link that works for 15 minutes, for one new PDF. The site then reads the stored file, checks it, saves the checked copy under a new name and attaches that. Until then the entry keeps its earlier deck.
+
+In the store you will see:
+
+- `store-check.txt`: a tiny file the site saves before each upload, to be sure the store is private. Leave it.
+- `incoming/`: files that are not attached to any entry. The site deletes them once they are attached or refused. If someone closes the page halfway, Vercel deletes the file by itself after a day or two. Never link to these files.
+- Everything else: attached decks, and older ones that have since been replaced.
+
+**Set up (once, before launch):**
+
+1. In the Vercel project, open **Storage → Create Storage → Blob → Continue**, set access to **Private**, and create it. A store cannot be switched from public to private later, so create a new one if the current store is public.
+2. Connect the store to this project for **Production** and **Preview**. Use a separate store for Preview if test decks should stay apart from real ones.
+3. Check that **Settings → Environment Variables** now lists `BLOB_STORE_ID`. Vercel adds it and signs the site in by itself. If you connect with a read-write token instead, `BLOB_READ_WRITE_TOKEN` must be the token of the private store. Remove both variables if they belong to an old public store.
+4. Redeploy.
+
+**Check that decks are private:**
+
+1. On the deployed site, upload a test deck **between 4.5 and 20 MB** as an applicant (a small one does not test the limit that matters). It should say the deck was uploaded, with the right number of slides. Open it from the dashboard and scroll to the last slide. Do the same with a finalist's final deck. No local test can show that the real store accepts uploads from a browser, so do not skip this.
+2. In Vercel, open the store, find the file and copy its URL. The host must end in `.private.blob.vercel-storage.com`.
+3. Open that URL in a private browser window, or run `curl -I '<url>'`. It must be refused (403). If the PDF opens, stop and do not launch.
+4. Open the deck's own site link (`/api/uploads/...`) in the private window. It must say `Unauthorized`.
+
+5. In the store, check that `incoming/` holds nothing from this test.
+6. Upload a PDF with too many slides. It must be refused with a message, and the earlier deck must still open.
+
+**If uploads or decks fail:** look for `[storage]` in the Vercel runtime logs. The line says what to fix. If the page says the deck didn't upload and there is no such line, the browser could not reach the store: open the browser's developer tools, repeat the upload and look at the failed `PUT` request to `vercel.com`. A school network or a browser extension can block it. The address of that request is a working upload link for 15 minutes, so do not paste it anywhere.
+
+**Slow connections:** an upload must finish within 15 minutes. A deck being opened must arrive within the site's function time limit (300 seconds by default on Vercel), which for 20 MB means about 0.6 Mbit/s.
+
+**Decks uploaded before this change:** they were saved with a public link. The site no longer shows or opens those links, so the entry looks as if it has no deck and the team must upload it again. The public link itself still opens for anyone who has it until you delete the file. Find these entries with:
+
+```sql
+SELECT id, business_name, status FROM applications
+WHERE initial_deck_url LIKE 'http%' OR final_deck_url LIKE 'http%';
+```
+
+Ask those teams to upload again (reopen the deadline with a **Deadline Override** if needed), then delete the old files, or the whole old public store, in Vercel.
 
 ---
 
-## Phase 8 — Ship it
+## 9. Upgrading better-auth
+
+`better-auth` is pinned to an exact version because the protection against sign-in races depends on how it works inside. Before any upgrade, change the version on a branch and run:
 
 ```bash
-grep -rin "11:59\|nov \|sept \|2026" index.html | less   # read every line
-python3 -c "import html.parser; html.parser.HTMLParser().feed(open('index.html').read())"
+pnpm exec vitest run --project db src/test/sign-in-race.test.ts
 ```
 
-Then click through the live-ish local copy at three widths — 375px, 880px, and
-1400px — and check:
-
-- No horizontal scrollbar at any width (`document.documentElement.scrollWidth`
-  should equal `clientWidth`)
-- The gallery lightbox opens, arrows work, Esc closes
-- Every FAQ `<details>` opens
-- The flyer links download the right files, and `/slides/` opens and pages through
-
-Then:
-
-```bash
-git add -A
-git commit -m "Roll the site to the YYYY cycle"
-git push origin main
-```
-
-GitHub Pages rebuilds on push. Give it a minute, then load
-<https://www.4cdpitch.com> and check the deadline in the hero rail — it's the
-single most consequential number on the page.
+If a test fails, do not upgrade. If it passes, run the full test suite as well.
 
 ---
 
-## Section headings and navigation
+## 10. Requests About Personal Data
 
-Use a plain heading for each section rather than numbering it. Keep section IDs
-stable so navigation and shared links keep working. If you change the nav,
-check the top bar just above the desktop breakpoint and at a wide viewport.
+The privacy page tells people to write to the contact address if they want to **change their email address**, get **a copy of their data** or have it **deleted**. This is how the owner does each of them. Only the owner runs these steps, with the commands from "The owner's commands" in section 7.
+
+**In this order:**
+
+1. **Look the person up** (below). That changes nothing, and the checks need what it shows. Tell nobody what you see there, not even whether the address has an account.
+2. **Answer within two business days** that the request has arrived ("Model answers" below). The page promises that.
+3. **Make sure who is asking.** Only then do what was asked. Hurry is no reason to skip a step.
+
+**Keep a list** in `~/pitch-requests/requests.txt`: the day, the address, what was asked, **the code for this request**, or the two days you wrote to a lost address, how you checked it and what you did, and for a new address both the old and the new one. You need it for a later request, because the email log stays under the old address, and after loading a backup.
+
+### Look the person up
+
+In a window in the folder of the last release, do "Connect to a database" (section 7) for production, and then:
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner look
+```
+
+It asks for the address ("The owner's commands" in section 7) and shows the account, their entries, their roles and open invites, the scores they gave by year, other people's teams that list them, and how much is stored. `Account: none` means that no account has this address; what is stored under it shows all the same. `ADMIN of` can stand there without a role on the roster: that person has the same access.
+
+### Who is asking
+
+**An email proves nothing.** Anyone can write someone else's address into "From". So before every one of the three, for everyone who can read the address on the account:
+
+1. Make a code: run `openssl rand -hex 4`. **Each request gets its own,** also two from the same person. Write on the list which is which. It is good for a week.
+2. Write a **new** message with the code to the address **on the account**. Don't use "Reply", which can go somewhere else. It says exactly what was asked, **with the new address if they want a new one**. Ask the person to send the code back, and to write if they asked for nothing.
+3. Go on only when the code for this request comes back. It proves that they can read mail at that address, whichever address they answer from.
+
+- **The account is `NOT CONFIRMED`.** Someone may have mistyped their address at sign-up, and then the account and entry belong to someone else than the mailbox. If there is an entry with a phone number, **call it first** and ask whose it is. If it isn't theirs, stop. Then ask the holder of the address to use **Forgot password?** on the site. That confirms the address and clears the phone number, so it can't come before the call. Look the person up again, and only then go on.
+- **The person can't read that address any more.** This is the same for everyone, applicant or judge. An account's phone number, what someone knows about an entry and being able to sign in prove nothing here, because someone who got into the account has all three.
+  1. Write to the address all the same, with the letter "To an address that someone says they lost" below. **The letter with the code is not for this case:** it says that nothing happens without the code. If you have sent that one already, send this one too, and say in it that it replaces the other. The week starts with this letter, and `<day>` in it is a week later.
+  2. **Send the same letter again the day before `<day>`.**
+  3. If someone objects, stop. From then on only in person.
+  4. If nobody does, make sure who it is: **only in person, with someone at the college who knows them, or on a number the college already had.** Ask there whether the request is theirs, and to which address the answer goes. A new address for the account must be the one in your letters.
+  5. Do what was asked **the day after `<day>` at the earliest.** If step 4 isn't possible, change, send and delete nothing. Say so kindly.
+- **A team member without an account** can ask what the site holds about them, to have it corrected, and to be taken out: their name, email address and college in the team's list, and emails to them in the log. Send the code to the address in that list. They can't get the rest of the entry or have it deleted: that is the applicant's. If the address in the list was wrong, ask the applicant.
+
+**Never ask for an ID document by email,** and never for a password. If someone sends an ID, delete it.
+
+### Change an email address
+
+There is no safe way in the site yet, so this is done in the database. It gives nobody access by itself: the account counts as unconfirmed until the person opens a link sent to the new address, and until then it has no judge, screener or organizer access.
+
+1. Check who is asking. Then send **another code to the new address,** also as a new message. Go on when it comes back too. A new address with a typing mistake would hand the account to a stranger.
+2. Make a backup ("Make a backup" in section 7, in the same window).
+3. Change it:
+
+   ```bash
+   DATABASE_URL="${DB:?}" pnpm db:owner address
+   ```
+
+   It asks for the old address and then for the new one. Take the new one from your list, not from the message that asked. Read both letter by letter, then type the new one to confirm. It also shows invites waiting for the new address, which the person gets by confirming it. If one isn't right, answer nothing and **Remove** it on the roster first.
+4. Send the model answer. The person opens **Forgot password?** on the site with the **new** address and sets a password there. That confirms the address, and their entries and roles are back. Their phone number is cleared at that moment, so they enter it again if they want to.
+
+It refuses, and says why, when:
+
+- **the new address already has an account.** Two accounts can't be merged. If the other one is empty (look it up), delete it first ("Deletion" below), after you have made sure who is asking, for both addresses. If it has entries or roles, leave both as they are and tell the person which address opens what.
+- **an invite to the old address is still open.** Whoever reads that address could take it. **Remove** it on the roster, and invite the new address after the change.
+- **the new address is already invited for the same role and year.** **Remove** that invite first.
+
+What it does: the old password stops working, they are signed out everywhere, and password, sign-in and confirmation links sent to the old address no longer open the account. The email log keeps its lines under the old address. If **other people's teams** list the person, their applicants can change the address while changes are open. For a screener or judge, do that before screeners are assigned: the site finds conflicts of interest by comparing these addresses.
+
+### A copy of the data
+
+What the privacy page lists, line by line:
+
+| On the page | In the copy |
+|---|---|
+| Your account | Name, address, school, type of enrollment, and whether they are an admin. **Not** the password, not even scrambled: it is a secret, not information about them. |
+| Your phone number | Yes. |
+| Your application | Everything they entered and confirmed, its status, pitch order and place as an alternate, and any prize once results are out. |
+| Your team | Yes, as they entered it: names, addresses and colleges. Someone who is only listed in another team gets their own line and nothing about the others. |
+| Your pitch deck | File name, slides, their own links. Add the PDFs by hand (step 3). |
+| Scores | The feedback screeners wrote for the team, without their names, and only from the mentoring phase on, as on the dashboard. **Not** scores, notes or reasons for stepping back: the page doesn't promise them to applicants, and they are the screeners' and judges' own. The college is being asked. |
+| Screeners, judges and organizers | Their own roles, title and invites, the scores they gave with later changes, and how often they stepped back. **Not** who invited them, the teams' names, their notes or the reason they gave: these are about other people. |
+| People's Choice votes | **No.** A vote can't be tied to a person, only to a scrambled code. Say so if they ask. |
+| Emails we send | Time, subject, text, and whether it was sent. Links are cut out. |
+| Sign-in data | Time, IP address and browser of each sign-in that is stored. **Not** the key that keeps them signed in. The count by IP address is never stored. |
+| Cookies | **No.** They are in the person's own browser. |
+
+1. Look the person up, and check who is asking.
+2. Make the file. This changes nothing in the database, and says where the file is:
+
+   ```bash
+   DATABASE_URL="${DB:?}" pnpm db:owner copy
+   ```
+
+3. Get the PDFs. The current decks open from **Applications → Inspect**; save them into `~/pitch-requests`. Replaced ones are still in the store: "The decks in the store" below lists them, and you download them in Vercel. If the person changed their address earlier, their older emails are under the old one: make a second copy for that one.
+4. **Read the whole file before it goes out,** in TextEdit. `null` means that there is nothing. Nothing in it may be about someone else, apart from the team they entered. People can write names into any text.
+5. **Send it safely.** Put the files on the college's own file share, open only to the address you checked, so that the person must sign in or enter a code sent there. No link that opens for anyone, and no attachment. Write the day the link ends into the answer. After a lost address, all of this goes to the address the person named in person or on the call, not to the lost one.
+6. **Delete it** as soon as they have it, and at the latest on that day: the share, and the copy and the PDFs in `~/pitch-requests` and in the browser's downloads. Empty the Trash. Only `requests.txt` stays.
+
+### Deletion
+
+> **Stop: records the college must keep come first.** How long entries, accounts and the email log must be kept is not decided. It is `[Q11]` on the privacy page. **Until the college has answered it, delete nothing.** The commands refuse while anything is open in the part "How long we keep it" of that page, or if the part is missing. Check who is asking, with the letter that fits ("Model answers" below), write it on the list, and ask the college. Once the period is decided, do what it says and replace this paragraph.
+
+**1. Look the person up, check who is asking, and decide.** Read what the look shows before you go on:
+
+- **They gave scores.** Deleting the account deletes these scores too, and the averages and ranks of those teams change, also in past years. Published places stay as they were chosen, but no longer match the numbers. The look shows how many, for which year, and whether results are out. **Offer to keep the scores without their name:** b below. If they are screening or judging right now, wait until it is over, or **Remove** them on the roster first and re-run **Auto-Assign 2 Screeners**.
+- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them. The command refuses to remove the last super-admin. For someone else first, run `DATABASE_URL="${DB:?}" pnpm db:admin <email>`, see section 1. Type that address yourself, and don't paste one from a message.
+- **They have a finalist or winner.** The team disappears from the public page and the prize has no winner there. Its scores and votes are gone, and the ranks of the others change. Never do it between the first vote or judge's score and the results. Talk to the college first about what must stay public. Winners from before this site are in a fixed list, not in an account: ask the developer.
+- **There are other people in the team.** The entry goes for all of them, and it can't be handed to a teammate. If it was submitted, write to the teammates before you delete it and give them time to answer. While applications are open, one of them can enter the idea anew. Offer the person to delete the account later, or tell them why you wait. For a draft you need not ask.
+
+**2. Make a backup** ("Make a backup" in section 7, in the same window). It holds what you are about to delete, so note its name on your list.
+
+**3. Delete.** Do **one** of these. Each asks for the address and lists what would go. Read it, then type the person's address.
+
+**a. The whole account,** or for someone without an account the invites and emails under the address:
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner delete account
+```
+
+Their roles go with it on purpose: a role left behind would be an open invite for whoever signs up with the address.
+
+**b. The account, but not the scores they gave.** Their entries, roles, emails, name and address go. The scores, notes and feedback stay under "Former screener or judge". The reasons they gave for stepping back are blanked:
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner delete keep-scores
+```
+
+It ends with the address under which the rest can be looked up, `removed-...@removed.invalid`. Write it on your list. Notes and feedback can hold names: if you know of one, ask the developer.
+
+**c. Only one entry.** It lists their entries, and you type the number of the one to delete. Emails about it stay in the log, because the log doesn't say which entry they are about:
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner delete entry
+```
+
+**d. Out of other people's teams,** for a team member without an account, or after a:
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:owner delete teams
+```
+
+The entry itself stays. Tell its applicant, who can see the change. If the person has no account and asked for everything, do a as well.
+
+**4. Delete the decks** ("The decks in the store" below). The database's own list of them is gone with the entry, so the command in step 3 saved it first, in `~/pitch-requests`.
+
+**5. Look again** with the same address. If they used another address before, look that one up as well: its emails are still in the log. Write on your list what you did.
+
+**What stays, and for how long:**
+
+- **Backups** in `~/pitch-backups`, copies of both folders in **Time Machine**, and **Neon's restore history,** as long as it goes back. Don't change a backup. Delete old ones when you no longer need them.
+- **Resend** has its own list of the emails it sent, and **Vercel** its own logs of requests. Look in both what is still there and what can be deleted.
+- **Votes the person gave.** They can't be found.
+- **Decks of a draft the person deleted themselves, long ago.** The entry's id went with it, so nothing says whose they are.
+- **An invite to their address that another account accepted.** The look shows it as `accepted by ANOTHER account`. **Remove** it on the roster if it should go.
+- **Emails to other people** in the log that name the person.
+- Copies others made: downloaded decks, the organizers' list of applications, emails in mailboxes. Ask the organizers to delete theirs.
+
+**After loading a backup** ("Get data back" in section 7), everyone deleted since then is back, and old addresses too. Before the site uses that database, go through `requests.txt` from the backup's day on, and repeat each change and deletion on it. That is what the address on the list is for. Take a deleted person off the list once no backup from before that day is left.
+
+### The decks in the store
+
+When a deck is replaced, the database forgets the old one, but its name in the store still holds the id of the entry. So this command reads the names of all files in the store and picks those of the person's entries, also of entries you deleted from this computer.
+
+It needs the store's read-write token. In Vercel, open the store's connection to this project, choose **Add a read-write token env var to this connection**, and copy `BLOB_READ_WRITE_TOKEN` from the project's environment variables. It opens every deck, so don't save it anywhere. In the window connected to the database, paste this, and then the token, which stays hidden:
+
+```bash
+read -rs "STORE?Paste the store's token, then press Return: "
+```
+
+**List.** This changes nothing:
+
+```bash
+DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks
+```
+
+`attached` is a current deck, `replaced` an older one. **Never delete a file marked STILL IN THE DATABASE.** Its entry still exists. `not in the store` with a link that starts with `http` is a deck from an older version. Without the mark, delete that one in the old public store (section 8). To download a replaced deck, open its folder in the store in Vercel.
+
+**Delete,** after step 3 of "Deletion". **Only with the database the site uses now.** A copy, such as a branch in Neon or a loaded backup, has the same entries, and this would delete the live site's decks. Compare both parts of the name in the first line with the live one ("The owner's commands" in section 7). It takes only files of entries that are gone from the database, and leaves all others alone. **This can't be undone,** and no backup holds the files:
+
+```bash
+DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks delete
+```
+
+If it stops halfway, run it again. A deck can still open for about a minute. When it says `Done`, delete the list it names. If it says that no file was deleted because the files are gone already or this is another store, keep the list and check whose token you pasted. Then close the window, and take the token out of the connection again.
+
+**If it says `The list was made with another database`,** compare both parts of the name in the first line. If that isn't the live one, stop. If it is, the site has moved to another database since the deletion. Look the person up. If the entry is back, do the deletion again: that makes a new list, and `decks delete` works. If it is gone there too, run `decks` without `delete`, which still lists the files, replaced ones too. Open the folder of each deck without the mark in the store in Vercel and delete the file there. **Never delete a file marked STILL IN THE DATABASE.** Don't change the list by hand.
+
+If the command can't read the store, use the list in `~/pitch-requests`. It has no marks, so look the person up first and leave out every entry that the look still shows: never delete a file of an entry that still exists. For the others, open the folder of each deck in Vercel and delete the file there. Replaced decks then stay: say so in your answer.
+
+### Model answers
+
+Fill in what is in `< >`. Send each as a new message. The first two go to the address on the account, and the results to the address you checked. After a lost address, the results go to the one the person named in person or on the call.
+
+**We have your request** (within two business days):
+
+> Hello `<name>`,
+> we have your request to `<change your email address to <the new address> / get a copy of your data / delete your data>` for the 4CD Pitch Competition. To make sure that it is from you, please send us this code within a week: `<code>`. It is only for this request. We do nothing before that. If you didn't ask for this, please tell us.
+> `<your name>`
+
+**To an address that someone says they lost** (at the start of the week, and the same again the day before `<day>`). `<day>` is the same in both, a week after the first letter:
+
+> Hello,
+> someone who says they can't read this address any more asked us to `<change the email address of the account to <the new address> / send a copy of the data / delete the data>` for the 4CD Pitch Competition. If that wasn't you, answer this email before `<day>`. Without an answer we may do it after that day. `<This replaces our earlier message with the code.>`
+> `<your name>`
+
+The last sentence is only for when the letter with the code went first.
+
+**To someone who writes from another address,** because they can't read the old one, **or whose address has no account.** Both get the same words, so that nobody learns from you who has an account:
+
+> Hello,
+> we have your message. For safety we have written to the address you named, and we wait for an answer from there. We can't say here whether it has an account. If you can't read that address any more, please tell us. We then need a little longer, and will tell you how we can make sure that it is you.
+> `<your name>`
+
+To an address without an account, send this instead of the code if nothing at all is stored under it:
+
+> Hello,
+> someone asked us about data under this address for the 4CD Pitch Competition. We have none. If you used another address, please write to us from there.
+> `<your name>`
+
+**Your new email address:**
+
+> Hello `<name>`,
+> your account now belongs to `<new address>`. Please open `<address of the site>`, choose "Sign in" and then "Forgot password?", and enter the new address. The link in that email confirms your address and lets you set a new password. Your old password no longer works. If you had a phone number in your account, please enter it again.
+> `<your name>`
+
+Send a short note to the old address too: "The email address of your account was changed. If that wasn't you, please write to us at once."
+
+**Your copy:**
+
+> Hello `<name>`,
+> your data is here: `<link>`. You need to `<sign in / enter a code sent to this address>`. The link works until `<day>`. The file opens in any text editor. `<Your decks are next to it.>` We leave out passwords and sign-in keys, other people's details, who invited you, reasons for stepping back, and the scores and notes that others gave. Votes can't be tied to a person. Please tell us when you have it, and we delete our copy. If something is wrong, write to us.
+> `<your name>`
+
+**Your data is deleted:**
+
+> Hello `<name>`,
+> we have deleted `<your account and your entries / your entry <name of the entry> / your name in the team list of an entry>`, with the uploaded decks. `<What stays, and why.>` Backup copies can still hold the data. We don't use them unless we have to restore the site, and then we delete your data again.
+> `<your name>`
+
+If you must wait for the college, or can't do something, say so in one sentence instead, and don't name a day you don't know.
