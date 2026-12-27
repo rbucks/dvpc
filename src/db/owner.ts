@@ -253,10 +253,15 @@ const reading = <T>(io: Io, work: (q: Query) => Promise<T>) =>
     return result;
   });
 
-/** The first part of the host, such as ep-cool-name. The pooled address has the same one with "-pooler". */
+/**
+ * The first part of the host and the database, such as ep-cool-name/neondb. The pooled address
+ * has the same host with "-pooler". Without a database in the address, pg takes the user's name.
+ */
 function databaseName(io: Io) {
-  const { host } = new Client({ connectionString: connection(io).text });
-  return /^(localhost|127\.0\.0\.1|\[?::1\]?|\/.*)?$/.test(host) ? "on THIS COMPUTER" : `${clean(host.split(".")[0].replace(/-pooler$/, ""))} on the internet`;
+  const { text, url } = connection(io);
+  const { host, database } = new Client({ connectionString: text });
+  const name = `${host.split(".")[0].replace(/-pooler$/, "")}/${url.pathname.length > 1 ? database : "(no name)"}`;
+  return /^(localhost|127\.0\.0\.1|\[?::1\]?|\/.*)?$/.test(host) ? "on THIS COMPUTER" : `${clean(name)} on the internet`;
 }
 
 async function whichDatabase(io: Io, q: Query) {
@@ -634,8 +639,12 @@ async function decks(io: Io, remove: boolean) {
   const files = await inStore();
   const links = entries.flatMap((e) => e.links);
   io.print(`Decks of ${clean(address)}, ${entries.length} entries:`);
-  for (const f of files) io.print(list([links.includes(`/api/uploads/${f}`) ? "attached" : "replaced", f]));
-  for (const l of links) if (!files.includes(l.replace("/api/uploads/", ""))) io.print(list(["not in the store", l]));
+  // The owner may delete listed files by hand, but never those of an entry that still exists.
+  const mark = (file: string) =>
+    present.some((e) => e.links.includes(file) || file.split("/").pop()!.startsWith(`${e.id}-`)) ? "STILL IN THE DATABASE" : "";
+  const line = (kind: string, file: string) => io.print(list([mark(file), kind, file]));
+  for (const f of files) line(links.includes(`/api/uploads/${f}`) ? "attached" : "replaced", f);
+  for (const l of links) if (!files.includes(l.replace("/api/uploads/", ""))) line("not in the store", l);
   io.print(`${files.length} files.`);
   if (!remove) return;
   if (files.length === 0) return io.print("No file was deleted. The files are gone already, or this is another store. Keep the list.");

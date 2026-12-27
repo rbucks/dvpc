@@ -607,7 +607,7 @@ describe("the database", () => {
     expect((await run(["look", ANN], { url: String(wrong) })).out).not.toMatch(secret);
   });
 
-  it("is shown by the first part of its host name, the same for both addresses, and by nothing else of it", async () => {
+  it("is shown by the first part of its host and its own name, the same for both addresses, and by nothing else", async () => {
     const reach = net.Socket.prototype.connect;
     const hosts: unknown[] = [];
     // The name leads to the test database instead.
@@ -618,20 +618,28 @@ describe("the database", () => {
     try {
       for (const name of ["ep-cool-name-a1b2", "ep-cool-name-a1b2-pooler"]) {
         const url = new URL(process.env.DATABASE_URL!);
+        const own = url.pathname.slice(1);
         url.password = "s3cret";
         url.hostname = `${name}.c-2.us-west-2.aws.neon.tech`;
         url.searchParams.set("sslmode", "disable");
         const { out } = await run(["look", ANN], { url: String(url) });
         expect(hosts.pop()).toBe(url.hostname);
-        expect(out).toMatch(new RegExp(`^Database ep-cool-name-a1b2 on the internet: req${n}\\. Active year 2027\\.`));
-        expect(out).not.toMatch(/pooler|aws|neon|s3cret|5432/);
+        expect(out).toMatch(new RegExp(`^Database ep-cool-name-a1b2/${own} on the internet: req${n}\\. Active year 2027\\.`));
+        expect(out).not.toMatch(/pooler|aws|neon|s3cret|5432|sslmode/);
+        expect(out.split("\n")[0]).not.toContain(url.username);
         expect(out).not.toContain(url.port);
         // Where it really connects counts, not what the address says first.
         url.hostname = "localhost";
         url.searchParams.set("host", `${name}.example`);
-        expect((await run(["look", ANN], { url: String(url) })).out).toMatch(/^Database ep-cool-name-a1b2 on the internet:/);
+        expect((await run(["look", ANN], { url: String(url) })).out).toMatch(new RegExp(`^Database ep-cool-name-a1b2/${own} on the internet:`));
+        // Without a database in the address, pg would answer with the user's name.
+        vi.stubEnv("PGDATABASE", own);
+        url.pathname = "";
+        expect((await run(["look", ANN], { url: String(url) })).out).toMatch(/^Database ep-cool-name-a1b2\/\(no name\) on the internet:/);
+        vi.unstubAllEnvs();
       }
     } finally {
+      vi.unstubAllEnvs();
       spy.mockRestore();
     }
   });
@@ -800,8 +808,9 @@ describe("the decks in the store", () => {
     const [a, b, c, d] = mine();
     const rest = ["store-check.txt", deckName(others.id, "initial", 0), deckName(`${final.id}9`, "initial", 0), `${final.id}-x/dvc/2027/app_other000-initial-u.pdf`];
     put(rest[0], a, rest[1], b, c, rest[2], d, rest[3]);
-    const shown = `attached · ${a}\n  attached · ${b}\n  replaced · ${c}\n  replaced · ${d}\n4 files.`;
-    expect((await run(["decks", ANN])).out).toContain(shown);
+    const shown = `  attached · ${a}\n  attached · ${b}\n  replaced · ${c}\n  replaced · ${d}\n4 files.`;
+    // Each line says that the entry still exists.
+    expect((await run(["decks", ANN])).out).toContain(shown.replace(/^ {2}/gm, "  STILL IN THE DATABASE · "));
 
     const early = await run(["decks", ANN, "delete"], { answer: ANN });
     expect(early.out).toContain("No entry of this person has been deleted");
@@ -824,6 +833,23 @@ describe("the decks in the store", () => {
     expect(again.out).toMatch(/not in the store · .*\n.*\n0 files\.\nNo file was deleted\. The files are gone already, or this is another store\. Keep the list\.$/);
     expect(fs.existsSync(list)).toBe(true);
     expect(again.asked).toEqual([]);
+  });
+
+  it("are marked line by line when their entry still exists, also the ones that are missing", async () => {
+    const [a, b, c] = mine();
+    const old = "https://old.public.blob.vercel-storage.com/decks/first.pdf";
+    await db.update(s.applications).set({ initialDeckUrl: old, finalDeckUrl: "/api/uploads/x/lost.pdf" }).where(eq(s.applications.id, draft.id));
+    const kept = deckName(draft.id, "initial", 0);
+    put(a, c, kept);
+    await run(["delete", ANN, final.id], { answer: ANN });
+    const { out } = await run(["decks", ANN]);
+    expect(out.split("\n").filter((l) => / · /.test(l)).slice(-6).sort()).toEqual([
+      `  STILL IN THE DATABASE · not in the store · ${old}`, "  STILL IN THE DATABASE · not in the store · /api/uploads/x/lost.pdf",
+      `  STILL IN THE DATABASE · replaced · ${kept}`, `  attached · ${a}`, `  not in the store · /api/uploads/${b}`, `  replaced · ${c}`,
+    ].sort());
+    // Nothing of the entry that still exists is in the list to delete.
+    expect((await run(["decks", ANN, "delete"], { answer: ANN })).out).not.toContain("STILL IN THE DATABASE");
+    expect([...files.keys()]).toEqual([linkTo(kept)]);
   });
 
   it("stay when the list is someone else's, from another database, or can't be read", async () => {
