@@ -87,7 +87,6 @@ export async function GET(
     isCycleAdmin: roles.isAdmin,
     // An assignment outlives the role, so both are needed.
     isAssignedScreener: roles.isScreener && Boolean(assignment),
-    isActiveScreener: roles.isScreener,
     isActiveJudge: roles.isJudge,
     hasRecused: (await recusedEntries(user.id, app.cycleId)).has(app.id),
     deckKind,

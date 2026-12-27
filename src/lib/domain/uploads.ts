@@ -70,7 +70,6 @@ export interface DeckAccessInput {
   isTenantAdmin: boolean;
   isCycleAdmin: boolean;
   isAssignedScreener: boolean;
-  isActiveScreener: boolean;
   isActiveJudge: boolean;
   /** The person stepped back from this entry, as a screener or a judge. */
   hasRecused: boolean;
@@ -87,7 +86,7 @@ export interface DeckAccessInput {
  * Access is granted ONLY to:
  *  - the lead applicant (`application.leadUserId === userId`)
  *  - tenant admin or platform super-admin for the application's tenant
- *  - a screener assigned to that application (or active screener in the cycle for initial decks)
+ *  - a screener assigned to that application
  *  - an active judge in the cycle for a finalist's final deck (or initial deck fallback when no final deck exists)
  * A screener or judge who recused themselves from the application cannot open its decks.
  */
@@ -98,7 +97,6 @@ export function canAccessApplicationDeck(input: DeckAccessInput): boolean {
     isTenantAdmin,
     isCycleAdmin,
     isAssignedScreener,
-    isActiveScreener,
     isActiveJudge,
     hasRecused,
     deckKind,
@@ -117,10 +115,11 @@ export function canAccessApplicationDeck(input: DeckAccessInput): boolean {
     return false;
   }
 
+  if (isAssignedScreener) {
+    return true;
+  }
+
   if (deckKind === "initial") {
-    if (isAssignedScreener || isActiveScreener) {
-      return true;
-    }
     // Judges may fall back to a finalist's initial deck only if no final deck was uploaded.
     if (
       isActiveJudge &&
@@ -133,9 +132,6 @@ export function canAccessApplicationDeck(input: DeckAccessInput): boolean {
   }
 
   // deckKind === "final"
-  if (isAssignedScreener) {
-    return true;
-  }
   if (isActiveJudge && application.status === "finalist") {
     return true;
   }

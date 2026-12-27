@@ -46,7 +46,6 @@ describe("canAccessApplicationDeck", () => {
     isTenantAdmin: false,
     isCycleAdmin: false,
     isAssignedScreener: false,
-    isActiveScreener: false,
     isActiveJudge: false,
     hasRecused: false,
   };
@@ -87,7 +86,7 @@ describe("canAccessApplicationDeck", () => {
     for (const deckKind of ["initial", "final"] as const) {
       const open = (roles: object, userId = "user_panel") =>
         canAccessApplicationDeck({ ...baseRoles, userId, deckKind, application, ...roles });
-      const panelist = { isAssignedScreener: true, isActiveScreener: true, isActiveJudge: true };
+      const panelist = { isAssignedScreener: true, isActiveJudge: true };
       expect(open(panelist)).toBe(true);
       expect(open({ ...panelist, hasRecused: true })).toBe(false);
       expect(open({ hasRecused: true, isTenantAdmin: true })).toBe(true);
@@ -115,37 +114,16 @@ describe("canAccessApplicationDeck", () => {
     ).toBe(false);
   });
 
-  it("allows assigned or active screeners for initial decks, but only assigned screeners for final decks", () => {
-    expect(
-      canAccessApplicationDeck({
-        ...baseRoles,
-        userId: "user_scr",
-        isActiveScreener: true,
-        deckKind: "initial",
-        application: { leadUserId: "user_lead", status: "under_review" },
-      })
-    ).toBe(true);
-
-    expect(
-      canAccessApplicationDeck({
-        ...baseRoles,
-        userId: "user_scr",
-        isActiveScreener: true,
-        isAssignedScreener: false,
-        deckKind: "final",
-        application: { leadUserId: "user_lead", status: "finalist" },
-      })
-    ).toBe(false);
-
-    expect(
-      canAccessApplicationDeck({
-        ...baseRoles,
-        userId: "user_scr",
-        isAssignedScreener: true,
-        deckKind: "final",
-        application: { leadUserId: "user_lead", status: "finalist" },
-      })
-    ).toBe(true);
+  it("allows only assigned screeners, for both decks", () => {
+    for (const deckKind of ["initial", "final"] as const) {
+      const open = (isAssignedScreener: boolean) =>
+        canAccessApplicationDeck({
+          ...baseRoles, userId: "user_scr", isAssignedScreener, deckKind,
+          application: { leadUserId: "user_lead", status: "finalist" },
+        });
+      expect(open(true)).toBe(true);
+      expect(open(false)).toBe(false);
+    }
   });
 
   it("allows active judges only for finalists' final decks (or initial fallback when no final deck exists)", () => {

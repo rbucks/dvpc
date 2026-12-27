@@ -122,8 +122,8 @@ const MAY_OPEN: [string, Record<Kind, number>][] = [
   ["owner", { initial: 200, final: 200 }],
   ["another applicant", { initial: 403, final: 403 }],
   ["an assigned screener", { initial: 200, final: 200 }],
-  // Existing rule: any active screener of the cycle may open initial decks.
-  ["an unassigned screener", { initial: 200, final: 403 }],
+  // Even with the link: a screener opens only the entries assigned to them.
+  ["an unassigned screener", { initial: 403, final: 403 }],
   // Existing rule: judges see the initial deck only until there is a final one.
   ["a judge", { initial: 403, final: 200 }],
   ["an admin", { initial: 200, final: 200 }],
@@ -157,6 +157,28 @@ describe.each(["development", "production"])("who can open a deck in %s", (where
     await setStatus("finalist");
     expect((await open(who["a judge"], json.url)).status).toBe(200);
   });
+});
+
+it("someone who is a screener and a judge gets what each role allows, and no more", async () => {
+  const both = who["a judge"]!;
+  await makeRole(cycle, both.email, "screener", { userId: both.id });
+  const { json } = await upload("initial");
+  const status = async (url: string) => (await open(both, url)).status;
+  // Not a finalist and not assigned: neither role opens it.
+  await setStatus("under_review");
+  expect(await status(json.url)).toBe(403);
+  // A judge opens a finalist's first deck until there is a final one.
+  await setStatus("finalist");
+  expect(await status(json.url)).toBe(200);
+  const final = (await upload("final")).json.url;
+  expect([await status(json.url), await status(final)]).toEqual([403, 200]);
+  // The assignment adds the first deck.
+  await db.insert(s.screeningAssignments).values({
+    id: `sa-both-${n}`, tenantId: cycle.tenantId, cycleId: cycle.id, applicationId: app.id, screenerUserId: both.id,
+  });
+  expect([await status(json.url), await status(final)]).toEqual([200, 200]);
+  await db.delete(s.screeningAssignments).where(eq(s.screeningAssignments.id, `sa-both-${n}`));
+  expect(await status(json.url)).toBe(403);
 });
 
 describe("a deck in production", () => {
