@@ -838,17 +838,17 @@ It shows the account, their entries with the ids, their roles and open invites, 
 
 **An email proves nothing.** Anyone can write someone else's address into "From". So before every one of the three, for everyone:
 
-1. Make a code: run `openssl rand -hex 4` in a Terminal window.
-2. Write a **new** message with the code to the address **on the account**. Don't use "Reply", which can go somewhere else. Say what was asked for, and ask the person to send the code back, and to write if they asked for nothing.
-3. Go on only when the code comes back. The code proves that they can read mail at that address, whichever address they answer from.
+1. Make a code: run `openssl rand -hex 4`. **Each request gets its own,** also two from the same person. Write on the list which is which. It is good for a week.
+2. Write a **new** message with the code to the address **on the account**. Don't use "Reply", which can go somewhere else. It says exactly what was asked, **with the new address if they want a new one**. Ask the person to send the code back, and to write if they asked for nothing.
+3. Go on only when the code for this request comes back. It proves that they can read mail at that address, whichever address they answer from.
 
-- **The account is not confirmed** (`confirmed` is `f` in "Look the person up"). Someone else may have opened it with this address. Still only do what the holder of the address asks for.
-- **The person can't read that address any more.** Write to it all the same, say what was asked, and give it two business days in case someone objects. Then use one of these:
-  - They can still sign in: send a new code to the address they write from, and ask them to add it to their name on the account page. You see the name in "Look the person up". Afterwards they take it out again.
+- **The account is `NOT CONFIRMED`.** Someone may have mistyped their address at sign-up, and then the account and entry belong to someone else than the mailbox. If there is an entry with a phone number, **call it first** and ask whose it is. If it isn't theirs, stop. Then ask the holder of the address to use **Forgot password?** on the site. That confirms the address and clears the phone number, so it can't come before the call. Look the person up again, and only then go on.
+- **The person can't read that address any more.** Write to it all the same and say what was asked. **Wait a week, and write to it again the day before you do it.** If someone objects, stop. From then on only in person. If nobody does, use one of these:
+  - They can still sign in: send a new code to the address they write from, and ask them to add it to their name on the account page. You see the name when you look them up. Afterwards they take it out again.
   - Call the phone number on the account, not one they send you now, and ask whether the request is theirs. Someone who got into the account could have changed that number, so ask something about their entry too.
   - They come to the college in person, to someone who knows them.
   - None of these works: change, send and delete nothing. Say so kindly.
-- **Screeners, judges, organizers and super-admins** who lost their address: only in person, or on a number the college already had. Their account opens other people's data.
+- **Finalists and winners, screeners, judges, organizers and super-admins** who lost their address: only in person, or on a number the college already had. The week and the second message count for them too.
 - **A team member without an account** can ask what the site holds about them, to have it corrected, and to be taken out: their name, email address and college in the team's list, and emails to them in the log. Send the code to the address in that list. They can't get the rest of the entry or have it deleted: that is the applicant's. If the address in the list was wrong, ask the applicant.
 
 **Never ask for an ID document by email,** and never for a password. If someone sends an ID, delete it.
@@ -1002,7 +1002,19 @@ Fill in what is in `< >`. Send each as a new message to the address you checked.
 **We have your request** (within two business days):
 
 > Hello `<name>`,
-> we have your request to `<change your email address / get a copy of your data / delete your data>` for the 4CD Pitch Competition. To make sure that it is from you, please send us this code: `<code>`. We do nothing before that. If you didn't ask for this, please tell us.
+> we have your request to `<change your email address to <the new address> / get a copy of your data / delete your data>` for the 4CD Pitch Competition. To make sure that it is from you, please send us this code within a week: `<code>`. It is only for this request. We do nothing before that. If you didn't ask for this, please tell us.
+> `<your name>`
+
+**To someone who writes from another address,** because they can't read the old one, **or whose address has no account.** Both get the same words, so that nobody learns from you who has an account:
+
+> Hello,
+> we have your message. For safety we have written to the address you named, and we wait for an answer from there. We can't say here whether it has an account. If you can't read that address any more, please tell us. We then need a little longer, and will tell you how we can make sure that it is you.
+> `<your name>`
+
+To an address without an account, send this instead of the code if nothing at all is stored under it:
+
+> Hello,
+> someone asked us about data under this address for the 4CD Pitch Competition. We have none. If you used another address, please write to us from there.
 > `<your name>`
 
 **Your new email address:**
@@ -1016,7 +1028,7 @@ Send a short note to the old address too: "The email address of your account was
 **Your copy:**
 
 > Hello `<name>`,
-> your data is here: `<link>`. You need to `<sign in / enter a code sent to this address>`. The link works until `<day>`. The file `copy.json` opens in any text editor. `<Your decks are next to it.>` We leave out passwords, other people's details, and the scores and notes of screeners and judges. Votes can't be tied to a person. Please tell us when you have it, and we delete our copy. If something is wrong, write to us.
+> your data is here: `<link>`. You need to `<sign in / enter a code sent to this address>`. The link works until `<day>`. The file opens in any text editor. `<Your decks are next to it.>` We leave out passwords and sign-in keys, other people's details, who invited you, reasons for stepping back, and the scores and notes that others gave. Votes can't be tied to a person. Please tell us when you have it, and we delete our copy. If something is wrong, write to us.
 > `<your name>`
 
 **Your data is deleted:**
