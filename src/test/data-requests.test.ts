@@ -337,9 +337,11 @@ describe("deletion", () => {
     expect(out).toContain("Will be DELETED:\n  1 account\n  1 password\n  1 sign-ins\n  2 open links\n  1 records of phone codes\n  1 roles and invites\n  2 entries\n  3 lines in team lists");
     expect(out).toContain("Decks: 2 attached.");
     expect(after).toEqual(without(before, { ...goneWithEntries, ...goneWithAccount(ann) }));
-    expect(JSON.parse(kept("decks", ANN))).toMatchObject({
-      address: ANN, entries: [{ id: final.id, links: [final.initialDeckUrl, final.finalDeckUrl] }, { id: draft.id, links: [] }],
-    });
+    const { address, entries } = JSON.parse(kept("decks", ANN));
+    expect(address).toBe(ANN);
+    // The list is sorted by id, and the draft's is random.
+    expect(Object.fromEntries(entries.map((e: Row) => [e.id, e.links]))).toEqual({ [final.id]: [final.initialDeckUrl, final.finalDeckUrl], [draft.id]: [] });
+    expect(entries).toHaveLength(2);
     // A second run finds nothing.
     expect((await run(["delete", ANN, "account"], { answer: ANN })).out).toMatch(/There is nothing to change\. Nothing was changed\.$/);
     expect(await everything()).toEqual(after);
