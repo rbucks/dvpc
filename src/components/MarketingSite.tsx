@@ -11,6 +11,7 @@ import {
 } from "@/lib/session";
 import { themeToCssVars } from "@/components/TenantThemeStyle";
 import { GalleryLightbox } from "@/components/GalleryLightbox";
+import { LEGAL_TENANT, legalPagesOpen } from "@/lib/legal-pages";
 import { areFinalistsPublic } from "@/lib/domain/cycle";
 import { currentContent, currentTimeline } from "@/lib/domain/retired-text";
 import { getRubricMaxPoints } from "@/lib/domain/rubric";
@@ -35,6 +36,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
     : null;
 
   const content = currentContent(tenant.marketingContent);
+  const showLegal = tenant.slug === LEGAL_TENANT && (await legalPagesOpen());
   const phase = activeCycle?.phase ?? "upcoming";
   const prefix = `/${tenant.slug}`;
   const applicationsOpen = activeCycle
@@ -1135,6 +1137,11 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
           </div>
           <div className="foot-bottom">
             <div>© {new Date().getFullYear()} {tenant.name}</div>
+            {showLegal && (
+              <div>
+                <Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link>
+              </div>
+            )}
             <div>Multi-tenant handle: /{tenant.slug}</div>
           </div>
         </div>
