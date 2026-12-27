@@ -299,7 +299,7 @@ When production gets a new version, merge it into `rehearsal` too. Migrate the p
 
 **If a judge or screener recused from a team by mistake**
 
-The site cannot undo it. Whoever runs the database can. In a window in the project folder, do "Connect to a database" in section 7 for production, and list the recusals of the active year:
+The site cannot undo it. Whoever runs the database can. In a window in the folder of the last release, do "Connect to a database" in section 7 for production, and list the recusals of the active year:
 
 ```bash
 DATABASE_URL="${DB:?}" pnpm db:owner recusals
@@ -335,7 +335,7 @@ The repository is public, so **once they are pushed, anyone can read these draft
 
 To finish them:
 
-1. Replace each mark with its sentence, in both files. `[Q8: under 18]` is in both. `[Q11: ...]`, how long you keep data, **always needs a sentence**: without the mark the page would open without a period, and the commands in section 10 would delete. If another point needs no text, delete the mark. For law and liability, `[Q6: law and liability]`, that leaves the subject out.
+1. Replace each mark with its sentence, in both files. `[Q8: under 18]` is in both. `[Q11: ...]`, how long you keep data, **always needs a sentence**: without the mark the page would open without a period, and the commands in section 10 would delete. They stop as long as anything is open in the part "How long we keep it", or if that heading is gone. If another point needs no text, delete the mark. For law and liability, `[Q6: law and liability]`, that leaves the subject out.
 2. Leave the rest of the file as it is, above all the first and last line of the text with their `` ` `` signs. Don't use that sign, a backslash or `${` in a sentence. A link is written `[words](/address)`, on one line. Its words need a small letter, because `[Q8](/address)` and `[LEGAL NAME](/address)` count as open questions.
 3. Do "Leftover data from earlier versions" in section 7. The privacy page doesn't mention that data, so it must be cleared before the page opens. If you keep some of it, add a sentence about it to the page first.
 4. Read both pages on your own computer: run `pnpm dev` and open `/privacy?draft=1` and `/terms?draft=1`. At the top each lists what is still open. Now that must only be `[Q1], date`. This works only there. On a deployed site, previews included, `?draft=1` does nothing.
@@ -435,9 +435,15 @@ The file holds applicants' personal details and sign-in data, and this repositor
 
 ### The owner's commands
 
-`pnpm db:owner` does what has to be done in the database by hand: undoing a recusal (section 4), leftover data (below) and requests about personal data (section 10). Do "Connect to a database" first, and run it in that window, in the project folder. Each command begins with `DATABASE_URL="${DB:?}"`.
+`pnpm db:owner` does what has to be done in the database by hand: undoing a recusal (section 4), leftover data (below) and requests about personal data (section 10). Do "Connect to a database" first, and run it in that window. Each command begins with `DATABASE_URL="${DB:?}"`.
 
-1. **It shows which database it is,** but not the database's address. Check the schools and the number of accounts and entries: is this the live one?
+**Which folder:** the one of the last release. If it is gone, make it again with step 1 of "Release a version" below. In an older folder `pnpm` doesn't know the command and suggests another one, such as `db:generate`. **Don't run what it suggests.**
+
+**When:** not during judging or voting, and not just before a deadline. While a command saves, saving on the site can wait up to about 10 seconds.
+
+**Which database is the live one?** The first line of each command shows a name, such as `ep-cool-name`. It is the first part of the database's host name. To compare it, open Settings → Environment Variables in Vercel and look at `DATABASE_URL` for **Production**: the name is what stands after the `@`, up to the first dot, without `-pooler`. Write down only this name, because the rest is secret. If Vercel doesn't show the value, open the production database in Neon and choose **Connect**: its address has the same name. That is the live one only if `DATABASE_URL` in Vercel was set from it last. If you aren't sure, change nothing. After changing `DATABASE_URL`, write down the new name.
+
+1. **It shows which database it is:** its name, the schools and the number of accounts and entries. Compare the name with the live one. A copy has the same schools and nearly the same numbers.
 2. **It asks who it is about:** `Whose address?` **Wait for this question,** then paste the address and press Return. Never put an address into the command itself or paste it when no question waits: Terminal could run a part of it as a command.
 3. **It shows the address it read.** If it says `LOOK CLOSELY`, the address has a character that is not an ordinary one, and it says which and where. It may only look like the right address. If you didn't expect that, stop with Ctrl+C and ask the developer.
 4. **It shows** what it found and what it would change. Nothing is locked while you read, and you can take your time.
@@ -450,7 +456,7 @@ The file holds applicants' personal details and sign-in data, and this repositor
 | `Nothing was changed.` | That is true, whatever the reason. Read the reason and run it again, for example if someone was saving or something changed. |
 | `RESULT UNKNOWN` | The connection broke while it was saving. **Don't guess.** Run the command it names, which shows whether it was saved. Do the same if you closed the window after your answer. |
 
-Running a command twice does no harm. Capital letters in an address don't matter. When a command didn't do its work, `pnpm` adds the line `ELIFECYCLE`, which you can ignore.
+Running a command twice does no harm. Capital letters in an address don't matter. When a command didn't do its work, `pnpm` adds the line `ELIFECYCLE`, which you can ignore. A long `SECURITY WARNING` about SSL modes is harmless too.
 
 ### Get data back
 
@@ -614,7 +620,7 @@ Earlier versions asked for a city, and until December 2026 they confirmed phone 
 
 **When:** after 680d108 or a newer version is live, and before `/privacy` opens. An older version saves cities and codes again. Do it at a quiet moment.
 
-**Count.** Open a window in the project folder and do "Connect to a database" for production. This only counts, and shows no names or numbers:
+**Count.** Open a window in the folder of the last release and do "Connect to a database" for production. This only counts, and shows no names or numbers:
 
 ```bash
 DATABASE_URL="${DB:?}" pnpm db:owner leftovers
@@ -824,14 +830,14 @@ The privacy page tells people to write to the contact address if they want to **
 **In this order:**
 
 1. **Look the person up** (below). That changes nothing, and the checks need what it shows. Tell nobody what you see there, not even whether the address has an account.
-2. **Answer within two business days** that the request has arrived, with the code ("Model answers" below). The page promises that.
+2. **Answer within two business days** that the request has arrived ("Model answers" below). The page promises that.
 3. **Make sure who is asking.** Only then do what was asked. Hurry is no reason to skip a step.
 
-**Keep a list** in `~/pitch-requests/requests.txt`: the day, the address, what was asked, **the code for this request**, how you checked it and what you did, and for a new address both the old and the new one. You need it for a later request, because the email log stays under the old address, and after loading a backup.
+**Keep a list** in `~/pitch-requests/requests.txt`: the day, the address, what was asked, **the code for this request**, or the two days you wrote to a lost address, how you checked it and what you did, and for a new address both the old and the new one. You need it for a later request, because the email log stays under the old address, and after loading a backup.
 
 ### Look the person up
 
-In a window in the project folder, do "Connect to a database" (section 7) for production, and then:
+In a window in the folder of the last release, do "Connect to a database" (section 7) for production, and then:
 
 ```bash
 DATABASE_URL="${DB:?}" pnpm db:owner look
@@ -841,19 +847,19 @@ It asks for the address ("The owner's commands" in section 7) and shows the acco
 
 ### Who is asking
 
-**An email proves nothing.** Anyone can write someone else's address into "From". So before every one of the three, for everyone:
+**An email proves nothing.** Anyone can write someone else's address into "From". So before every one of the three, for everyone who can read the address on the account:
 
 1. Make a code: run `openssl rand -hex 4`. **Each request gets its own,** also two from the same person. Write on the list which is which. It is good for a week.
 2. Write a **new** message with the code to the address **on the account**. Don't use "Reply", which can go somewhere else. It says exactly what was asked, **with the new address if they want a new one**. Ask the person to send the code back, and to write if they asked for nothing.
 3. Go on only when the code for this request comes back. It proves that they can read mail at that address, whichever address they answer from.
 
 - **The account is `NOT CONFIRMED`.** Someone may have mistyped their address at sign-up, and then the account and entry belong to someone else than the mailbox. If there is an entry with a phone number, **call it first** and ask whose it is. If it isn't theirs, stop. Then ask the holder of the address to use **Forgot password?** on the site. That confirms the address and clears the phone number, so it can't come before the call. Look the person up again, and only then go on.
-- **The person can't read that address any more.** Write to it all the same and say what was asked. **Wait a week, and write to it again the day before you do it.** If someone objects, stop. From then on only in person. If nobody does, use one of these:
-  - They can still sign in: send a new code to the address they write from, and ask them to add it to their name on the account page. You see the name when you look them up. Afterwards they take it out again.
+- **The person can't read that address any more.** Write to it all the same, with the letter "To an address that someone says they lost" below. **The letter with the code is not for this case:** it says that nothing happens without the code. If you have sent that one already, send this one too, and count the week from it. **Wait a week, and send the same letter again the day before you do it.** If someone objects, stop. From then on only in person. If nobody does, one of the first two of these must fit as well:
   - Call the phone number on the account, not one they send you now, and ask whether the request is theirs. Someone who got into the account could have changed that number, so ask something about their entry too.
   - They come to the college in person, to someone who knows them.
-  - None of these works: change, send and delete nothing. Say so kindly.
-- **Finalists and winners, screeners, judges, organizers and super-admins** who lost their address: only in person, or on a number the college already had. The week and the second message count for them too.
+  - They can still sign in. **This is not enough alone,** because someone who only has the password can do it too. It can add to one of the two above: send a new code to the address they write from, and ask them to add it to their name on the account page. You see the name when you look them up. Afterwards they take it out again.
+  - Neither of the first two works: change, send and delete nothing. Say so kindly.
+- **Finalists and winners, screeners, judges, organizers and super-admins** who lost their address: only in person, or on a number the college already had. The week and both letters count for them too.
 - **A team member without an account** can ask what the site holds about them, to have it corrected, and to be taken out: their name, email address and college in the team's list, and emails to them in the log. Send the code to the address in that list. They can't get the rest of the entry or have it deleted: that is the applicant's. If the address in the list was wrong, ask the applicant.
 
 **Never ask for an ID document by email,** and never for a password. If someone sends an ID, delete it.
@@ -875,7 +881,7 @@ There is no safe way in the site yet, so this is done in the database. It gives 
 
 It refuses, and says why, when:
 
-- **the new address already has an account.** Two accounts can't be merged. If the other one is empty (look it up), delete it first ("Deletion" below), after both codes came back. If it has entries or roles, leave both as they are and tell the person which address opens what.
+- **the new address already has an account.** Two accounts can't be merged. If the other one is empty (look it up), delete it first ("Deletion" below), after you have made sure who is asking, for both addresses. If it has entries or roles, leave both as they are and tell the person which address opens what.
 - **an invite to the old address is still open.** Whoever reads that address could take it. **Remove** it on the roster, and invite the new address after the change.
 - **the new address is already invited for the same role and year.** **Remove** that invite first.
 
@@ -913,12 +919,12 @@ What the privacy page lists, line by line:
 
 ### Deletion
 
-> **Stop: records the college must keep come first.** How long entries, accounts and the email log must be kept is not decided. It is `[Q11]` on the privacy page. **Until the college has answered it, delete nothing.** The commands refuse while the mark is on the page. Check who is asking, send "We have your request", write it on the list, and ask the college. Once the period is decided, do what it says and replace this paragraph.
+> **Stop: records the college must keep come first.** How long entries, accounts and the email log must be kept is not decided. It is `[Q11]` on the privacy page. **Until the college has answered it, delete nothing.** The commands refuse while anything is open in the part "How long we keep it" of that page, or if the part is missing. Check who is asking, with the letter that fits ("Model answers" below), write it on the list, and ask the college. Once the period is decided, do what it says and replace this paragraph.
 
 **1. Look the person up, check who is asking, and decide.** Read what the look shows before you go on:
 
 - **They gave scores.** Deleting the account deletes these scores too, and the averages and ranks of those teams change, also in past years. Published places stay as they were chosen, but no longer match the numbers. The look shows how many, for which year, and whether results are out. **Offer to keep the scores without their name:** b below. If they are screening or judging right now, wait until it is over, or **Remove** them on the roster first and re-run **Auto-Assign 2 Screeners**.
-- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them. The command refuses to remove the last super-admin. Run `pnpm db:admin <email>` for someone else first, see section 1. Type that address yourself, and don't paste one from a message.
+- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them. The command refuses to remove the last super-admin. For someone else first, run `DATABASE_URL="${DB:?}" pnpm db:admin <email>`, see section 1. Type that address yourself, and don't paste one from a message.
 - **They have a finalist or winner.** The team disappears from the public page and the prize has no winner there. Its scores and votes are gone, and the ranks of the others change. Never do it between the first vote or judge's score and the results. Talk to the college first about what must stay public. Winners from before this site are in a fixed list, not in an account: ask the developer.
 - **There are other people in the team.** The entry goes for all of them, and it can't be handed to a teammate. If it was submitted, write to the teammates before you delete it and give them time to answer. While applications are open, one of them can enter the idea anew. Offer the person to delete the account later, or tell them why you wait. For a draft you need not ask.
 
@@ -990,24 +996,32 @@ DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks
 
 `attached` is a current deck, `replaced` an older one. `not in the store` with a link that starts with `http` is a deck from an older version: delete that one in the old public store (section 8). To download a replaced deck, open its folder in the store in Vercel.
 
-**Delete,** after step 3 of "Deletion". It takes only files of entries that are gone from the database, and leaves all others alone. **This can't be undone,** and no backup holds the files:
+**Delete,** after step 3 of "Deletion". **Only with the database the site uses now.** A copy, such as a branch in Neon or a loaded backup, has the same entries, and this would delete the live site's decks. Compare the name in the first line with the live one ("The owner's commands" in section 7). It takes only files of entries that are gone from the database, and leaves all others alone. **This can't be undone,** and no backup holds the files:
 
 ```bash
 DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks delete
 ```
 
-If it stops halfway, run it again. A deck can still open for about a minute. When it says `Done`, delete the list it names. Then close the window, and take the token out of the connection again.
+If it stops halfway, run it again. A deck can still open for about a minute. When it says `Done`, delete the list it names. If it says that no file was deleted because the files are gone already or this is another store, keep the list and check whose token you pasted. Then close the window, and take the token out of the connection again.
+
+**If it says `The list was made with another database`,** compare the name in the first line. If that isn't the live one, stop. If it is, the site has moved to another database since the deletion. Look the person up. If the entry is back, do the deletion again: that makes a new list, and `decks delete` works. If it is gone there too, run `decks` without `delete`, which still lists the files, replaced ones too. Open the folder of each deck in the store in Vercel and delete the file there. Don't change the list by hand.
 
 If the command can't read the store, open the folder of each deck on the list in `~/pitch-requests` in Vercel and delete the file there. Replaced decks then stay: say so in your answer.
 
 ### Model answers
 
-Fill in what is in `< >`. Send each as a new message to the address you checked.
+Fill in what is in `< >`. Send each as a new message, the first two to the address on the account, and the results to the address you checked.
 
 **We have your request** (within two business days):
 
 > Hello `<name>`,
 > we have your request to `<change your email address to <the new address> / get a copy of your data / delete your data>` for the 4CD Pitch Competition. To make sure that it is from you, please send us this code within a week: `<code>`. It is only for this request. We do nothing before that. If you didn't ask for this, please tell us.
+> `<your name>`
+
+**To an address that someone says they lost** (at the start of the week, and the same again the day before). `<day>` is the same in both, a week after the first:
+
+> Hello,
+> someone who says they can't read this address any more asked us to `<change the email address of the account to <the new address> / send a copy of the data / delete the data>` for the 4CD Pitch Competition. If that wasn't you, answer this email before `<day>`. Without an answer we may do it after that day.
 > `<your name>`
 
 **To someone who writes from another address,** because they can't read the old one, **or whose address has no account.** Both get the same words, so that nobody learns from you who has an account:
