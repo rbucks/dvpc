@@ -21,6 +21,8 @@ it("the slides say who chooses the finalists", () => {
   const slides = read("slides/index.html").toString("utf8");
   expect(slides).toContain("The organizers choose the finalists with those scores in view.");
   expect(slides).toContain("all ten start the final at zero");
+  // The two scores are separate, so the heading must not sound like a sum.
+  expect(slides).toContain('Fifty points in screening. A fresh fifty <span class="ac">on the stage.</span>');
 });
 
 // Nothing here can read a picture, so this only knows the three that showed the 2026 dates.
