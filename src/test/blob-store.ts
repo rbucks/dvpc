@@ -27,6 +27,8 @@ export const settings = {
   /** Every file read never ends. Counts what was sent. */
   endless: false,
   sent: 0,
+  /** The most files a list gives at once. */
+  pageSize: 1000,
 };
 export const linkTo = (pathname: string, access = "private") =>
   `https://${STORE}.${access}.blob.vercel-storage.com/${pathname}`;
@@ -110,6 +112,17 @@ export const server = http.createServer(async (req, res) => {
         validUntil: JSON.parse(body.toString()).validUntil,
       });
     }
+    if (req.method === "GET" && !url.searchParams.has("url")) {
+      // A list, in pages. The cursor is the number of files already sent.
+      const from = Number(url.searchParams.get("cursor") ?? 0);
+      const upTo = from + Math.min(Number(url.searchParams.get("limit") ?? 1000), settings.pageSize);
+      const all = [...files].map(([link, file]) => ({
+        url: link, downloadUrl: `${link}?download=1`, pathname: new URL(link).pathname.slice(1),
+        size: file.length, uploadedAt: new Date(0).toISOString(), etag: '"e1"',
+      }));
+      const hasMore = upTo < all.length;
+      return json(200, { blobs: all.slice(from, upTo), hasMore, cursor: hasMore ? String(upTo) : undefined });
+    }
     if (req.method === "GET") {
       const pathname = url.searchParams.get("url") ?? "";
       const file = files.get(linkTo(pathname));
@@ -177,7 +190,7 @@ export const server = http.createServer(async (req, res) => {
 
 export function resetStore() {
   Object.assign(settings, {
-    mode: "private", failUploads: 0, before: null, secondHalf: null, endless: false, sent: 0,
+    mode: "private", failUploads: 0, before: null, secondHalf: null, endless: false, sent: 0, pageSize: 1000,
   });
   files.clear();
   expires.clear();

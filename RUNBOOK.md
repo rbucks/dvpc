@@ -369,6 +369,8 @@ When the last mark and both dates are in, the pages open by themselves with the 
 
 If the app changes what it collects, who can see it or which companies it uses, change the privacy page with it, and both dates.
 
+The privacy page lets people ask for a new email address, a copy of their data or its deletion. [Section 10](#10-requests-about-personal-data) says how to do each.
+
 ---
 
 ## 6. Onboarding Additional Schools (Multi-Tenant)
@@ -468,6 +470,8 @@ A backup is only for lost or damaged data. A bad version of the site does not ne
   ```
 
   If it does not say `ok`, nothing was loaded. `unrecognized configuration parameter "transaction_timeout"` means that the backup was made with version 17 tools or newer and the new database is older than 17. Create one of version 17 or later and load it there. Use a `psql` at least as new as the `pg_dump` that made the file.
+
+**People who were deleted or changed their address since the backup are back as they were.** Repeat those requests first: "After loading a backup" in [section 10](#10-requests-about-personal-data).
 
 To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Delete practice copies.
 
@@ -708,6 +712,7 @@ After going back it has the same effect as step d, and the number has to be type
 
 **At the end,** run the first count again. Only row 4 may show a number, and rows 2 and 3 if you kept the marks. If you ever go back to an older version, count again once this one is back.
 
+- **Requests from single people,** for a new address, a copy or deletion, are in [section 10](#10-requests-about-personal-data).
 - **Backups still hold everything you cleared.** Delete the files in `~/pitch-backups` from before this day once you no longer need them. Neon also keeps the old state for as long as its restore history goes back.
 - **Twilio has its own records.** If row 7 was not 0, Twilio received those numbers, and nothing here changes that. Look in the Twilio console at what its message log still holds.
 - **If you keep something** from rows 2, 5 or 6, the privacy page needs a sentence that says what, and that Twilio sent the codes.
@@ -849,3 +854,381 @@ pnpm exec vitest run --project db src/test/sign-in-race.test.ts
 ```
 
 If a test fails, do not upgrade. If it passes, run the full test suite as well.
+
+---
+
+## 10. Requests About Personal Data
+
+The privacy page tells people to write to the contact address if they want to **change their email address**, get **a copy of their data** or have it **deleted**. This is how the owner does each of them. Only the owner runs these steps.
+
+**Answer within two business days** that the request has arrived ("Model answers" below). The page promises that. Then find out who is asking, and only then open the database.
+
+**Keep a list** in `~/pitch-requests/requests.txt`: the day, the address, what was asked, how you checked it and what you did, and for a new address both the old and the new one. You need it for a later request, because the email log stays under the old address, and after loading a backup.
+
+### Who is asking
+
+**An email proves nothing.** Anyone can write someone else's address into "From". So before every one of the three, for everyone:
+
+1. Make a code: run `openssl rand -hex 4` in a Terminal window.
+2. Write a **new** message with the code to the address **on the account**. Don't use "Reply", which can go somewhere else. Say what was asked for, and ask the person to send the code back, and to write if they asked for nothing.
+3. Go on only when the code comes back. The code proves that they can read mail at that address, whichever address they answer from.
+
+- **The account is not confirmed** (`confirmed` is `f` in "Look the person up"). Someone else may have opened it with this address. Still only do what the holder of the address asks for.
+- **The person can't read that address any more.** Write to it all the same, say what was asked, and give it two business days in case someone objects. Then use one of these:
+  - They can still sign in: send a new code to the address they write from, and ask them to add it to their name on the account page. You see the name in "Look the person up". Afterwards they take it out again.
+  - Call the phone number on the account, not one they send you now, and ask whether the request is theirs. Someone who got into the account could have changed that number, so ask something about their entry too.
+  - They come to the college in person, to someone who knows them.
+  - None of these works: change, send and delete nothing. Say so kindly.
+- **Screeners, judges, organizers and super-admins** who lost their address: only in person, or on a number the college already had. Their account opens other people's data.
+- **A team member without an account** can ask what the site holds about them, to have it corrected, and to be taken out: their name, email address and college in the team's list, and emails to them in the log. Send the code to the address in that list. They can't get the rest of the entry or have it deleted: that is the applicant's. If the address in the list was wrong, ask the applicant.
+
+**Never ask for an ID document by email,** and never for a password. If someone sends an ID, delete it.
+
+### Look the person up
+
+Open a window in the project folder, do "Connect to a database" (section 7) for production, and then:
+
+```bash
+mkdir -p ~/pitch-requests && chmod 700 ~/pitch-requests
+psql -P pager=off "${DB:?}"
+```
+
+Do everything for one person in this one `psql` window, not in Neon's SQL Editor. Start here again for the next person, and in every new window.
+
+**1. Type the address, once.** Paste this and press Return. It asks for the address on the account. Capital letters and spaces around it don't matter, and an apostrophe or a plus sign is fine.
+
+```sql
+\set who ''
+\set entry ''
+\prompt 'Address on the account: ' who
+```
+
+**2. Look.** This changes nothing:
+
+```sql
+SELECT CASE WHEN trim(:'who') ~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN lower(trim(:'who')) ELSE 'no address' END AS who \gset \\
+SELECT coalesce((SELECT id FROM "user" WHERE email = :'who'), 'no account') AS uid \gset \\
+DEALLOCATE ALL;
+PREPARE counts AS
+WITH mine AS (SELECT id FROM applications WHERE lead_user_id = :'uid')
+SELECT 1 AS row, 'account' AS what, (SELECT count(*) FROM "user" WHERE id = :'uid') AS how_many
+UNION ALL SELECT 2, 'password, sign-ins, links', (SELECT count(*) FROM account WHERE user_id = :'uid') + (SELECT count(*) FROM session WHERE user_id = :'uid')
+  + (SELECT count(*) FROM verification WHERE value = :'uid' OR strpos(lower(value), '"email":' || to_json(:'who'::text)::text) > 0)
+UNION ALL SELECT 3, 'their entries', (SELECT count(*) FROM mine)
+UNION ALL SELECT 4, 'people in the teams of these', (SELECT count(*) FROM application_members WHERE application_id IN (SELECT id FROM mine))
+UNION ALL SELECT 5, 'scores these got', (SELECT count(*) FROM screening_scores s JOIN screening_assignments a ON a.id = s.assignment_id WHERE a.application_id IN (SELECT id FROM mine))
+  + (SELECT count(*) FROM judge_scores WHERE application_id IN (SELECT id FROM mine))
+UNION ALL SELECT 6, 'votes these got', (SELECT count(*) FROM audience_votes WHERE application_id IN (SELECT id FROM mine))
+UNION ALL SELECT 7, 'roles and invites', (SELECT count(*) FROM cycle_roles WHERE user_id = :'uid' OR (user_id IS NULL AND lower(invited_email) = :'who'))
+UNION ALL SELECT 8, 'scores they gave', (SELECT count(*) FROM screening_scores s JOIN screening_assignments a ON a.id = s.assignment_id WHERE a.screener_user_id = :'uid')
+  + (SELECT count(*) FROM judge_scores WHERE judge_user_id = :'uid')
+UNION ALL SELECT 9, 'emails to them in the log', (SELECT count(*) FROM communication_logs WHERE lower(recipient) = :'who')
+UNION ALL SELECT 10, 'other teams that list them', (SELECT count(*) FROM application_members m JOIN applications a ON a.id = m.application_id
+  WHERE a.lead_user_id <> :'uid' AND NOT m.is_lead AND lower(m.email) = :'who')
+UNION ALL SELECT 11, 'accounts of others', (SELECT count(*) FROM "user" WHERE id <> :'uid')
+UNION ALL SELECT 12, 'entries of others', (SELECT count(*) FROM applications WHERE lead_user_id <> :'uid')
+ORDER BY 1;
+SELECT :'who' AS address, u.name, u.email_verified AS confirmed, u.phone_number AS phone, u.is_super_admin AS super_admin, (SELECT count(*) FROM "user" WHERE is_super_admin) AS super_admins,
+  (SELECT count(*) FROM cycle_roles WHERE invited_by = u.id AND user_id IS NULL) AS open_invites_they_sent FROM (VALUES (1)) one LEFT JOIN "user" u ON u.id = :'uid';
+SELECT a.id AS entry, c.year, a.business_name, a.status, c.phase, c.results_published AS results_out, a.award_rank AS place, a.is_peoples_choice_winner AS peoples_choice
+  FROM applications a JOIN cycles c ON c.id = a.cycle_id WHERE a.lead_user_id = :'uid' ORDER BY c.year;
+SELECT c.year, r.role, r.invited_email, r.is_active AS active, CASE WHEN r.user_id = :'uid' THEN 'accepted' WHEN r.user_id IS NULL THEN 'invite waiting' ELSE 'accepted by another account' END AS state
+  FROM cycle_roles r JOIN cycles c ON c.id = r.cycle_id WHERE r.user_id = :'uid' OR lower(r.invited_email) = :'who' ORDER BY 1, 2;
+SELECT * FROM (SELECT c.year, c.phase, c.results_published AS results_out,
+  (SELECT count(*) FROM screening_scores s JOIN screening_assignments a ON a.id = s.assignment_id WHERE a.cycle_id = c.id AND a.screener_user_id = :'uid') AS screening_scores_given,
+  (SELECT count(*) FROM judge_scores j WHERE j.cycle_id = c.id AND j.judge_user_id = :'uid') AS final_scores_given FROM cycles c) y
+  WHERE screening_scores_given + final_scores_given > 0 ORDER BY year;
+EXECUTE counts;
+```
+
+You see the account, their entries, their roles, the scores they gave by year, and last a table with twelve counts. **Read the address in the first line.** `no address` means that what you typed isn't one: start again at 1. If the name is empty, no account has this address. Then rows 7, 9 and 10 still show what there is about someone without one. **Write the twelve numbers down,** or leave the window open.
+
+**The blocks below that change something** start with `BEGIN;` and work like the ones in "Leftover data from earlier versions" (section 7). Make a backup first. A block counts, changes and counts again. **Nothing is saved until you type `COMMIT;`.** If a number isn't what the text says, or you see `ERROR`, type `ROLLBACK;`. The first table must be the one you wrote down. Only the last two rows, about other people, can go up when someone signs up or starts an entry in between. After an empty or unknown address, or one with a typing mistake that nobody has, they change nothing.
+
+### Change an email address
+
+There is no safe way in the site yet, so this is done in the database. It gives nobody access by itself: the account counts as unconfirmed until the person opens a link sent to the new address, and until then it has no judge, screener or organizer access.
+
+1. Check who is asking. Then send **a second code to the new address,** also as a new message. Go on when it comes back too. A new address with a typing mistake would hand the account to a stranger.
+2. Look the person up, and make a backup.
+3. Paste this and type the new address:
+
+   ```sql
+   \set new ''
+   \prompt 'New address: ' new
+   ```
+
+4. Look at both addresses. This changes nothing:
+
+   ```sql
+   SELECT CASE WHEN trim(:'new') ~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' THEN lower(trim(:'new')) ELSE 'no address' END AS new \gset \\
+   SELECT CASE WHEN 'no address' = :'new' OR 'no account' = :'uid' OR EXISTS (SELECT 1 FROM "user" WHERE email = :'new') THEN 'no change' ELSE :'uid' END AS chg \gset \\
+   DEALLOCATE ALL;
+   PREPARE addresses AS
+   SELECT 1 AS row, 'account' AS what, (SELECT count(*) FROM "user" WHERE email = :'who') AS old_address, (SELECT count(*) FROM "user" WHERE email = :'new') AS new_address
+   UNION ALL SELECT 2, 'accepted roles', (SELECT count(*) FROM cycle_roles WHERE user_id = :'uid' AND lower(invited_email) = :'who'), (SELECT count(*) FROM cycle_roles WHERE user_id = :'uid' AND lower(invited_email) = :'new')
+   UNION ALL SELECT 3, 'in their own teams', (SELECT count(*) FROM application_members m JOIN applications a ON a.id = m.application_id WHERE a.lead_user_id = :'uid' AND lower(m.email) = :'who'),
+     (SELECT count(*) FROM application_members m JOIN applications a ON a.id = m.application_id WHERE a.lead_user_id = :'uid' AND lower(m.email) = :'new')
+   UNION ALL SELECT 4, 'password, sign-ins, links', (SELECT count(*) FROM account WHERE user_id = :'uid') + (SELECT count(*) FROM session WHERE user_id = :'uid')
+     + (SELECT count(*) FROM verification WHERE value = :'uid' OR strpos(lower(value), '"email":' || to_json(:'who'::text)::text) > 0), 0
+   UNION ALL SELECT 5, 'invites waiting', (SELECT count(*) FROM cycle_roles WHERE user_id IS NULL AND lower(invited_email) = :'who'), (SELECT count(*) FROM cycle_roles WHERE user_id IS NULL AND lower(invited_email) = :'new')
+   UNION ALL SELECT 6, 'other teams that list them', (SELECT count(*) FROM application_members m JOIN applications a ON a.id = m.application_id WHERE a.lead_user_id <> :'uid' AND lower(m.email) = :'who'),
+     (SELECT count(*) FROM application_members m JOIN applications a ON a.id = m.application_id WHERE a.lead_user_id <> :'uid' AND lower(m.email) = :'new')
+   UNION ALL SELECT 7, 'emails in the log', (SELECT count(*) FROM communication_logs WHERE lower(recipient) = :'who'), (SELECT count(*) FROM communication_logs WHERE lower(recipient) = :'new')
+   ORDER BY 1;
+   SELECT :'who' AS old, :'new' AS new, :'chg' <> 'no change' AS can_change;
+   EXECUTE addresses;
+   ```
+
+   Read both addresses, letter by letter. Go on only if `can_change` is `t`.
+
+   - **Row 1 shows 1 under `new_address`:** the new address already has an account, and the next block changes nothing. Two accounts can't be merged. If the other one is empty (look it up), delete it first ("Deletion" below), after both codes came back. If it has entries or roles, leave both as they are and tell the person which address opens what.
+   - **Row 5, `old_address` is not 0:** an invite nobody has accepted is still open for the old address, and whoever reads that address could take it. **Remove** it on the roster, and invite the new address after the change.
+   - **Row 5, `new_address` is not 0:** the person gets that role when they confirm the new address. Look on the roster at who sent it and whether that is right. If not, **Remove** it first.
+
+5. Change it:
+
+   ```sql
+   BEGIN;
+   EXECUTE addresses;
+   UPDATE "user" SET email = :'new', email_verified = false, updated_at = now() WHERE id = :'chg' AND email = :'who';
+   DELETE FROM account WHERE user_id = :'chg';
+   DELETE FROM session WHERE user_id = :'chg';
+   DELETE FROM verification WHERE :'chg' = :'uid' AND (value = :'uid' OR strpos(lower(value), '"email":' || to_json(:'who'::text)::text) > 0);
+   UPDATE cycle_roles SET invited_email = :'new' WHERE user_id = :'chg' AND lower(invited_email) = :'who';
+   UPDATE application_members m SET email = :'new' FROM applications a WHERE a.id = m.application_id AND a.lead_user_id = :'chg' AND lower(m.email) = :'who';
+   EXECUTE addresses;
+   ```
+
+   In the second table, rows 1 to 3 must have moved from `old_address` to `new_address`, row 4 must be 0, and rows 5 to 7 must be the same as before. Then type `COMMIT;`, otherwise `ROLLBACK;`. `duplicate key` means that the new address was already invited for the same role and year: type `ROLLBACK;`, **Remove** that invite on the roster and do steps 4 and 5 again.
+
+6. Send the model answer. The person opens **Forgot password?** on the site with the **new** address and sets a password there. That confirms the address, and their entries and roles are back. Their phone number is cleared at that moment, so they enter it again if they want to.
+
+What it does: the old password stops working, they are signed out everywhere, and password, sign-in and confirmation links sent to the old address no longer open the account. The email log keeps its rows under the old address. If **other teams** list the person (row 6), their applicants can change the address while changes are open. For a screener or judge, do that before screeners are assigned: the site finds conflicts of interest by comparing these addresses.
+
+### A copy of the data
+
+What the privacy page lists, line by line:
+
+| On the page | In the copy |
+|---|---|
+| Your account | Name, address, school, type of enrollment. **Not** the password, not even scrambled: it is a secret, not information about them. |
+| Your phone number | Yes. |
+| Your application | Everything they entered and confirmed, its status, and its place once results are out. |
+| Your team | Yes, as they entered it: names, addresses and colleges. Someone who is only listed in another team gets their own line and nothing about the others. |
+| Your pitch deck | File name, slides, their own links. Add the PDFs by hand (step 3). |
+| Scores | The feedback screeners wrote for the team, without their names, and only from the mentoring phase on, as on the dashboard. **Not** scores, notes or reasons for stepping back: the page doesn't promise them to applicants, and they are the screeners' and judges' own. |
+| Screeners, judges and organizers | Their own roles, title and invites, the scores they gave and when they stepped back. **Not** who invited them, the teams' names, their notes or the reason they gave: these are about other people. |
+| People's Choice votes | **No.** A vote can't be tied to a person, only to a scrambled code. Say so if they ask. |
+| Emails we send | Time, subject, text, and whether it was sent. Links are cut out. |
+| Sign-in data | Time, IP address and browser of each sign-in that is stored. **Not** the key that keeps them signed in. The count by IP address is never stored. |
+| Cookies | **No.** They are in the person's own browser. |
+
+1. Check who is asking, and look the person up.
+2. Make the file, in the same window. It shows nothing:
+
+   ```sql
+   SELECT jsonb_pretty(jsonb_build_object(
+     'address', :'who',
+     'account', (SELECT jsonb_agg(x) FROM (SELECT name, email, email_verified AS confirmed, phone_number AS phone, default_college AS school, enrollment_type AS enrollment, city, created_at AS created, updated_at AS changed FROM "user" WHERE id = :'uid') x),
+     'sign_ins', (SELECT jsonb_agg(x) FROM (SELECT created_at AS started, updated_at AS renewed, expires_at AS ends, ip_address AS ip, user_agent AS browser FROM session WHERE user_id = :'uid' ORDER BY 1) x),
+     'applications', (SELECT jsonb_agg(x) FROM (SELECT c.year, a.business_name, a.status, a.created_at AS created, a.updated_at AS changed, a.submitted_at AS submitted, a.summary, a.idea_description, a.rationale, a.college, a.enrollment_type AS enrollment,
+         a.course_enrolled_confirmed, a.is_existing_business, a.under_revenue_cap_confirmed, a.is_repeat_entrant, a.new_concept_confirmed, a.ip_agreement_confirmed, a.finalist_confirmed AS attendance_confirmed,
+         a.initial_deck_filename AS first_deck, a.initial_deck_slide_count AS first_deck_slides, a.final_deck_filename AS final_deck, a.final_deck_slide_count AS final_deck_slides, a.external_deck_url AS slides_link, a.youtube_video_url AS video_link,
+         CASE WHEN c.results_published THEN a.award_rank END AS place, CASE WHEN c.results_published THEN a.is_peoples_choice_winner END AS peoples_choice,
+         (SELECT jsonb_agg(t) FROM (SELECT full_name AS name, email, college FROM application_members WHERE application_id = a.id ORDER BY is_lead DESC, full_name) t) AS team,
+         (SELECT jsonb_agg(s.applicant_feedback) FROM screening_scores s JOIN screening_assignments n ON n.id = s.assignment_id
+           WHERE n.application_id = a.id AND NOT s.is_draft AND s.applicant_feedback <> '' AND c.phase IN ('mentoring', 'final', 'completed')) AS feedback
+       FROM applications a JOIN cycles c ON c.id = a.cycle_id WHERE a.lead_user_id = :'uid' ORDER BY c.year, a.created_at) x),
+     'listed_in_other_teams', (SELECT jsonb_agg(x) FROM (SELECT c.year, m.full_name AS name, m.email, m.college FROM application_members m JOIN applications a ON a.id = m.application_id JOIN cycles c ON c.id = a.cycle_id
+       WHERE a.lead_user_id <> :'uid' AND NOT m.is_lead AND lower(m.email) = :'who' ORDER BY 1) x),
+     'roles_and_invites', (SELECT jsonb_agg(x) FROM (SELECT c.year, r.role, r.display_name AS name, r.title_or_affiliation AS title, r.is_active AS active, r.is_stand_in AS stand_in, r.invited_at AS invited, r.accepted_at AS accepted
+       FROM cycle_roles r JOIN cycles c ON c.id = r.cycle_id WHERE r.user_id = :'uid' OR (r.user_id IS NULL AND lower(r.invited_email) = :'who') ORDER BY 1, 2) x),
+     'scores_given', (SELECT jsonb_agg(x) FROM (SELECT c.year, 'screening' AS round, s.scores, s.total_score AS total, s.is_draft AS draft, s.submitted_at AS submitted FROM screening_scores s JOIN screening_assignments n ON n.id = s.assignment_id JOIN cycles c ON c.id = n.cycle_id WHERE n.screener_user_id = :'uid'
+       UNION ALL SELECT c.year, 'final', j.scores, j.total_score, j.is_draft, j.submitted_at FROM judge_scores j JOIN cycles c ON c.id = j.cycle_id WHERE j.judge_user_id = :'uid' ORDER BY 1, 2, 6) x),
+     'stepped_back', (SELECT jsonb_agg(x) FROM (SELECT c.year, 'screening' AS round, count(*) AS times FROM screening_assignments n JOIN cycles c ON c.id = n.cycle_id WHERE n.screener_user_id = :'uid' AND n.status = 'recused' GROUP BY 1
+       UNION ALL SELECT c.year, 'final', count(*) FROM judge_recusals j JOIN cycles c ON c.id = j.cycle_id WHERE j.judge_user_id = :'uid' GROUP BY 1 ORDER BY 1, 2) x),
+     'emails', (SELECT jsonb_agg(x) FROM (SELECT created_at AS time, subject, status, regexp_replace(body, 'https?://\S+', '[link removed]', 'g') AS text FROM communication_logs WHERE lower(recipient) = :'who' ORDER BY 1) x)
+   )) \g (format=unaligned tuples_only=on) ~/pitch-requests/copy.json
+   ```
+
+   Then list their decks:
+
+   ```sql
+   SELECT id, initial_deck_url, final_deck_url FROM applications WHERE lead_user_id = :'uid' AND :'entry' IN ('', id) ORDER BY created_at \g (format=unaligned tuples_only=on) ~/pitch-requests/decks.txt
+   ```
+
+3. Get the PDFs. The current decks open from **Applications → Inspect**; save them into `~/pitch-requests`. Replaced ones are still in the store: "Find and delete the decks" below lists them, and you download them in Vercel. If the person changed their address earlier, their older emails are under the old one: look that one up too and make a second copy (rename `copy.json` first).
+4. **Read the whole file before it goes out:** `open -a TextEdit ~/pitch-requests/copy.json`. `null` means that there is nothing. Nothing in it may be about someone else, apart from the team they entered. People can write names into any text.
+5. **Send it safely.** Put the files on the college's own file share, open to this one address only, so that the person must sign in or enter a code sent there. No link that opens for anyone, and no attachment. Write the day the link ends into the answer.
+6. **Delete it** as soon as they have it, and at the latest on that day: the share, and `copy.json`, `decks.txt` and the PDFs in `~/pitch-requests`. Empty the Trash. Only `requests.txt` stays.
+
+### Deletion
+
+> **Stop: records the college must keep come first.** How long entries, accounts and the email log must be kept is not decided. It is `[Q11]` on the privacy page. **Until the college has answered it, delete nothing.** Check who is asking, send "We have your request", write it on the list, and ask the college. Once the period is decided, do what it says and replace this paragraph.
+
+**1. Check who is asking, look the person up, and decide.** Read what the look shows before you go on:
+
+- **They gave scores** (row 8). Deleting the account deletes these scores too, and the averages and ranks of those teams change, also in past years. Published places stay as they were chosen, but no longer match the numbers. The table shows how many, for which year, and whether results are out. **Offer to keep the scores without their name:** step 4b. If they are screening or judging right now, wait until it is over, or **Remove** them on the roster first and re-run **Auto-Assign 2 Screeners**.
+- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them (`open_invites_they_sent`). **If `super_admin` is `t` and `super_admins` is 1, stop:** they are the last one. Run `pnpm db:admin <email>` for someone else first, see section 1.
+- **They have a finalist or winner** (`status`, `place`, `peoples_choice`). The team disappears from the public page and the prize has no winner there. Its scores and votes are gone, and the ranks of the others change. Never do it between the first vote or judge's score and the results. Talk to the college first about what must stay public. Winners from before this site are in a fixed list, not in an account: ask the developer.
+- **There are other people in the team** (row 4 is more than one for each entry). The entry goes for all of them, and it can't be handed to a teammate. If it was submitted, write to the teammates before you delete it and give them time to answer. While applications are open, one of them can enter the idea anew. Offer the person to delete the account later, or tell them why you wait. For a draft you need not ask.
+
+**2. List the decks,** while the database still knows them. For **only one entry**, paste this first and type its id from the look:
+
+```sql
+\prompt 'Id of the entry: ' entry
+```
+
+Then the block that lists decks in "A copy of the data", step 2, and in a second window "Find and delete the decks", step 1.
+
+**3. Make a backup.** It holds what you are about to delete, so note its name on your list.
+
+**4. Delete,** in the window with the look. Do **one** of these.
+
+**a. The whole account,** or for someone without an account the invites and emails under the address:
+
+```sql
+BEGIN;
+EXECUTE counts;
+DELETE FROM communication_logs WHERE lower(recipient) = :'who';
+DELETE FROM verification WHERE value = :'uid' OR strpos(lower(value), '"email":' || to_json(:'who'::text)::text) > 0;
+DELETE FROM cycle_roles WHERE user_id = :'uid' OR (user_id IS NULL AND lower(invited_email) = :'who');
+DELETE FROM "user" WHERE id = :'uid';
+EXECUTE counts;
+```
+
+In the second table rows 1 to 9 must be 0, and rows 10 to 12 the same as before. Then type `COMMIT;`, otherwise `ROLLBACK;`. Their roles are deleted with the account on purpose: a role left behind would be an open invite for whoever signs up with the address.
+
+**b. The account, but not the scores they gave.** Their entries, roles, emails, name and address go. The scores, notes and feedback stay under "Former screener or judge". The reasons they gave for stepping back are blanked:
+
+```sql
+BEGIN;
+EXECUTE counts;
+DELETE FROM communication_logs WHERE lower(recipient) = :'who';
+DELETE FROM account WHERE user_id = :'uid';
+DELETE FROM session WHERE user_id = :'uid';
+DELETE FROM verification WHERE value = :'uid' OR strpos(lower(value), '"email":' || to_json(:'who'::text)::text) > 0;
+DELETE FROM phone_verifications WHERE user_id = :'uid';
+DELETE FROM cycle_roles WHERE user_id = :'uid' OR (user_id IS NULL AND lower(invited_email) = :'who');
+DELETE FROM tenant_memberships WHERE user_id = :'uid';
+DELETE FROM applications WHERE lead_user_id = :'uid';
+UPDATE judge_scores SET judge_name = 'Former screener or judge' WHERE judge_user_id = :'uid';
+UPDATE judge_recusals SET reason = 'Reason deleted' WHERE judge_user_id = :'uid';
+UPDATE public.screening_assignments SET recusal_reason = 'Reason deleted' WHERE screener_user_id = :'uid' AND recusal_reason IS NOT NULL;
+UPDATE "user" SET name = 'Former screener or judge', email = 'removed-' || id || '@removed.invalid', email_verified = false, image = NULL, phone_number = NULL, phone_number_verified = false,
+  phone_verified_at = NULL, city = NULL, default_college = NULL, enrollment_type = NULL, is_super_admin = false, updated_at = now() WHERE id = :'uid';
+EXECUTE counts;
+```
+
+In the second table row 1 must be 1, rows 2 to 7 and row 9 must be 0, and rows 8 and 10 to 12 the same as before. Then type `COMMIT;`, otherwise `ROLLBACK;`. Notes and feedback can hold names: if you know of one, ask the developer.
+
+**c. Only one entry.** Type its id first, as in step 2:
+
+```sql
+BEGIN;
+EXECUTE counts;
+DELETE FROM applications WHERE id = trim(:'entry') AND lead_user_id = :'uid' RETURNING business_name;
+EXECUTE counts;
+```
+
+You must see the name of the entry and `DELETE 1`. Row 3 must be one less, rows 4 to 6 the same or less, and everything else the same. `DELETE 0` means that the id is wrong or the entry isn't theirs. Then type `COMMIT;`, otherwise `ROLLBACK;`. Emails about the entry stay in the log, because the log doesn't say which entry they are about.
+
+**d. Out of other people's teams** (row 10), for a team member without an account, or after a:
+
+```sql
+BEGIN;
+EXECUTE counts;
+DELETE FROM application_members m USING applications a WHERE a.id = m.application_id AND a.lead_user_id <> :'uid' AND NOT m.is_lead AND lower(m.email) = :'who' RETURNING m.full_name;
+EXECUTE counts;
+```
+
+You must see only this person's name, once for each team. Row 10 must be 0, everything else the same. Then type `COMMIT;`, otherwise `ROLLBACK;`. The entry itself stays. Tell its applicant, who can see the change. If the person has no account and asked for everything, do a as well.
+
+**5. Look again.** Do both blocks of "Look the person up" once more with the same address. After a the name is empty and rows 1 to 9 are 0. If they used another address before, look that one up as well: its emails are still in the log.
+
+**6. Delete the decks:** the next part, step 2. Then delete `decks.txt`, and write on your list what you did.
+
+**What stays, and for how long:**
+
+- **Backups** in `~/pitch-backups`, and **Neon's restore history,** as long as it goes back. Don't change a backup. Delete old ones when you no longer need them.
+- **Resend** has its own list of the emails it sent, and **Vercel** its own logs of requests. Look in both what is still there and what can be deleted.
+- **Votes the person gave.** They can't be found.
+- **Decks of a draft the person deleted themselves, long ago.** The entry's id went with it, so nothing says whose they are.
+- Copies others made: downloaded decks, the organizers' list of applications, emails in mailboxes. Ask the organizers to delete theirs.
+
+**After loading a backup** ("Get data back" in section 7), everyone deleted since then is back, and old addresses too. Before the site uses that database, go through `requests.txt` from the backup's day on, and repeat each change and deletion on it. That is what the address on the list is for. Take a deleted person off the list once no backup from before that day is left.
+
+### Find and delete the decks
+
+A deck's link on the site is `/api/uploads/` and then its name in the store: `<random folder>/<school>/<year>/<id of the entry>-initial-….pdf`. When a deck is replaced, the database forgets the old one, but its name still holds the id of the entry. So this reads the names of all files in the store and picks those with the ids in `decks.txt`.
+
+It needs the store's read-write token. In Vercel, open the store's connection to this project, choose **Add a read-write token env var to this connection**, and copy `BLOB_READ_WRITE_TOKEN` from the project's environment variables. It opens every deck, so don't save it anywhere.
+
+In a new window in the project folder, paste the first line, then the token, which stays hidden, and then the rest:
+
+```bash
+read -rs "BLOB_READ_WRITE_TOKEN?Paste the store's token, then press Return: "
+```
+
+```bash
+export BLOB_READ_WRITE_TOKEN
+decks() { node --input-type=module -e '
+import fs from "node:fs";
+import { homedir } from "node:os";
+import { del, list } from "@vercel/blob";
+const lines = fs.readFileSync(homedir() + "/pitch-requests/decks.txt", "utf8").split("\n").filter(Boolean).map((l) => l.split("|"));
+const ids = lines.map((l) => l[0]);
+if (!ids.every((id) => /^[\w-]{8,}$/.test(id))) throw new Error("decks.txt is not a list of decks");
+const found = [];
+let cursor;
+do {
+  const page = await list({ cursor, limit: 1000 });
+  found.push(...page.blobs.map((b) => b.pathname).filter((p) => ids.some((id) => p.split("/").pop().startsWith(id + "-"))));
+  cursor = page.hasMore ? page.cursor : undefined;
+} while (cursor);
+const links = lines.flatMap((l) => l.slice(1)).filter(Boolean);
+for (const p of found) console.log(links.includes("/api/uploads/" + p) ? "current " : "replaced", p);
+for (const l of links) if (!found.includes(l.replace("/api/uploads/", ""))) console.log("NOT FOUND", l);
+console.log(ids.length, "entries,", found.length, "files");
+if (process.argv[1] === "delete" && found.length) { await del(found); console.log("deleted", found.length); }
+' "$@"; }
+```
+
+1. **List:** run `decks`. It changes nothing. Every current deck must be there. `NOT FOUND` with a link that starts with `http` is a deck from an older version: delete that one in the old public store (section 8). To download a replaced deck, open its folder in the store in Vercel.
+2. **Delete,** only after the `COMMIT;`: run `decks` once more and read the list, then `decks delete`. **This can't be undone,** and no backup holds the files. Run `decks` again: it must say 0 files, with `NOT FOUND` for the ones you deleted. A deck can still open for about a minute.
+3. Close the window, and take the token out of the connection again.
+
+If the script doesn't work, open the folder of each current deck in the store in Vercel and delete the file there. Replaced decks then stay: say so in your answer.
+
+### Model answers
+
+Fill in what is in `< >`. Send each as a new message to the address you checked.
+
+**We have your request** (within two business days):
+
+> Hello `<name>`,
+> we have your request to `<change your email address / get a copy of your data / delete your data>` for the 4CD Pitch Competition. To make sure that it is from you, please send us this code: `<code>`. We do nothing before that. If you didn't ask for this, please tell us.
+> `<your name>`
+
+**Your new email address:**
+
+> Hello `<name>`,
+> your account now belongs to `<new address>`. Please open `<address of the site>`, choose "Sign in" and then "Forgot password?", and enter the new address. The link in that email confirms your address and lets you set a new password. Your old password no longer works. If you had a phone number in your account, please enter it again.
+> `<your name>`
+
+Send a short note to the old address too: "The email address of your account was changed. If that wasn't you, please write to us at once."
+
+**Your copy:**
+
+> Hello `<name>`,
+> your data is here: `<link>`. You need to `<sign in / enter a code sent to this address>`. The link works until `<day>`. The file `copy.json` opens in any text editor. `<Your decks are next to it.>` We leave out passwords, other people's details, and the scores and notes of screeners and judges. Votes can't be tied to a person. Please tell us when you have it, and we delete our copy. If something is wrong, write to us.
+> `<your name>`
+
+**Your data is deleted:**
+
+> Hello `<name>`,
+> we have deleted `<your account and your entries / your entry <name of the entry> / your name in the team list of an entry>`, with the uploaded decks. `<What stays, and why.>` Backup copies can still hold the data. We don't use them unless we have to restore the site, and then we delete your data again.
+> `<your name>`
+
+If you must wait for the college, or can't do something, say so in one sentence instead, and don't name a day you don't know.
