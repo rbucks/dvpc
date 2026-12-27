@@ -1,13 +1,15 @@
 import fs from "fs";
 import path from "path";
+import { PassThrough } from "stream";
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { keyboard, unusual } from "@/db/owner";
 import { getCurrentUser, getTenantUserRoles } from "@/lib/session";
 import { deployed, files, linkTo, resetFakeBlob, settings, setStore, startFakeBlob, stopFakeBlob } from "./fake-blob";
 import {
   actAs, authRequest, cookieFrom, db, eq, makeApp, makeCycle, makeRole, makeTenant, ownerPaths, s, signIn, testState, verifiedUser,
 } from "./helpers";
-import { everything, folder, line, run, type Row } from "./owner-tool";
+import { everything, folder, line, numberOf, run as command, type Options, type Row } from "./owner-tool";
 
 /*
  * The owner's commands for requests about personal data (RUNBOOK.md, section 10): what each
@@ -17,6 +19,13 @@ const kept = (kind: string, address: string) =>
   fs.readFileSync(path.join(folder, `${kind}-${encodeURIComponent(address).replaceAll("'", "%27")}.json`), "utf8");
 afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
 beforeEach(() => fs.readdirSync(folder).forEach((f) => fs.rmSync(path.join(folder, f))));
+
+/** A job, the address, and what else the job needs. The last two are typed at the questions, never in the command. */
+function run([job, who, what]: string[], options: Options = {}) {
+  const word = job === "delete" ? (["account", "keep-scores", "teams"].includes(what) ? what : "entry") : job === "decks" ? what : undefined;
+  const more = job === "address" ? [what] : word === "entry" ? [numberOf(what)] : [];
+  return command(word ? [job, word] : [job], { about: [who, ...more], ...options });
+}
 
 type All = Awaited<ReturnType<typeof everything>>;
 /** What the tables must hold when the rows picked here are gone and all others are as before. */
@@ -251,7 +260,7 @@ describe("a new address", () => {
 
   it.each([
     ["ann.o'neil@college.example", "already has an account"], ["OLGA@college.example", "already has an account"],
-    [ANN.toUpperCase(), "is the old one"], [" ", "not an email address"], ["not an address", "not an email address"], ["a b@c.example", "not an email address"],
+    [ANN.toUpperCase(), "is the old one"], [" ", "There was no answer"], ["not an address", "not an email address"], ["a b@c.example", "not an email address"],
   ])("is refused when it is %j", (typed, why) => refused(["address", ANN, typed], why, typed));
 
   it("is refused when it is already invited for the same role", async () => {
@@ -384,8 +393,13 @@ describe("deletion", () => {
   });
 
   it("removes only the entry that is named, and only if it is theirs", async () => {
-    for (const wrong of [others.id, "%", "x' OR 'a'='a"]) await refused(["delete", ANN, wrong], "no entry with this id", ANN);
-    const { before, after, out } = await change(["delete", ANN, ` ${final.id} `], ANN);
+    await refused(["delete", ANN, others.id], "not one of the numbers", ANN);
+    for (const wrong of [final.id, "0", "3", "-1", "1.5", "1\n2", "", null]) {
+      const { out, asked } = await command(["delete", "entry"], { about: [ANN, wrong], answer: ANN });
+      expect(out).toMatch(/Nothing was changed\./);
+      expect(asked).toEqual([]);
+    }
+    const { before, after, out } = await change(["delete", ANN, final.id], ANN);
     expect(out).toContain(`ONLY THE ENTRY ${final.id}`);
     const gone = (r: Row) => r.application_id === final.id;
     expect(after).toEqual(without(before, {
@@ -543,24 +557,13 @@ describe("a change by someone else, or a lost connection", () => {
 describe("the runbook", () => {
   const text = fs.readFileSync("RUNBOOK.md", "utf8");
 
-  it("gives only commands that exist, each with the database of its window", async () => {
-    const commands = [...text.matchAll(/^ *(.*)pnpm db:owner (.*)$/gm)].filter(([l]) => !l.startsWith("`"));
-    expect(commands.length).toBeGreaterThanOrEqual(16);
-    for (const [, before, rest] of commands) {
-      expect(before).toMatch(/^DATABASE_URL="\$\{DB:\?\}" /);
-      const words = [...rest.matchAll(/"([^"]*)"|<[^>]*>|\S+/g)].map(([w, quoted]) => quoted ?? w);
-      expect((await run(words.map((w) => (/address/.test(w) && w !== "address" ? "nobody@college.example" : w)))).out, rest).not.toContain("These are the commands");
-    }
-  });
-
-  it("has the owner look at an address before it goes into the shell, and keeps it in double quotes", () => {
-    const rule = "If it has anything other than letters, digits and `. _ - + ' @`, don't put it into a command";
-    for (const title of ["The owner's commands", "Look the person up"]) {
-      const part = text.split(`\n### ${title}\n`)[1].split("\n### ")[0];
-      expect(part).toContain(rule);
-      if (part.includes("```bash")) expect(part.indexOf(rule)).toBeLessThan(part.indexOf("```bash"));
-    }
-    for (const [command] of text.matchAll(/pnpm db:owner .*address>.*/g)) expect(command.replace(/"<[^<>]*address>"/g, "")).not.toContain("address>");
+  it("gives every command, each with the database of its window, and nothing of a stranger's in it", async () => {
+    const commands = [...text.matchAll(/^ *(.*)pnpm db:owner(.*)$/gm)].filter(([l]) => !l.startsWith("`")).map(([, before, job]) => {
+      expect(before).toMatch(/^DATABASE_URL="\$\{DB:\?\}" (BLOB_READ_WRITE_TOKEN="\$\{STORE:\?\}" )?$/);
+      return `pnpm db:owner${job}`;
+    });
+    const { out } = await command([]);
+    expect(commands.sort()).toEqual(out.split("These are the commands:\n")[1].split("\n").sort());
   });
 
   it("has nobody change data by hand, and is linked from sections 5 and 7", () => {
@@ -594,9 +597,133 @@ describe("the database", () => {
   });
 
   it("is left alone by a command that does not exist", async () => {
-    for (const args of [[], ["delete"], ["delete", ANN], ["drop", ANN], ["leftovers", "toString"], ["look", ANN, "x"], ["decks", ANN, "remove"], ["delete", ANN, "account", "x"]]) {
-      expect((await run(args, { answer: ANN })).out).toContain("Nothing was changed.");
+    for (const args of [[], ["delete"], ["drop"], ["leftovers", "toString"], ["decks", "remove"], ["delete", "account", "x"]]) {
+      const { out, questions } = await command(args, { about: [ANN], answer: ANN });
+      expect(out).toMatch(/^This is not one of the commands\. Nothing was changed\./);
+      expect(questions).toEqual([]);
     }
+  });
+
+  it("is not even opened when an address is in the command, and the address is not repeated", async () => {
+    const wire = await line();
+    for (const args of [["look", ANN], [ANN], ["delete", ANN, "account"], ["delete", "account", ANN], ["address", ANN, "new@college.example"], ["recusals", "jr_1"]]) {
+      const { code, out, questions } = await command(args, { about: [ANN], answer: ANN, url: wire.url });
+      expect([code, questions, wire.opened()]).toEqual([1, [], 0]);
+      expect(out).toContain("An address doesn't go into the command: the command asks for it.");
+      expect(out).not.toMatch(/ann|new@|jr_1/i);
+    }
+    await wire.close();
+  });
+
+  it("is asked before the first question, so that nothing waits for a command that can't work", async () => {
+    for (const job of [["look"], ["copy"], ["address"], ["delete", "account"], ["decks"]]) {
+      expect((await command(job, { about: [ANN], url: "" })).questions).toEqual([]);
+    }
+  });
+});
+
+describe("the questions", () => {
+  it.each([["", "no answer"], [" \n", "no answer"], [null, "no answer"], [`${ANN}\nrm x`, "more than one line"], [`x\r${ANN}`, "more than one line"], ["ann", "not an email address"]])(
+    "take %j as no address", async (typed, why) => {
+      const before = await everything();
+      for (const about of [[typed], [ANN, typed]]) {
+        const { code, out, asked, questions } = await command(["address"], { about, answer: "x" });
+        expect([code, asked, questions.length]).toEqual([1, [], about.length]);
+        expect(out).toContain(why);
+        expect(out).toMatch(/Nothing was changed\./);
+      }
+      expect(await everything()).toEqual(before);
+    });
+
+  it("take an address with a line break at the end, and no confirmation with several lines", async () => {
+    const before = await everything();
+    expect((await command(["look"], { about: [`${ANN.toUpperCase()} \r\n`] })).out).toContain("Account: Test Person");
+    expect((await run(["delete", ANN, "account"], { answer: `${ANN}\n${ANN}` })).out).toContain("That is not the answer. Nothing was changed.");
+    expect(await everything()).toEqual(before);
+    expect((await run(["delete", ANN, "account"], { answer: `${ANN}\n` })).out).toContain("Done and saved.");
+  });
+
+  it("run nothing that is in an answer", async () => {
+    const file = path.join(folder, "made");
+    for (const typed of [`"x$(touch ${file})"@example.com`, `"x\`touch ${file}\`"@example.com`, `x$(touch<${file}>${file})@example.com`]) {
+      const { out } = await command(["look"], { about: [typed] });
+      expect(out).toContain(`You gave: ${typed.toLowerCase()}\n`);
+    }
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it("say in words which character is unusual, and where", () => {
+    expect(unusual("Ann.O'Neil+1-x_$(y)@College.example")).toEqual([]);
+    const told = (typed: string) => unusual(typed).join("\n");
+    expect(told("\u0430nn@college.example")).toContain('  [\u0430]nn@college.example\n  Character 1 of the part before the @: "\u0430", a letter of the Cyrillic alphabet.');
+    expect(told("ann@c\u03bfllege.example")).toContain('Character 2 of the part after the @: "\u03bf", a letter of the Greek alphabet.');
+    expect(told("ren\u00e9@college.example")).toContain('Character 4 of the part before the @: "\u00e9", a letter with an accent');
+    expect(told("rene\u0301@college.example")).toContain("Character 5 of the part before the @: an accent that is added");
+    expect(told("a\u200bnn@college.example")).toContain("  a[?]nn@college.example\n  Character 2 of the part before the @: a space or an invisible character.");
+    expect(told("ann\u00a0@college.example")).toContain("Character 4 of the part before the @: a space or an invisible character.");
+    expect(told("o\u2019neil@college.example")).toContain('"\u2019", a special sign');
+    // Becomes an ordinary k in small letters.
+    expect(told("\u212aim@college.example")).toContain("Character 1 of the part before the @");
+    expect(told("ann@xn--cllege-3ve.example")).toContain('has "xn--"');
+  });
+
+  it("show it for the address of the account and for the new one", async () => {
+    const { out } = await run(["address", ANN, "ann@c\u043ellege.example"]);
+    expect(out).toContain(`You gave: ${ANN}\n`);
+    expect(out).toMatch(/You gave: ann@c\u043ellege\.example\nLOOK CLOSELY\.[^]*Character 2 of the part after the @/);
+    expect((await run(["look", "\u0430nn@college.example"])).out).toContain("LOOK CLOSELY.");
+  });
+});
+
+describe("the keyboard", () => {
+  const START = "\x1b[200~", END = "\x1b[201~";
+  function start() {
+    const input = new PassThrough();
+    let [shown, stopped] = ["", 0];
+    const keys = keyboard(input, { write: (text) => (shown += text) }, () => void stopped++);
+    return { input, keys, shown: () => shown, stopped: () => stopped };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it.each([
+    ["typed", ["an", "x\x7fn@b.co", "\r"], "ann@b.co\n"],
+    ["pasted", [`${START}ann@b.co${END}`, "\r"], "ann@b.co\n"],
+    ["pasted in pieces", ["\x1b[20", "0~ann@", "b.co\x1b", "[201~", "\r"], "ann@b.co\n"],
+    ["pasted with a line break", [`${START}ann@b.co\r${END}`, "\r"], "ann@b.co\n\n"],
+    ["pasted with several lines", [`${START}ann@b.co\rrm x\r${END}`, "\r"], "ann@b.co\nrm x\n\n"],
+    ["several lines without the marks of a paste", ["ann@b.co\rrm", " x\r"], "ann@b.co\nrm x\n"],
+    ["the arrows", ["a\x1b[Db\x1bOA", "\r"], "ab\n"],
+    ["Ctrl+C", ["ann@b.co", "\x03"], null],
+  ])("gives one answer: %s", async (_, pieces, expected) => {
+    const { input, keys, stopped } = start();
+    const answer = keys.ask("Whose address?");
+    for (const piece of pieces) {
+      input.write(piece);
+      await settle();
+    }
+    expect(await answer).toBe(expected);
+    expect(stopped()).toBe(0);
+  });
+
+  it("throws away what comes while nothing is asked, shows no control characters, and stops with Ctrl+C", async () => {
+    const { input, keys, shown, stopped } = start();
+    input.write("early@b.co\r");
+    await settle();
+    const answer = keys.ask("Whose address?");
+    input.write(`${START}\x1b[2Ja\u202eb${END}\r`);
+    expect(await answer).toBe("\x1b[2Ja\u202eb\n");
+    expect(shown()).toContain("Whose address?");
+    expect(shown()).not.toMatch(/early|\[2J.*\u202e|\x1b\[2J/);
+    input.write("late@b.co\r");
+    await settle();
+    expect(stopped()).toBe(0);
+    input.write("\x03");
+    await settle();
+    expect(stopped()).toBe(1);
+    const closing = keys.close();
+    input.write("rm x\r");
+    await closing;
+    expect(input.read()).toBeNull();
   });
 });
 

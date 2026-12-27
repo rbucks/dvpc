@@ -305,13 +305,13 @@ The site cannot undo it. Whoever runs the database can. In a window in the proje
 DATABASE_URL="${DB:?}" pnpm db:owner recusals
 ```
 
-Someone who recused in both roles has two lines for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person. Then put the id at the start of the line, and nothing else from it, into this command:
+Someone who recused in both roles has two lines for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person. Then:
 
 ```bash
-DATABASE_URL="${DB:?}" pnpm db:owner recusals <id>
+DATABASE_URL="${DB:?}" pnpm db:owner recusals undo
 ```
 
-It shows the line once more. If it is the right one, type that person's email address. Any other answer changes nothing. "The owner's commands" in section 7 says more. Undoing a screener's recusal ends it for the final too.
+It shows the list with a number in front of each line. Type the number of the one to undo, and it shows that line once more. If it is the right one, type that person's email address. Any other answer changes nothing. "The owner's commands" in section 7 says more. Undoing a screener's recusal ends it for the final too.
 
 They reload the page and can open the deck and score the team again. **The scores they had given do not come back**, neither for screening nor for the final, not even a draft: they must enter them again and submit. Until they do, a judge is listed under missing scores, and a screener's review of the team is open again, even if someone else has taken the slot. Do this only for a real mistake, not to bring back someone with a conflict of interest.
 
@@ -437,9 +437,12 @@ The file holds applicants' personal details and sign-in data, and this repositor
 
 `pnpm db:owner` does what has to be done in the database by hand: undoing a recusal (section 4), leftover data (below) and requests about personal data (section 10). Do "Connect to a database" first, and run it in that window, in the project folder. Each command begins with `DATABASE_URL="${DB:?}"`.
 
-1. **It shows** which database it is, what it found and what it would change. It doesn't show the database's address. Check the schools and the number of accounts and entries: is this the live one? Nothing is locked while you read, and you can take your time.
-2. **It asks.** Type exactly what it asks for. Any other answer, Return alone or Ctrl+C changes nothing.
-3. **It changes everything or nothing,** in a moment, and only if every row concerned is still as it was shown.
+1. **It shows which database it is,** but not the database's address. Check the schools and the number of accounts and entries: is this the live one?
+2. **It asks who it is about:** `Whose address?` **Wait for this question,** then paste the address and press Return. Never put an address into the command itself or paste it when no question waits: Terminal could run a part of it as a command.
+3. **It shows the address it read.** If it says `LOOK CLOSELY`, the address has a character that is not an ordinary one, and it says which and where. It may only look like the right address. If you didn't expect that, stop with Ctrl+C and ask the developer.
+4. **It shows** what it found and what it would change. Nothing is locked while you read, and you can take your time.
+5. **It asks you to confirm.** Type exactly what it asks for. Any other answer, Return alone or Ctrl+C changes nothing.
+6. **It changes everything or nothing,** in a moment, and only if every row concerned is still as it was shown.
 
 | It says | What it means |
 |---|---|
@@ -447,9 +450,7 @@ The file holds applicants' personal details and sign-in data, and this repositor
 | `Nothing was changed.` | That is true, whatever the reason. Read the reason and run it again, for example if someone was saving or something changed. |
 | `RESULT UNKNOWN` | The connection broke while it was saving. **Don't guess.** Run the command it names, which shows whether it was saved. Do the same if you closed the window after your answer. |
 
-Running a command twice does no harm. Put an address in double quotes, for example `"ann.o'neil+pitch@example.com"`. Capital letters don't matter. **Look at an address before you paste it.** If it has anything other than letters, digits and `. _ - + ' @`, don't put it into a command and ask the developer: some signs, such as `$`, can make this computer run what a stranger wrote.
-
-When a command didn't do its work, `pnpm` adds the line `ELIFECYCLE`, which you can ignore.
+Running a command twice does no harm. Capital letters in an address don't matter. When a command didn't do its work, `pnpm` adds the line `ELIFECYCLE`, which you can ignore.
 
 ### Get data back
 
@@ -830,15 +831,13 @@ The privacy page tells people to write to the contact address if they want to **
 
 ### Look the person up
 
-In a window in the project folder, do "Connect to a database" (section 7) for production.
-
-**Look at an address before you paste it.** If it has anything other than letters, digits and `. _ - + ' @`, don't put it into a command and ask the developer: some signs, such as `$`, can make this computer run what a stranger wrote.
+In a window in the project folder, do "Connect to a database" (section 7) for production, and then:
 
 ```bash
-DATABASE_URL="${DB:?}" pnpm db:owner look "<address>"
+DATABASE_URL="${DB:?}" pnpm db:owner look
 ```
 
-It shows the account, their entries with the ids, their roles and open invites, the scores they gave by year, other people's teams that list them, and how much is stored. `Account: none` means that no account has this address; what is stored under it shows all the same. `ADMIN of` can stand there without a role on the roster: that person has the same access.
+It asks for the address ("The owner's commands" in section 7) and shows the account, their entries, their roles and open invites, the scores they gave by year, other people's teams that list them, and how much is stored. `Account: none` means that no account has this address; what is stored under it shows all the same. `ADMIN of` can stand there without a role on the roster: that person has the same access.
 
 ### Who is asking
 
@@ -863,15 +862,15 @@ It shows the account, their entries with the ids, their roles and open invites, 
 
 There is no safe way in the site yet, so this is done in the database. It gives nobody access by itself: the account counts as unconfirmed until the person opens a link sent to the new address, and until then it has no judge, screener or organizer access.
 
-1. Check who is asking. Then send **another code to the new address,** also as a new message. Look at this address first as well ("Look the person up"): the person chose it freely. Go on when it comes back too. A new address with a typing mistake would hand the account to a stranger.
+1. Check who is asking. Then send **another code to the new address,** also as a new message. Go on when it comes back too. A new address with a typing mistake would hand the account to a stranger.
 2. Make a backup ("Make a backup" in section 7, in the same window).
 3. Change it:
 
    ```bash
-   DATABASE_URL="${DB:?}" pnpm db:owner address "<old address>" "<new address>"
+   DATABASE_URL="${DB:?}" pnpm db:owner address
    ```
 
-   Read both addresses letter by letter, then type the new one. It also shows invites waiting for the new address, which the person gets by confirming it. If one isn't right, answer nothing and **Remove** it on the roster first.
+   It asks for the old address and then for the new one. Take the new one from your list, not from the message that asked. Read both letter by letter, then type the new one to confirm. It also shows invites waiting for the new address, which the person gets by confirming it. If one isn't right, answer nothing and **Remove** it on the roster first.
 4. Send the model answer. The person opens **Forgot password?** on the site with the **new** address and sets a password there. That confirms the address, and their entries and roles are back. Their phone number is cleared at that moment, so they enter it again if they want to.
 
 It refuses, and says why, when:
@@ -904,7 +903,7 @@ What the privacy page lists, line by line:
 2. Make the file. This changes nothing in the database, and says where the file is:
 
    ```bash
-   DATABASE_URL="${DB:?}" pnpm db:owner copy "<address>"
+   DATABASE_URL="${DB:?}" pnpm db:owner copy
    ```
 
 3. Get the PDFs. The current decks open from **Applications → Inspect**; save them into `~/pitch-requests`. Replaced ones are still in the store: "The decks in the store" below lists them, and you download them in Vercel. If the person changed their address earlier, their older emails are under the old one: make a second copy for that one.
@@ -919,18 +918,18 @@ What the privacy page lists, line by line:
 **1. Look the person up, check who is asking, and decide.** Read what the look shows before you go on:
 
 - **They gave scores.** Deleting the account deletes these scores too, and the averages and ranks of those teams change, also in past years. Published places stay as they were chosen, but no longer match the numbers. The look shows how many, for which year, and whether results are out. **Offer to keep the scores without their name:** b below. If they are screening or judging right now, wait until it is over, or **Remove** them on the roster first and re-run **Auto-Assign 2 Screeners**.
-- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them. The command refuses to remove the last super-admin. Run `pnpm db:admin "<email>"` for someone else first, see section 1. The rule for addresses counts there too.
+- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them. The command refuses to remove the last super-admin. Run `pnpm db:admin <email>` for someone else first, see section 1. Type that address yourself, and don't paste one from a message.
 - **They have a finalist or winner.** The team disappears from the public page and the prize has no winner there. Its scores and votes are gone, and the ranks of the others change. Never do it between the first vote or judge's score and the results. Talk to the college first about what must stay public. Winners from before this site are in a fixed list, not in an account: ask the developer.
 - **There are other people in the team.** The entry goes for all of them, and it can't be handed to a teammate. If it was submitted, write to the teammates before you delete it and give them time to answer. While applications are open, one of them can enter the idea anew. Offer the person to delete the account later, or tell them why you wait. For a draft you need not ask.
 
 **2. Make a backup** ("Make a backup" in section 7, in the same window). It holds what you are about to delete, so note its name on your list.
 
-**3. Delete.** Do **one** of these. Each lists what would go. Read it, then type the person's address.
+**3. Delete.** Do **one** of these. Each asks for the address and lists what would go. Read it, then type the person's address.
 
 **a. The whole account,** or for someone without an account the invites and emails under the address:
 
 ```bash
-DATABASE_URL="${DB:?}" pnpm db:owner delete "<address>" account
+DATABASE_URL="${DB:?}" pnpm db:owner delete account
 ```
 
 Their roles go with it on purpose: a role left behind would be an open invite for whoever signs up with the address.
@@ -938,21 +937,21 @@ Their roles go with it on purpose: a role left behind would be an open invite fo
 **b. The account, but not the scores they gave.** Their entries, roles, emails, name and address go. The scores, notes and feedback stay under "Former screener or judge". The reasons they gave for stepping back are blanked:
 
 ```bash
-DATABASE_URL="${DB:?}" pnpm db:owner delete "<address>" keep-scores
+DATABASE_URL="${DB:?}" pnpm db:owner delete keep-scores
 ```
 
 It ends with the address under which the rest can be looked up, `removed-...@removed.invalid`. Write it on your list. Notes and feedback can hold names: if you know of one, ask the developer.
 
-**c. Only one entry,** with its id from the look. Copy the id alone, because the applicant wrote the rest of the line. Emails about it stay in the log, because the log doesn't say which entry they are about:
+**c. Only one entry.** It lists their entries, and you type the number of the one to delete. Emails about it stay in the log, because the log doesn't say which entry they are about:
 
 ```bash
-DATABASE_URL="${DB:?}" pnpm db:owner delete "<address>" <id of the entry>
+DATABASE_URL="${DB:?}" pnpm db:owner delete entry
 ```
 
 **d. Out of other people's teams,** for a team member without an account, or after a:
 
 ```bash
-DATABASE_URL="${DB:?}" pnpm db:owner delete "<address>" teams
+DATABASE_URL="${DB:?}" pnpm db:owner delete teams
 ```
 
 The entry itself stays. Tell its applicant, who can see the change. If the person has no account and asked for everything, do a as well.
@@ -986,7 +985,7 @@ read -rs "STORE?Paste the store's token, then press Return: "
 **List.** This changes nothing:
 
 ```bash
-DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks "<address>"
+DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks
 ```
 
 `attached` is a current deck, `replaced` an older one. `not in the store` with a link that starts with `http` is a deck from an older version: delete that one in the old public store (section 8). To download a replaced deck, open its folder in the store in Vercel.
@@ -994,7 +993,7 @@ DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks "<
 **Delete,** after step 3 of "Deletion". It takes only files of entries that are gone from the database, and leaves all others alone. **This can't be undone,** and no backup holds the files:
 
 ```bash
-DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks "<address>" delete
+DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks delete
 ```
 
 If it stops halfway, run it again. A deck can still open for about a minute. When it says `Done`, delete the list it names. Then close the window, and take the token out of the connection again.

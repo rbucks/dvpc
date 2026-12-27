@@ -18,7 +18,7 @@ import { LOCAL_UPLOAD_ROOT } from "@/lib/storage";
 import {
   actAs, call, db, eq, findProps, makeApp, makeCycle, makeRole, makeTenant, renderedText, s, verifiedUser,
 } from "./helpers";
-import { run } from "./owner-tool";
+import { numberOf, run } from "./owner-tool";
 
 // A recusal made as a screener also holds for the live final.
 
@@ -345,7 +345,7 @@ describe("once results are published", () => {
 /** Undoes a recusal with the owner's command, as RUNBOOK.md, section 4, says. */
 async function undo(role: "judge" | "screener", id: string, answer?: string) {
   const row = (await listed()).find((r) => r.id === id && r.recused_as === role)!;
-  const { out } = await run(["recusals", id], { answer: answer ?? row.email });
+  const { out } = await run(["recusals", "undo"], { about: [numberOf(id)], answer: answer ?? row.email });
   expect(out).toContain(answer === undefined ? "Done and saved." : "That is not the answer. Nothing was changed.");
 }
 /** The list the command shows, of this test's school. */

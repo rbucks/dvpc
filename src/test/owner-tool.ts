@@ -13,15 +13,18 @@ export const folder = fs.mkdtempSync(path.join(os.tmpdir(), "dvpc-owner-"));
 /** The privacy page once the college has said how long records are kept. */
 const DECIDED = "We keep it for a decided time.";
 
-interface Options {
-  /** What is typed, or null for a closed window. `during` runs while the command waits. */
+export interface Options {
+  /** What is typed at the first questions, in order: addresses, or a number of the list shown so far. */
+  about?: (string | null | ((out: string) => string))[];
+  /** What is typed at the confirmation, or null for a closed window. `during` runs while it waits. */
   answer?: string | null;
   during?: () => unknown;
   url?: string;
   privacy?: string;
 }
-export async function run(args: string[], { answer = null, during, url = process.env.DATABASE_URL, privacy = DECIDED }: Options = {}) {
+export async function run(args: string[], { about = [], answer = null, during, url = process.env.DATABASE_URL, privacy = DECIDED }: Options = {}) {
   const lines: string[] = [];
+  const questions: string[] = [];
   const asked: string[] = [];
   const code = await owner(args, {
     databaseUrl: url,
@@ -30,12 +33,16 @@ export async function run(args: string[], { answer = null, during, url = process
     // Everything that is passed on, as the real console would show it.
     print: (...all: unknown[]) => void lines.push(format(...all)),
     ask: async (question) => {
+      if (!/If all of this is right|can't be undone/.test(question)) {
+        const typed = about[questions.push(question) - 1] ?? null;
+        return typeof typed === "function" ? typed(lines.join("\n")) : typed;
+      }
       asked.push(question);
       await during?.();
       return answer;
     },
   });
-  return { code, out: lines.join("\n"), asked };
+  return { code, out: lines.join("\n"), questions, asked };
 }
 
 /**
@@ -45,11 +52,13 @@ export async function run(args: string[], { answer = null, during, url = process
 export async function line() {
   const cut = { at: null as RegExp | null, how: "before" as "before" | "after" | "hold", happened: false, release: () => {} };
   const open = new Set<net.Socket>();
+  let opened = 0;
   const target = new URL(process.env.DATABASE_URL!);
   const server = net.createServer((near) => {
     const far = net.connect(Number(target.port), "127.0.0.1");
     let deaf = false;
     open.add(near);
+    opened++;
     const end = () => {
       open.delete(near);
       near.destroy();
@@ -72,8 +81,11 @@ export async function line() {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = new URL(target);
   url.port = String((server.address() as net.AddressInfo).port);
-  return { cut, open, url: String(url), close: () => new Promise((r) => server.close(r)) };
+  return { cut, open, opened: () => opened, url: String(url), close: () => new Promise((r) => server.close(r)) };
 }
+
+/** The number in front of the line with this id. */
+export const numberOf = (id: string) => (out: string) => new RegExp(`^ *(\\d+) +${id} ·`, "m").exec(out)?.[1] ?? "0";
 
 export const TABLES = [
   "user", "account", "session", "verification", "phone_verifications", "tenants", "tenant_memberships", "cycles", "cycle_roles", "applications",

@@ -5,7 +5,10 @@ import { Client, escapeLiteral as lit } from "pg";
 
 /*
  * What the owner does by hand on the live database (RUNBOOK.md, sections 4, 7 and 10):
- * pnpm db:owner <job> ... Only src/db/owner-cli.ts uses this file, never the site.
+ * pnpm db:owner <job>. Only src/db/owner-cli.ts uses this file, never the site.
+ *
+ * The command holds only the job. The shell would run parts of a stranger's address, so the
+ * tool asks for it. What is typed or pasted while it runs never reaches the shell.
  *
  * Every change goes the same way. It reads and shows, closes the connection, and waits for a
  * typed answer. Then one transaction on a new connection locks the tables, reads the same rows
@@ -23,14 +26,10 @@ export interface Io {
   ask(question: string): Promise<string | null>;
 }
 
-const JOBS = `pnpm db:owner look <address>
-pnpm db:owner copy <address>
-pnpm db:owner address <address> <new address>
-pnpm db:owner delete <address> account | keep-scores | teams | <id of an entry>
-pnpm db:owner decks <address> [delete]
-pnpm db:owner leftovers [cities | texts | codes | marks | numbers]
-pnpm db:owner recusals [<id>]
-Put an address in double quotes.`;
+const JOBS = [
+  "look", "copy", "address", "delete account", "delete keep-scores", "delete teams", "delete entry", "decks", "decks delete",
+  "leftovers", "leftovers cities", "leftovers texts", "leftovers codes", "leftovers marks", "leftovers numbers", "recusals", "recusals undo",
+];
 
 /** Every table a job can touch, with the words for its rows. They are locked in this order. */
 const TABLES = {
@@ -91,6 +90,121 @@ const code = (error: unknown) => {
   const found = String((error as { code?: unknown })?.code ?? "");
   return /^\w{1,40}$/.test(found) ? ` (${found})` : "";
 };
+
+// ---------- Asking ----------
+
+/** One line, without the spaces and line breaks around it. A paste with more lines is no answer. */
+async function askLine(io: Io, question: string) {
+  const typed = String((await io.ask(`\n${question}, then press Return: `)) ?? "").replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+  if (!typed) throw new Stop(`There was no answer. ${NOTHING}`);
+  if (/[\r\n]/.test(typed)) throw new Stop(`That was more than one line. ${NOTHING} Run the command again and paste only one.`);
+  return typed;
+}
+
+/** Says in words which characters of an address are not ordinary ones, and where. */
+export function unusual(typed: string) {
+  const at = [...typed].lastIndexOf("@");
+  const found = [...typed].flatMap((c, i) => {
+    if (/[!-~]/.test(c)) return [];
+    const where = at < 0 ? `Character ${i + 1}` : i < at ? `Character ${i + 1} of the part before the @` : `Character ${i - at} of the part after the @`;
+    const alphabet = ["Cyrillic", "Greek", "Armenian"].find((name) => new RegExp(`\\p{Script=${name}}`, "u").test(c));
+    return `  ${where}: ${
+      /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/u.test(c) ? "a space or an invisible character."
+      : /\p{M}/u.test(c) ? "an accent that is added to the character before it."
+      : /\p{Script=Latin}/u.test(c) ? `"${c}", a letter with an accent or in a special form, not one of a to z.`
+      : /\p{L}/u.test(c) ? `"${c}", a letter of ${alphabet ? `the ${alphabet}` : "another"} alphabet. It can look just like an ordinary letter.`
+      : `"${c}", a special sign. It can look just like an ordinary one.`}`;
+  });
+  if (/@(.*\.)?xn--/i.test(typed)) found.push('  The part after the @ has "xn--". That stands for letters that are not a to z.');
+  if (found.length === 0) return [];
+  const marked = [...typed].map((c) => (/[!-~]/.test(c) ? c : `[${/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}]/u.test(c) ? "?" : c}]`)).join("");
+  return ["LOOK CLOSELY. This address has unusual characters, here in brackets:", `  ${marked}`, ...found, "It may only look like the right address. If you didn't expect this, stop here and ask the developer."];
+}
+
+async function askAddress(io: Io, question: string) {
+  const typed = await askLine(io, `${question} Type or paste it`);
+  io.print([`You gave: ${clean(plain(typed))}`, ...unusual(typed), ""].join("\n"));
+  if (!isAddress(plain(typed))) throw new Stop(`This is not an email address. ${NOTHING}`);
+  return plain(typed);
+}
+
+/** The row the owner picks from a numbered list. */
+async function choose(io: Io, rows: Row[], line: (r: Row) => string, none: string) {
+  if (rows.length === 0) throw new Stop(`${none} ${NOTHING}`);
+  rows.forEach((r, i) => io.print(`${String(i + 1).padStart(3)}${line(r)}`));
+  const row = rows[Number(await askLine(io, "Which one? Type the number at the start of its line")) - 1];
+  if (!row) throw new Stop(`That is not one of the numbers. ${NOTHING}`);
+  return String(row.id);
+}
+
+const WHOSE = "Whose address?";
+
+const PASTE = { start: "\x1b[200~", end: "\x1b[201~" };
+/**
+ * Reads the keyboard from the start of the command to its end. What comes while nothing is
+ * asked is thrown away. A paste is one answer, however many lines it has.
+ */
+export function keyboard(input: NodeJS.ReadableStream & { setRawMode?(on: boolean): unknown }, output: { write(text: string): unknown }, quit: () => void) {
+  let give: ((answer: string | null) => void) | null = null;
+  let [typed, begun, pasting] = ["", "", false];
+  let entered: NodeJS.Timeout | undefined;
+  let last = Date.now();
+  const QUIET = 200;
+  const finish = (answer: string | null) => {
+    clearTimeout(entered);
+    entered = undefined;
+    output.write("\n");
+    give?.(answer);
+    give = null;
+  };
+  input.setRawMode?.(true);
+  input.setEncoding("utf8");
+  // Terminal then says where a paste begins and ends.
+  output.write("\x1b[?2004h");
+  input.on("end", () => give && finish(null));
+  input.on("data", (data) => {
+    last = Date.now();
+    const text = begun + data;
+    begun = /\x1b(\[[\d;]*)?$/.exec(text)?.[0] ?? "";
+    for (const key of text.slice(0, text.length - begun.length).match(/\x1b(\[[\d;]*[A-Za-z~]|O?.)|[^]/gu) ?? []) {
+      if (key === PASTE.start || key === PASTE.end) pasting = key === PASTE.start;
+      else if (key === "\x03" && !pasting) {
+        if (!give) return quit();
+        return finish(null);
+      } else if (!give) continue;
+      else if (/[\r\n]/.test(key)) {
+        typed += "\n";
+        if (pasting) output.write("⏎");
+        // Without the marks, the other lines of a paste follow at once. They belong to this answer.
+        else entered ??= setTimeout(() => finish(typed), QUIET);
+      } else if (!pasting && /[\x7f\b]/.test(key)) {
+        if (typed) output.write("\b \b");
+        typed = [...typed].slice(0, -1).join("");
+      } else if (pasting || !/^[\0-\x1f]/.test(key)) {
+        typed += key;
+        output.write(clean(key));
+      }
+    }
+    entered?.refresh();
+  });
+  return {
+    ask: (question: string) => new Promise<string | null>((resolve) => {
+      output.write(question);
+      typed = "";
+      give = resolve;
+    }),
+    /** Also takes what was still on its way, so that the shell doesn't get it. */
+    async close() {
+      last = Date.now();
+      while (Date.now() - last < QUIET) await new Promise((r) => setTimeout(r, 20));
+      output.write("\x1b[?2004l");
+      input.setRawMode?.(false);
+      input.pause();
+    },
+  };
+}
+
+// ---------- The database ----------
 
 function connection(io: Io) {
   const text = io.databaseUrl ?? "";
@@ -178,10 +292,7 @@ async function everyoneElse(q: Query, now: { deletes: Found; changes: Found }) {
 }
 
 async function change(io: Io, plan: (q: Query) => Promise<Plan>) {
-  const before = await reading(io, async (q) => {
-    await whichDatabase(io, q);
-    return readAll(q, plan);
-  });
+  const before = await reading(io, (q) => readAll(q, plan));
   before.shown.forEach((line) => io.print(line));
   if (before.stop) throw new Stop(`${before.stop} ${NOTHING}`);
   const deletes = counted(before.deletes);
@@ -252,7 +363,6 @@ const ofEntries = (which: string): Rows => ({
 
 async function person(q: Query, typed: string) {
   const address = plain(typed);
-  if (!isAddress(address)) throw new Stop(`This is not an email address. ${NOTHING}`);
   const who = lit(address);
   const [account] = await q(`SELECT u.id, u.name, u.email_verified, u.phone_number, u.is_super_admin, to_char(u.created_at, 'YYYY-MM-DD') AS since,
     (SELECT count(*)::int FROM "user" WHERE is_super_admin) AS super_admins,
@@ -277,9 +387,10 @@ async function person(q: Query, typed: string) {
   const add = (title: string, rows: Row[]) => {
     if (rows.length > 0) lines.push(`${title}:`, ...rows.map((r) => list(Object.values(r))));
   };
-  add("Entries", await q(`SELECT a.id, ${SCHOOL_YEAR}, a.business_name, a.status, 'phase ' || ${ROUND}, a.award_rank, CASE WHEN a.is_peoples_choice_winner THEN 'People''s Choice' END AS choice,
+  const entryRows = await q(`SELECT a.id, ${SCHOOL_YEAR}, a.business_name, a.status, 'phase ' || ${ROUND}, a.award_rank, CASE WHEN a.is_peoples_choice_winner THEN 'People''s Choice' END AS choice,
     (SELECT count(*) FROM application_members m WHERE m.application_id = a.id) || ' in the team' AS team
-    FROM applications a JOIN cycles c ON c.id = a.cycle_id JOIN tenants t ON t.id = a.tenant_id WHERE a.lead_user_id = ${uid} ORDER BY c.year, a.id`));
+    FROM applications a JOIN cycles c ON c.id = a.cycle_id JOIN tenants t ON t.id = a.tenant_id WHERE a.lead_user_id = ${uid} ORDER BY c.year, a.id`);
+  add("Entries", entryRows);
   add("Roles and invites", await q(`SELECT ${SCHOOL_YEAR}, r.role, CASE WHEN r.is_active THEN '' ELSE 'not active' END AS active,
     CASE WHEN r.user_id = ${uid} THEN 'accepted' WHEN r.user_id IS NULL THEN 'invite still open' ELSE 'accepted by ANOTHER account' END AS state, r.invited_email
     FROM cycle_roles r JOIN cycles c ON c.id = r.cycle_id JOIN tenants t ON t.id = r.tenant_id WHERE r.user_id = ${uid} OR lower(r.invited_email) = ${who} ORDER BY c.year, r.role, r.id`));
@@ -290,7 +401,7 @@ async function person(q: Query, typed: string) {
     JOIN cycles c ON c.id = a.cycle_id JOIN tenants t ON t.id = a.tenant_id WHERE m.id IN (SELECT id FROM application_members WHERE ${otherTeams}) ORDER BY c.year, m.id`));
 
   return {
-    address, who, uid, account, lines, links, roles, entries, otherTeams, own,
+    address, who, uid, account, lines, entryRows, links, roles, entries, otherTeams, own,
     /** Everything under the account and the address, without the account itself. */
     all: {
       ...own, account: `user_id = ${uid}`, session: `user_id = ${uid}`, verification: links, phone_verifications: `user_id = ${uid}`,
@@ -301,7 +412,6 @@ async function person(q: Query, typed: string) {
 
 async function look(io: Io, typed: string) {
   await reading(io, async (q) => {
-    await whichDatabase(io, q);
     const p = await person(q, typed);
     p.lines.forEach((line) => io.print(line));
     io.print(["Stored under it:", ...counted(await readRows(q, p.all))].join("\n"));
@@ -311,7 +421,6 @@ async function look(io: Io, typed: string) {
 const newAddress = (typed: string, typedNew: string) => async (q: Query): Promise<Plan> => {
   const p = await person(q, typed);
   const address = plain(typedNew);
-  if (!isAddress(address)) throw new Stop(`The new address is not an email address. ${NOTHING}`);
   const next = lit(address);
   const waiting = await q(`SELECT ${SCHOOL_YEAR}, r.role, lower(r.invited_email) = ${next} AS is_new, s.email AS sender FROM cycle_roles r JOIN cycles c ON c.id = r.cycle_id JOIN tenants t ON t.id = r.tenant_id
     LEFT JOIN "user" s ON s.id = r.invited_by WHERE r.user_id IS NULL AND lower(r.invited_email) IN (${p.who}, ${next}) ORDER BY r.id`);
@@ -371,16 +480,16 @@ const deletion = (typed: string, what: string) => async (q: Query): Promise<Plan
     `DELETE FROM verification WHERE ${p.links}`,
     `DELETE FROM cycle_roles WHERE ${p.roles}`,
   ];
-  const decks = 'Now delete the decks: "decks", then "decks ... delete".';
+  const decks = 'Now delete the decks: "decks", then "decks delete".';
 
   if (what === "teams") {
     return { ...base, deleted: { application_members: p.otherTeams }, steps: [`DELETE FROM application_members WHERE ${p.otherTeams}`] };
   }
   if (what !== "account" && what !== "keep-scores") {
-    const one = `SELECT id FROM applications WHERE id = ${lit(what.trim())} AND lead_user_id = ${p.uid}`;
-    const entries = await entriesOf(`id = ${lit(what.trim())}`);
+    const one = `SELECT id FROM applications WHERE id = ${lit(what)} AND lead_user_id = ${p.uid}`;
+    const entries = await entriesOf(`id = ${lit(what)}`);
     return {
-      ...base, shown: [...p.lines, "", `ONLY THE ENTRY ${clean(what.trim())}`], stop: entries.length ? undefined : "This person has no entry with this id.",
+      ...base, shown: [...p.lines, "", `ONLY THE ENTRY ${clean(what)}`], stop: entries.length ? undefined : "This entry is not theirs any more.",
       deleted: ofEntries(one), entries, steps: [`DELETE FROM applications WHERE id IN (${one})`], done: decks,
     };
   }
@@ -475,8 +584,14 @@ function saveDecks(io: Io, address: string, entries: Entry[]) {
   save(io, fileOf(io, "decks", address), JSON.stringify(all, null, 2));
 }
 
-async function decks(io: Io, typed: string, remove: boolean) {
+const NO_STORE = "The store can't be read. Check BLOB_READ_WRITE_TOKEN. No file was deleted by this command.";
+
+async function decks(io: Io, remove: boolean) {
   const { list: listFiles, del } = await import("@vercel/blob");
+  await listFiles({ limit: 1 }).catch(() => {
+    throw new Stop(NO_STORE);
+  });
+  const typed = await askAddress(io, WHOSE);
   const address = plain(typed);
   /** The entries whose decks this is about, and those of the list the database still has. */
   const read = () => reading(io, async (q) => {
@@ -488,7 +603,7 @@ async function decks(io: Io, typed: string, remove: boolean) {
     const present = known.filter((k) => k.own).map((k) => ({ id: String(k.id), links: [k.a, k.b].filter(Boolean).map(String) }));
     return { gone, present };
   });
-  const { gone, present } = await reading(io, (q) => whichDatabase(io, q)).then(read);
+  const { gone, present } = await read();
   if (remove && present.length > 0) io.print(`Left alone, because the database still has them: ${present.map((e) => e.id).join(", ")}`);
   if (remove && gone.length === 0) throw new Stop("No entry of this person has been deleted, or its decks are not on a list here. No file was deleted.");
   if (remove && gone.some((e) => e.database !== databaseMark(io))) {
@@ -505,7 +620,7 @@ async function decks(io: Io, typed: string, remove: boolean) {
         cursor = page.hasMore ? page.cursor : undefined;
       } while (cursor);
     } catch {
-      throw new Stop("The store can't be read. Check BLOB_READ_WRITE_TOKEN. No file was deleted by this command.");
+      throw new Stop(NO_STORE);
     }
     return found;
   };
@@ -530,7 +645,6 @@ async function decks(io: Io, typed: string, remove: boolean) {
 
 async function copy(io: Io, typed: string) {
   const { address, text } = await reading(io, async (q) => {
-    await whichDatabase(io, q);
     const p = await person(q, typed);
     p.lines.forEach((line) => io.print(line));
     const rows = (sql: string) => `(SELECT jsonb_agg(x) FROM (${sql}) x)`;
@@ -609,9 +723,9 @@ const recusals = (q: Query) => q(`SELECT 'judge' AS role, r.id, t.slug, a.busine
   JOIN cycles c ON c.id = s.cycle_id JOIN tenants t ON t.id = s.tenant_id WHERE c.is_active AND s.status = 'recused' ORDER BY 3, 4, 6, 1`);
 const recusalLine = (r: Row) => list([r.id, r.slug, r.business_name, r.name, r.email, `as a ${r.role}`, r.reason]);
 
-const undoRecusal = (typed: string) => async (q: Query): Promise<Plan> => {
-  const [r] = (await recusals(q)).filter((x) => x.id === typed.trim());
-  if (!r) throw new Stop(`No recusal of an active year has this id. ${NOTHING}`);
+const undoRecusal = (chosen: string) => async (q: Query): Promise<Plan> => {
+  const [r] = (await recusals(q)).filter((x) => x.id === chosen);
+  if (!r) throw new Stop(`This recusal is gone. ${NOTHING}`);
   const id = lit(String(r.id));
   const note = `id = 'jr_screening_' || ${id}`;
   const screener = r.role === "screener";
@@ -633,32 +747,35 @@ const undoRecusal = (typed: string) => async (q: Query): Promise<Plan> => {
 
 /** Gives the exit code. */
 export async function owner(args: string[], io: Io): Promise<number> {
-  const [job, first, second, ...more] = args;
-  const deletes = (job === "delete" && second) || (job === "decks" && second === "delete");
+  const job = args.join(" ");
+  const [kind, what] = args;
   try {
-    if (more.length > 0) throw new Stop(`Too many words. Put an address in double quotes. ${NOTHING}`);
-    if (deletes && io.privacy.includes("Q11")) {
+    // The words are not repeated: they can be a stranger's.
+    if (!JOBS.includes(job)) {
+      throw new Stop(`This is not one of the commands. ${NOTHING} An address doesn't go into the command: the command asks for it. These are the commands:\n${JOBS.map((j) => `pnpm db:owner ${j}`).join("\n")}`);
+    }
+    if ((kind === "delete" || job === "decks delete") && io.privacy.includes("Q11")) {
       throw new Stop(`How long records must be kept is not decided: [Q11] is still open on the privacy page. Until then nothing is deleted for a person. ${NOTHING}`);
     }
-    if (job === "look" && first && !second) await look(io, first);
-    else if (job === "copy" && first && !second) await copy(io, first);
-    else if (job === "address" && first && second) await change(io, newAddress(first, second));
-    else if (job === "delete" && first && second) await change(io, deletion(first, second));
-    else if (job === "decks" && first && (!second || second === "delete")) await decks(io, first, second === "delete");
-    else if (job === "leftovers" && !first) {
-      await reading(io, async (q) => {
-        await whichDatabase(io, q);
-        (await countLeftovers(q)).forEach((line) => io.print(line));
-      });
-    } else if (job === "leftovers" && Object.hasOwn(LEFTOVERS, first) && !second) await change(io, clearing(first));
-    else if (job === "recusals" && !first) {
-      await reading(io, async (q) => {
-        await whichDatabase(io, q);
-        const all = await recusals(q);
-        io.print(all.length ? all.map(recusalLine).join("\n") : "No recusals in an active year.");
-      });
-    } else if (job === "recusals" && !second) await change(io, undoRecusal(first));
-    else throw new Stop(`${NOTHING} These are the commands:\n${JOBS}`);
+    // Everything that can fail comes before the first question.
+    await reading(io, (q) => whichDatabase(io, q));
+    if (kind === "look") await look(io, await askAddress(io, WHOSE));
+    else if (kind === "copy") await copy(io, await askAddress(io, WHOSE));
+    else if (kind === "address") {
+      const old = await askAddress(io, WHOSE);
+      await change(io, newAddress(old, await askAddress(io, "New address?")));
+    } else if (kind === "delete") {
+      const who = await askAddress(io, WHOSE);
+      const entry = async () => choose(io, (await reading(io, (q) => person(q, who))).entryRows, (r) => list(Object.values(r)), "This person has no entry.");
+      await change(io, deletion(who, what === "entry" ? await entry() : what));
+    } else if (kind === "decks") await decks(io, what === "delete");
+    else if (job === "leftovers") (await reading(io, countLeftovers)).forEach((line) => io.print(line));
+    else if (kind === "leftovers") await change(io, clearing(what));
+    else {
+      const all = await reading(io, recusals);
+      if (what === "undo") await change(io, undoRecusal(await choose(io, all, recusalLine, "No recusals in an active year.")));
+      else io.print(all.length ? all.map(recusalLine).join("\n") : "No recusals in an active year.");
+    }
     return 0;
   } catch (error) {
     // Reading, or before anything was sent. Changes report for themselves.
