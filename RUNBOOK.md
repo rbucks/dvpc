@@ -349,16 +349,19 @@ They reload the page and can open the deck and score the team again. **The score
 
 `/privacy` and `/terms` are written for 4CD only. On another school's domain they give "not found", and no other school's homepage links to them.
 
-The texts are in `src/content/privacy.ts` and `src/content/terms.ts`. Each still has open questions in square brackets, such as `[Q8: under 18]`, and `[Q1]` where the date goes. **While one bracket is left in either page, or a date is missing, both pages give "not found" and nothing links to them.** There is no other switch.
+The texts are in `src/content/privacy.ts` and `src/content/terms.ts`. Each still has open questions in square brackets, such as `[Q8: under 18]`, and `[Q1]` where the date goes. **While one is left in either page, or a date is missing, both pages give "not found" and nothing links to them.** There is no other switch. The site also keeps them closed for a mark in other brackets or with an address after it, for words like `TBD`, `to be decided`, `???` or `...`, and for a heading with nothing under it.
+
+The repository is public, so **once they are pushed, anyone can read these draft texts on GitHub,** with their open questions, while the site still says "not found".
 
 To finish them:
 
 1. Replace each mark with its sentence, in both files. `[Q8: under 18]` is in both. If a point needs no text, delete the mark. For law and liability, `[Q6: law and liability]`, that leaves the subject out.
-2. Leave the rest of the file as it is, above all the first and last line of the text with their `` ` `` signs. Don't use that sign, a backslash or `${` in a sentence. A link is written `[words](/address)`.
-3. Last, replace `[Q1]` in both files with the day of publication, written like `January 5, 2027`. A date that doesn't exist, or is written another way, keeps the pages closed.
-4. Read both pages on your own computer first: run `pnpm dev` and open `/privacy?draft=1` and `/terms?draft=1`. They also show what is still open. This works only there. On a deployed site, previews included, `?draft=1` does nothing.
+2. Leave the rest of the file as it is, above all the first and last line of the text with their `` ` `` signs. Don't use that sign, a backslash or `${` in a sentence. A link is written `[words](/address)`, on one line. Its words need a small letter, because `[Q8](/address)` and `[LEGAL NAME](/address)` count as open questions.
+3. Do "Leftover data from earlier versions" in section 7. The privacy page doesn't mention that data, so it must be cleared before the page opens. If you keep some of it, add a sentence about it to the page first.
+4. Read both pages on your own computer: run `pnpm dev` and open `/privacy?draft=1` and `/terms?draft=1`. At the top each lists what is still open. Now that must only be `[Q1], date`. This works only there. On a deployed site, previews included, `?draft=1` does nothing.
+5. When both read well, replace `[Q1]` in both files with the day of publication, written like `January 5, 2027`. A date that doesn't exist, is written another way or is before December 26, 2026 keeps the pages closed. So does a date in the future, until that day starts in California: then they open by themselves. Look at both drafts once more. They must say "Still open on this page: nothing".
 
-When the last mark and both dates are in, the pages open by themselves with the next deployment, and the footer of 4CD's homepage links to both. **On the branch that Vercel publishes, a push is that deployment,** so push the last change only when everything has been read. Then open both pages and the footer links on the live site. To close the pages again, put a mark such as `[closed]` into either text and push.
+When the last mark and both dates are in, the pages open by themselves with the next deployment, or on the date if that is later, and the footer of 4CD's homepage links to both. **On the branch that Vercel publishes, a push is that deployment,** so push the last change only when everything has been read. Then open both pages and the footer links on the live site. To close the pages again, put a mark such as `[closed]` into either text and push.
 
 If the app changes what it collects, who can see it or which companies it uses, change the privacy page with it, and both dates.
 
@@ -390,6 +393,20 @@ Super-admins can open **`/platform`** to create new school tenants with:
 Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate` runs only the ones a database has not had yet, all together: either all of them take effect or none.
 
 While Vercel publishes a branch, **a push to it goes live at once,** and new code on the old database fails. So the database always comes first. For the preview database, use the same steps with its own direct URL.
+
+**Start every window in the project folder.** A new Terminal window opens somewhere else. Type `cd` and a space, drag the project's folder from the Finder into the window, and press Return:
+
+```bash
+cd <project folder>
+```
+
+Then check it:
+
+```bash
+git log -1 --format="%h %s" && ls RUNBOOK.md
+```
+
+You must see a commit and `RUNBOOK.md`. After `not a git repository` or `No such file or directory` it is the wrong folder.
 
 (Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file. Before handing over a version, `pnpm test && pnpm typecheck && pnpm lint && pnpm build` must pass. Say in the notes below what a new migration adds, what to check, and what an older version does with it.)
 
@@ -472,6 +489,24 @@ test -z "$(git status --short)" && echo "clean folder"
 
 You must see your commit, "right version" and "clean folder". If one is missing, stop: the later steps would check and migrate something else. `invalid reference` in the first block means that this copy of the project does not have that version. A warning about ignored build scripts is normal.
 
+**After a closed window, or if the first block says `already exists`,** the folder is there from the last try. Open a window in the project folder and fill in the same two names again:
+
+```bash
+V=<commit>
+B=<branch>
+cd "../release-${V:?}" && pnpm install --frozen-lockfile
+```
+
+Do the check above. Then see whether that version was already pushed:
+
+```bash
+git fetch origin
+test "$(git rev-parse "origin/${B:?}")" = "$(git rev-parse "${V:?}")" && echo "already pushed"
+```
+
+- **Without "already pushed",** do step 2 again, and step 3 if there is something to migrate. They change nothing, and the window has forgotten the database address. The number of migrations in step 3 then says where to go on: with the **before** number at step 4, with a new backup even if you had made one, and with the **after** number at the check in step 5.
+- **With "already pushed",** go to step 7. If the release had new migrations and you aren't sure that they ran, first read "If you pushed before migrating" below.
+
 **2. Work out the number of migrations.**
 
 ```bash
@@ -547,6 +582,11 @@ If a new version is bad, use **Instant Rollback** in Vercel. It needs an earlier
 - **New pushes do not go live after an Instant Rollback,** until you promote a deployment in Vercel (**Deployments**, the deployment's menu, **Promote to Production**). The fixed version needs that too.
 - **Versions from before phone codes were turned off** (December 2026) ask applicants for a code again and refuse those without a confirmed number. Right after going back to one, untick "Require SMS OTP phone verification before applying" in **Settings & Logs** of **every** school.
 - **Colleges** can be filled in without the applicant seeing it: see the note on `0009` below.
+- **Versions from before the new public wording** (680d108, December 2026) bring back what that version changed:
+  - Every screener can open the first deck of every entry again.
+  - Sign-up and the account page ask for a city again, show the one that is stored and save a new one. Once the newer version is back, clear the cities again ("Leftover data from earlier versions" below).
+  - The old wording is back: the homepage calls the screening blind and says that the highest scores advance, and the FAQ and the application form name fewer things that may be used for promotion. Who applies in that time confirms the shorter list. Texts an organizer has edited stay as they are.
+  - `/privacy` and `/terms` say "not found", and the links to them are gone.
 
 **Do not roll back during judging,** from the first judge's score until the results are out. Depending on how old the version is:
 
@@ -563,29 +603,115 @@ If the site breaks during judging, go on with the paper score sheets and fix the
 
 At other times a short rollback is fine. Then fix the problem and deploy again, and look at what was saved in between.
 
+### Leftover data from earlier versions
+
+Earlier versions asked for a city, and until December 2026 they confirmed phone numbers with codes sent by text. The site no longer uses any of that, but the live database can still hold it. This finds it and clears it. Only the owner runs these steps.
+
+**When:** after 680d108 or a newer version is live, and before `/privacy` opens. An older version saves cities and codes again. Do it at a quiet moment.
+
+**First count.** Open a window in the project folder, do "Connect to a database" for production, and open `psql -P pager=off "${DB:?}"`. This only counts. It shows no names or numbers:
+
+```sql
+SELECT 1 AS row, 'cities' AS leftover, count(*) AS how_many FROM "user" WHERE city IS NOT NULL
+UNION ALL SELECT 2, 'confirmed marks', count(*) FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL
+UNION ALL SELECT 3, 'phone numbers with the mark (code time)', count(*) FROM "user" WHERE phone_number IS NOT NULL AND phone_number_verified
+UNION ALL SELECT 4, 'phone numbers without it (given since)', count(*) FROM "user" WHERE phone_number IS NOT NULL AND NOT phone_number_verified
+UNION ALL SELECT 5, 'records of codes', count(*) FROM phone_verifications
+UNION ALL SELECT 6, 'text messages in the log', count(*) FROM communication_logs WHERE channel = 'sms'
+UNION ALL SELECT 7, 'of those, handed to Twilio', count(*) FROM communication_logs WHERE channel = 'sms' AND provider = 'twilio'
+ORDER BY 1;
+```
+
+Write the numbers down. Where it says 0, there is nothing to clear. If all but row 4 are 0, you are done.
+
+**Then make a backup** ("Make a backup" above). Leave `psql` with `\q` first, and open it again afterwards. Without "dump complete", stop.
+
+**Then clear, one block at a time.** Each block counts, clears, counts again and saves, in one transaction, and changes nothing else. The first count must be the one you wrote down, the second must be 0, and the last line must be `COMMIT`. After `ERROR` or `ROLLBACK`, nothing was changed. If the first count is a surprise, or nothing happens for a minute, stop. Press Ctrl+C and close the window; what was not committed is undone.
+
+**a. Cities.** Row 1.
+
+```sql
+BEGIN;
+SELECT count(*) AS cities_before FROM "user" WHERE city IS NOT NULL;
+UPDATE "user" SET city = NULL WHERE city IS NOT NULL;
+SELECT count(*) AS cities_after FROM "user" WHERE city IS NOT NULL;
+COMMIT;
+```
+
+After going back to an older version, people see an empty city field and can fill it in again. Nothing else there needs a city.
+
+**b. Text messages in the log.** Row 6. The recipient is a phone number, the text of a message that wasn't sent can hold an old code, and Twilio's error can hold the number again. Emails in the log stay.
+
+```sql
+BEGIN;
+SELECT count(*) AS texts_before FROM communication_logs WHERE channel = 'sms';
+DELETE FROM communication_logs WHERE channel = 'sms';
+SELECT count(*) AS texts_after FROM communication_logs WHERE channel = 'sms';
+COMMIT;
+```
+
+An older version only lists them in **Settings & Logs**, so there the list is shorter.
+
+**c. Records of codes.** Row 5. Each holds a phone number and a scrambled code that stopped working after minutes.
+
+```sql
+BEGIN;
+SELECT count(*) AS codes_before FROM phone_verifications;
+DELETE FROM phone_verifications;
+SELECT count(*) AS codes_after FROM phone_verifications;
+COMMIT;
+```
+
+An older version makes a new record whenever someone asks for a code. It does not miss the old ones.
+
+**Phone numbers: decide before step d.** Row 3 are numbers that were confirmed with a code. Row 4 are numbers given since codes were turned off, on purpose. **Only the mark tells them apart,** and step d removes it. The mark can't tell everything: someone from the code time who has seen the number on the account page since and wants to keep it looks the same as someone who has forgotten it.
+
+We suggest **keeping the numbers**. Organizers use them to call applicants, the privacy page says so, and people can remove their own on the account page. If you want the numbers from the code time gone all the same, do step e **instead of** step d.
+
+**d. Confirmed marks.** Row 2. This removes the mark and its date. The numbers stay, all of them in row 4 from then on.
+
+```sql
+BEGIN;
+SELECT count(*) AS marks_before FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
+UPDATE "user" SET phone_number_verified = false, phone_verified_at = NULL WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
+SELECT count(*) AS marks_after FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
+COMMIT;
+```
+
+**This one matters after going back.** A version from before codes were turned off refuses to create or change an application without the mark. Everybody would need a new code, also those who once had one, and without working `TWILIO_` settings no code arrives. Unticking "Require SMS OTP phone verification before applying" for every school, as "Going back to an older version" says, avoids that. People who signed up since codes were turned off have no mark anyway, so you must untick it either way.
+
+**e. Instead of d: numbers from the code time, with their marks.** Rows 2 and 3. **This also deletes the number of everyone who confirmed one and still wants organizers to have it.** They get no notice and must enter it again on the account page. Numbers in row 4 stay.
+
+```sql
+BEGIN;
+SELECT count(*) AS marks_before, count(phone_number) AS numbers_before FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
+UPDATE "user" SET phone_number = NULL, phone_number_verified = false, phone_verified_at = NULL WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
+SELECT count(*) AS marks_after, count(phone_number) AS numbers_after FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
+COMMIT;
+```
+
+After going back it has the same effect as step d, and the number has to be typed again too. The older version and this one both show those applicants to organizers without a number.
+
+**At the end,** run the first count again. Only row 4 may show a number, and rows 2 and 3 if you kept the marks. If you ever go back to an older version, count again once this one is back.
+
+- **Backups still hold everything you cleared.** Delete the files in `~/pitch-backups` from before this day once you no longer need them. Neon also keeps the old state for as long as its restore history goes back.
+- **Twilio has its own records.** If row 7 was not 0, Twilio received those numbers, and nothing here changes that. Look in the Twilio console at what its message log still holds.
+- **If you keep something** from rows 2, 5 or 6, the privacy page needs a sentence that says what, and that Twilio sent the codes.
+
 ### Notes on each change
 
 **Public wording, screeners' decks and the city (December 2026).** No migration and no setting to change.
 
 - The homepage says that the organizers choose the finalists and the winners, and no longer calls the screening blind. The FAQ and the application form name everything that may be used for promotion. Old texts that are still stored are shown in the new wording wherever nobody has edited them, as with the phone codes below. So read the homepage once after deploying, and correct an edited text by hand.
 - Screeners can no longer open the decks of entries that aren't assigned to them. An older version lets them again.
-- Accounts are no longer asked for a city, and none is saved or shown. A city saved earlier stays in the database, where people can't see or change it themselves. The first query counts them. The second one removes them for good and is only for when you want that, after a backup:
-
-  ```sql
-  SELECT count(*) FROM "user" WHERE city <> '';
-  ```
-
-  ```sql
-  UPDATE "user" SET city = NULL WHERE city IS NOT NULL;
-  ```
-
+- Accounts are no longer asked for a city, and none is saved or shown. A city saved earlier stays in the database, where people can't see or change it themselves. "Leftover data from earlier versions" above says how to clear them.
 - No new school can take the handles `privacy` and `terms`. This must show no rows. If it shows one, that school needs another handle before the next release, because its homepage would stop opening:
 
   ```sql
   SELECT slug, name FROM tenants WHERE slug IN ('privacy', 'terms');
   ```
 
-**Phone codes turned off (December 2026).** No migration and no setting to change: a school's stored "require phone verification" value no longer does anything. Numbers already confirmed keep their mark in the database. Schools created earlier still have the old public text about codes stored. The site shows the new wording wherever that text was never edited, and leaves anything an organizer has changed alone. So after deploying, read the homepage once, and correct by hand any edited text that still mentions a code.
+**Phone codes turned off (December 2026).** No migration and no setting to change: a school's stored "require phone verification" value no longer does anything. Numbers already confirmed keep their mark in the database until you clear it: see "Leftover data from earlier versions" above. Schools created earlier still have the old public text about codes stored. The site shows the new wording wherever that text was never edited, and leaves anything an organizer has changed alone. So after deploying, read the homepage once, and correct by hand any edited text that still mentions a code.
 
 **`0002_decision_email`** adds one empty column that records each decision email. The older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
 
