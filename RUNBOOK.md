@@ -335,15 +335,17 @@ The repository is public, so **once they are pushed, anyone can read these draft
 
 To finish them:
 
-1. Replace each mark with its sentence, in both files. `[Q8: under 18]` is in both. If a point needs no text, delete the mark. For law and liability, `[Q6: law and liability]`, that leaves the subject out.
+1. Replace each mark with its sentence, in both files. `[Q8: under 18]` is in both. `[Q11: ...]`, how long you keep data, **always needs a sentence**: without the mark the page would open without a period, and the commands in section 10 would delete. If another point needs no text, delete the mark. For law and liability, `[Q6: law and liability]`, that leaves the subject out.
 2. Leave the rest of the file as it is, above all the first and last line of the text with their `` ` `` signs. Don't use that sign, a backslash or `${` in a sentence. A link is written `[words](/address)`, on one line. Its words need a small letter, because `[Q8](/address)` and `[LEGAL NAME](/address)` count as open questions.
 3. Do "Leftover data from earlier versions" in section 7. The privacy page doesn't mention that data, so it must be cleared before the page opens. If you keep some of it, add a sentence about it to the page first.
 4. Read both pages on your own computer: run `pnpm dev` and open `/privacy?draft=1` and `/terms?draft=1`. At the top each lists what is still open. Now that must only be `[Q1], date`. This works only there. On a deployed site, previews included, `?draft=1` does nothing.
-5. When both read well, replace `[Q1]` in both files with the day of publication, written like `January 5, 2027`. A date that doesn't exist, is written another way or is before December 26, 2026 keeps the pages closed. So does a date in the future, until that day starts in California: then they open by themselves. Look at both drafts once more. They must say "Still open on this page: nothing".
+5. When both read well, replace `[Q1]` in both files with the day of publication, written like `January 5, 2027`. A date that doesn't exist, is written another way or is before December 26, 2026 keeps the pages closed. So does a date in the future, until that day starts in California: then they open by themselves. Look at both drafts once more. They must say "Still open on this page: nothing". With a date in the future they still list `date` until that day, and nothing else.
 
 When the last mark and both dates are in, the pages open by themselves with the next deployment, or on the date if that is later, and the footer of 4CD's homepage links to both. **On the branch that Vercel publishes, a push is that deployment,** so push the last change only when everything has been read. Then open both pages and the footer links on the live site. To close the pages again, put a mark such as `[closed]` into either text and push.
 
 If the app changes what it collects, who can see it or which companies it uses, change the privacy page with it, and both dates.
+
+**After every later change to either text, look at both drafts again before you push** (step 4). If one lists something, both pages close with that push. Harmless words can do that too, such as "Q1 2027" or "to be confirmed".
 
 The privacy page lets people ask for a new email address, a copy of their data or its deletion. [Section 10](#10-requests-about-personal-data) says how to do each.
 

@@ -52,7 +52,7 @@ The information slides at /slides, the web versions of our flyers and our printa
 
 **Judges.** They see the finalists: business name, summary, college, deck, links, and the names and colleges of the team. The site doesn't show them your email address, your phone number, the screening scores or other judges' scores.
 
-**The public.** Once finalists are shown on the site, anyone can see each finalist's business name, summary, college, team members' names, place in the pitch order and video link. After the results are published, the winners and finalists stay on the site with their business name, summary, college, team members' names and any prize. The site then no longer shows the video link. The site doesn't show uploaded decks to the public.
+**The public.** Once finalists are shown on the site, anyone can see each finalist's business name, summary, college, team members' names, place in the pitch order and video link. After the results are published, the winners and finalists stay on the site with their business name, summary, college, team members' names and any prize. The site then no longer shows the video link. The site doesn't show uploaded decks to the public. Names of past winners and finalists are also in the site's public source code.
 
 Everyone who can open your slides, summary or video can see what you wrote in them, so leave out anything you want to keep private.
 
@@ -62,6 +62,8 @@ Everyone who can open your slides, summary or video can see what you wrote in th
 - **Neon** hosts the database.
 - **Resend** sends our emails.
 - **Google** provides the fonts described under Cookies.
+
+These companies can keep records of their own for a time, such as sent emails and visits.
 
 The site also links to other services, such as YouTube, Google Slides, Zoom and Discord. If you open them, their own privacy rules apply.
 
@@ -73,7 +75,7 @@ You can delete a draft application yourself. You can withdraw an entry you have 
 
 ## Copies, corrections and deletion
 
-You can change your name, school, type of enrollment and phone number on your account page. You can't change your email address there. To change it, to ask for a copy of your data, or to have your data deleted, write to the contact below. We send a first reply within two business days.
+You can change your name, school, type of enrollment and phone number on your account page. You can't change your email address there. To change it, to ask for a copy of your data, or to have your data deleted, write to the contact below. We send a first reply within two business days. If you were a screener or judge, the scores you gave can stay without your name.
 
 [Q8: under 18]
 
