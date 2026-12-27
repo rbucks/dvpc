@@ -6,6 +6,7 @@ import {
   applicationMembers,
   user as userTable,
 } from "@/db/schema";
+import { toCsv } from "@/lib/domain/csv";
 import {
   getActiveCycleForTenant,
   getCurrentUser,
@@ -14,14 +15,6 @@ import {
 } from "@/lib/session";
 
 export const runtime = "nodejs";
-
-function escapeCsv(v: unknown): string {
-  const str = String(v ?? "");
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 export async function GET(
   req: NextRequest,
@@ -90,32 +83,27 @@ export async function GET(
       "Submitted At",
       "Summary",
     ];
-    const lines = [header.join(",")];
-    for (const a of enriched) {
+    const table = enriched.map((a) => {
       const deck = a.finalDeckUrl || a.initialDeckUrl;
-      lines.push(
-        [
-          a.id,
-          a.businessName,
-          a.status,
-          a.leadName,
-          a.leadEmail,
-          a.leadPhone ?? "",
-          a.college,
-          a.enrollmentType,
-          a.members.length,
-          a.members.map((m) => `${m.fullName} <${m.email}>`).join("; "),
-          a.initialDeckSlideCount ?? "",
-          // A spreadsheet needs the full address. Opening it still requires signing in.
-          deck ? new URL(deck, req.nextUrl.origin).href : a.externalDeckUrl || "",
-          a.submittedAt ? new Date(a.submittedAt).toISOString() : "",
-          a.summary,
-        ]
-          .map(escapeCsv)
-          .join(",")
-      );
-    }
-    return new NextResponse(lines.join("\n"), {
+      return [
+        a.id,
+        a.businessName,
+        a.status,
+        a.leadName,
+        a.leadEmail,
+        a.leadPhone,
+        a.college,
+        a.enrollmentType,
+        a.members.length,
+        a.members.map((m) => `${m.fullName} <${m.email}>`).join("; "),
+        a.initialDeckSlideCount,
+        // A spreadsheet needs the full address. Opening it still requires signing in.
+        deck ? new URL(deck, req.nextUrl.origin).href : a.externalDeckUrl,
+        a.submittedAt ? new Date(a.submittedAt).toISOString() : "",
+        a.summary,
+      ];
+    });
+    return new NextResponse(toCsv([header, ...table]), {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
