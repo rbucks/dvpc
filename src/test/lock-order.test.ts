@@ -195,7 +195,7 @@ it("ordinary work by many people at once has no deadlock and no error", async ()
       accept: () => call(accept, invitee, { token: invited.inviteToken }, { method: "POST" }),
       owner: () => prove(),
       signIn: () => signIn(boss.email),
-      profile: () => call(profile as never, lead, {}, { method: "PATCH", body: { city: `City ${round}` } }),
+      profile: () => call(profile as never, lead, {}, { method: "PATCH", body: { name: `Name ${round}` } }),
       settings: () => call(settings, boss, p, { method: "PATCH", body: { shortName: `School ${round}` } }),
       domain: () =>
         call(settings, superAdmin, p, { method: "PATCH", body: { customDomain: `r${round}.example.edu` } }),

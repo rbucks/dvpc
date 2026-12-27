@@ -15,7 +15,6 @@ export const runtime = "nodejs";
 
 const profileSchema = z.object({
   name: z.string().min(1).max(MAX_NAME_LENGTH).optional(),
-  city: z.string().max(120).optional().nullable(),
   defaultCollege: z.string().optional().nullable(),
   enrollmentType: z
     .enum(["credit", "dual_enrollment", "non_credit"])
@@ -47,7 +46,6 @@ export async function PATCH(req: NextRequest) {
     if (!name) return NextResponse.json({ error: "Please enter your name." }, { status: 400 });
     updates.name = name;
   }
-  if (parsed.city !== undefined) updates.city = parsed.city?.trim() || null;
   if (parsed.enrollmentType !== undefined)
     updates.enrollmentType = parsed.enrollmentType || null;
 

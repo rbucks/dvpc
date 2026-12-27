@@ -335,11 +335,6 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
-      city: {
-        type: "string",
-        required: false,
-        input: true,
-      },
       defaultCollege: {
         type: "string",
         required: false,

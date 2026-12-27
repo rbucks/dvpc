@@ -109,7 +109,6 @@ export default async function AccountPage({
           emailVerified: user.emailVerified,
           phoneNumber: user.phoneNumber,
           phoneNumberVerified: user.phoneNumberVerified,
-          city: user.city,
           defaultCollege: user.defaultCollege,
           enrollmentType: user.enrollmentType,
           isSuperAdmin: user.isSuperAdmin,

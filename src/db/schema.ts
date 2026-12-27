@@ -123,6 +123,7 @@ export const user = pgTable("user", {
   phoneNumber: text("phone_number"),
   phoneNumberVerified: boolean("phone_number_verified").notNull().default(false),
   phoneVerifiedAt: timestamp("phone_verified_at", { withTimezone: true }),
+  /** No longer asked for, shown or saved. Kept so that older versions still run. */
   city: text("city"),
   defaultCollege: text("default_college"),
   enrollmentType: text("enrollment_type"),

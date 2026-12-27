@@ -41,7 +41,6 @@ async function ensureUser(params: {
   name: string;
   phoneNumber?: string;
   phoneNumberVerified?: boolean;
-  city?: string;
   defaultCollege?: string;
   enrollmentType?: string;
   isSuperAdmin?: boolean;
@@ -67,7 +66,6 @@ async function ensureUser(params: {
       phoneNumber: params.phoneNumber ?? null,
       phoneNumberVerified: Boolean(params.phoneNumberVerified),
       phoneVerifiedAt: params.phoneNumberVerified ? new Date() : null,
-      city: params.city ?? null,
       defaultCollege: params.defaultCollege ?? null,
       enrollmentType: params.enrollmentType ?? null,
       isSuperAdmin: Boolean(params.isSuperAdmin),
@@ -165,7 +163,6 @@ async function seedDemo() {
     name: "Demo Admin",
     phoneNumber: "+19255550100",
     phoneNumberVerified: true,
-    city: "Pleasant Hill",
     defaultCollege: "Diablo Valley College",
     isSuperAdmin: true,
   });
@@ -208,7 +205,6 @@ async function seedDemo() {
     name: "Demo Student",
     phoneNumber: "+19255550199",
     phoneNumberVerified: true,
-    city: "Concord",
     defaultCollege: "Diablo Valley College",
     enrollmentType: "credit",
   });
@@ -218,7 +214,6 @@ async function seedDemo() {
     email: "newstudent@example.com",
     name: "Demo New Student",
     phoneNumberVerified: false,
-    city: "Pittsburg",
     defaultCollege: "Los Medanos College",
     enrollmentType: "non_credit",
   });

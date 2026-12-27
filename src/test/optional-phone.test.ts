@@ -128,11 +128,11 @@ describe("the account page", () => {
 
   it("saves nothing when the number can't be right", async () => {
     await confirmed(u);
-    const res = await save(u, { name: "Changed", city: "Concord", phoneNumber: "555" });
+    const res = await save(u, { name: "Changed", enrollmentType: "non_credit", phoneNumber: "555" });
     expect(res.status).toBe(400);
     expect(res.json.error).toMatch(/doesn't look right/);
     expect(await account(u.email)).toMatchObject({
-      name: "Test Person", city: null, phoneNumber: NUMBER, phoneNumberVerified: true,
+      name: "Test Person", enrollmentType: null, phoneNumber: NUMBER, phoneNumberVerified: true,
     });
   });
 

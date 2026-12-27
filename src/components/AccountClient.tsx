@@ -21,7 +21,6 @@ interface AccountClientProps {
     emailVerified: boolean;
     phoneNumber: string | null;
     phoneNumberVerified: boolean;
-    city: string | null;
     defaultCollege: string | null;
     enrollmentType: string | null;
     isSuperAdmin: boolean;
@@ -56,7 +55,6 @@ export function AccountClient({
 }: AccountClientProps) {
   const router = useRouter();
   const [name, setName] = useState(initialUser.name);
-  const [city, setCity] = useState(initialUser.city || "");
   const [savedSchool, setSavedSchool] = useState(initialUser.defaultCollege || "");
   const [school, setSchool] = useState(savedSchool);
   const [enrollmentType, setEnrollmentType] = useState(
@@ -83,7 +81,6 @@ export function AccountClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name,
-        city,
         enrollmentType,
         // Only a school or number that was edited here, so an open page cannot bring back
         // an old one.
@@ -149,15 +146,6 @@ export function AccountClient({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
-              />
-            </div>
-            <div>
-              <label className="portal-label">City</label>
-              <input
-                className="portal-input"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                placeholder="Pleasant Hill"
               />
             </div>
             <div>
