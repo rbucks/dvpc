@@ -8,6 +8,7 @@
   Page 1 = outside (left half: back cover, right half: front cover).
   Page 2 = inside  (left half: agenda and judges, right half: finalists and prizes).
   Print double-sided, flip on the SHORT edge, actual size.
+  This is a template: replace the blanks on page 2 (keynote, judges, finalists).
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -105,7 +106,7 @@
   .ag.hot + .ag { border-top-color: var(--green); }
 
   .keynote { margin-top: 0.26in; background: var(--navy); color: #fff; display: flex; align-items: center; gap: 0.18in; padding: 0.16in 0.18in; }
-  .keynote img { width: 0.95in; height: 0.95in; border-radius: 50%; object-fit: cover; flex: none; display: block; border: 2pt solid var(--periwinkle); }
+  .keynote img, .keynote .photo { width: 0.95in; height: 0.95in; border-radius: 50%; object-fit: cover; flex: none; display: block; border: 2pt solid var(--periwinkle); }
   .keynote .kicker { color: var(--sage); }
   .keynote .n { font-family: var(--display); font-size: 21pt; line-height: 1; text-transform: uppercase; margin-top: 0.05in; }
   .keynote .r { font-family: var(--narrow); font-size: 9pt; line-height: 1.35; color: var(--periwinkle-soft); margin-top: 0.05in; }
@@ -225,23 +226,24 @@
       <div class="ag"><div class="t">11:30am</div><div class="w">Awards and lunch reception</div></div>
     </div>
 
+    <!-- For a photo, put <img src="..." alt="..."> in place of the empty circle. -->
     <div class="keynote">
-      <img src="../assets/images/speakers/bret-sweet.jpg" alt="Bret Sweet">
+      <div class="photo"></div>
       <div>
         <div class="kicker">Keynote</div>
-        <div class="n">Bret Sweet</div>
-        <div class="r">Economic Development Manager<br>City of Pleasant Hill</div>
+        <div class="n">Keynote speaker name</div>
+        <div class="r">Job title<br>Organization</div>
       </div>
     </div>
 
     <div class="judges">
       <div class="kicker">The judges</div>
       <ul>
-        <li>Dan Siegel</li>
-        <li>Luther Daniel</li>
-        <li>Ruby Grover Singh</li>
-        <li>Ruide Zhu</li>
-        <li>Vasudha Paul</li>
+        <li>Judge name</li>
+        <li>Judge name</li>
+        <li>Judge name</li>
+        <li>Judge name</li>
+        <li>Judge name</li>
       </ul>
     </div>
 
@@ -252,61 +254,61 @@
 
   <!-- inside right -->
   <div class="panel inside right">
-    <!-- Replace the sample team list below with the selected 2027 finalists before running render.sh -->
+    <!-- Replace the ten blanks below with the finalists before running render.sh -->
     <div class="kicker">2027 finalists</div>
     <h2>Ten teams. <em>One stage.</em></h2>
     <div class="order">Listed alphabetically.</div>
 
     <div class="teams">
       <div class="team">
-        <h3>AreaOne</h3>
-        <p>Game-based learning for grades 3–8 that turns a wrong answer into a hint and a retry, and shows teachers who is stuck.</p>
-        <div class="by">Francis Dolojan · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>Bloom &amp; Brand</h3>
-        <p>Social media management and simple brand strategy for local small businesses, from $300 a month.</p>
-        <div class="by">Araceli Fernandez Teopantitla · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>GraftDesk</h3>
-        <p>An AI receptionist for tradespeople that answers calls, books the job, and texts missed callers back.</p>
-        <div class="by">Emmett Guthmore · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>The Integrated Early Learning Curriculum</h3>
-        <p>Play-based early childhood curriculum, educator training, and personalized support for families.</p>
-        <div class="by">Karina Laguna Agustin · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>LingoLens</h3>
-        <p>Smart translation glasses that show signs, menus, and books in the wearer's preferred language.</p>
-        <div class="by">Hasti Noroozi · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>Loop Locker</h3>
-        <p>Smart rental lockers for dorms and apartments: tools, board games, art supplies, and event essentials.</p>
-        <div class="by">Venus Aziz · LMC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>Mac and Wings</h3>
-        <p>Loaded chicken fries, mac and cheese, and chicken sandwiches with sauces inspired by Bay Area cities.</p>
-        <div class="by">Louis Akins · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>ReWear Campus</h3>
-        <p>A marketplace where verified students sell textbooks, supplies, and clothing to classmates.</p>
-        <div class="by">Arzo Kaifi · LMC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>Spirvo</h3>
-        <p>An AI personal assistant for student life that organizes email, deadlines, schedules, and study plans.</p>
-        <div class="by">Aayush Bhasin · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
       <div class="team">
-        <h3>TeacherAssist</h3>
-        <p>An all-in-one AI platform for teachers: scheduling, student analytics, lesson feedback, and grading help.</p>
-        <div class="by">Suvd Budragchaa, Ravipat Rodphothong &amp; Valentin Albrecht · DVC</div>
+        <h3>Business name</h3>
+        <p>One sentence about the business: what it sells and who it is for.</p>
+        <div class="by">Finalist name · College</div>
       </div>
     </div>
 
@@ -323,5 +325,16 @@
 </div>
 
 <script src="press.js"></script>
+<script>
+  // Long names and sentences: make the lists on page 2 smaller until everything fits on the page.
+  document.fonts.ready.then(() => {
+    for (const panel of document.querySelectorAll(".inside")) {
+      const lists = panel.querySelectorAll(".keynote, .judges, .teams");
+      for (let size = 1; size > 0.5 && panel.scrollHeight > panel.clientHeight + 12; size -= 0.02) {
+        for (const list of lists) list.style.zoom = size;
+      }
+    }
+  });
+</script>
 </body>
 </html>

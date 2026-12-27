@@ -324,7 +324,7 @@ They reload the page and can open the deck and score the team again. **The score
 
 - **Slide deck:** `/slides` (`public/slides/index.html`) — 11-slide 16:9 deck (arrow keys or a tap to advance, `F` fullscreen). On a phone the slides are one page to scroll, with **Prev** and **Next** at the bottom.
 - **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the 4CD homepage FAQ). The `.jpg` and `.png` files there are pictures of these three pages.
-- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — update team/judge lists in the HTML templates and run `public/print/render.sh` if you need printed handouts for the Diablo Room. **The templates still name the 2026 finalists and judges, under the 2027 date:** replace every name first. The PDFs in the folder are the ones from the 2026 final.
+- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — the HTML pages are templates: replace each blank (“Finalist name”, “Business name”, “Judge name”, the keynote speaker and the descriptions) in the lists at the bottom of `certificates.html` and `judge-tent-cards.html` and on page 2 of `program.html`, then run `public/print/render.sh` for the PDFs. The PDFs in the folder are the ones from the 2026 final.
 
 ### When a date, the venue or a prize changes
 

@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <title>The 4CD Pitch Competition — 2027 finalist certificates</title>
 <!--
-  One US Letter landscape page per finalist. Edit the FINALISTS list at the
-  bottom of this file to add, remove, or correct a name; the pages are built
-  from it. Print single-sided at actual size.
+  One US Letter landscape page per finalist. This is a template: fill in the
+  FINALISTS list at the bottom of this file, one line per person. The pages are
+  built from it. Print single-sided at actual size.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -110,20 +110,20 @@
 </template>
 
 <script>
-  // One certificate per person. Names and teams match the Finalists section of index.html.
+  // One certificate per person: the name, then the business. Add or remove lines as needed.
   const FINALISTS = [
-    ["Francis Dolojan", "AreaOne"],
-    ["Araceli Fernandez Teopantitla", "Bloom & Brand"],
-    ["Emmett Guthmore", "GraftDesk"],
-    ["Karina Laguna Agustin", "The Integrated Early Learning Curriculum"],
-    ["Hasti Noroozi", "LingoLens"],
-    ["Venus Aziz", "Loop Locker"],
-    ["Louis Akins", "Mac and Wings"],
-    ["Arzo Kaifi", "ReWear Campus"],
-    ["Aayush Bhasin", "Spirvo"],
-    ["Suvd Budragchaa", "TeacherAssist"],
-    ["Ravipat Rodphothong", "TeacherAssist"],
-    ["Valentin Albrecht", "TeacherAssist"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
+    ["Finalist name", "Business name"],
   ];
   const tpl = document.getElementById("cert");
   for (const [name, team] of FINALISTS) {
@@ -137,6 +137,7 @@
     for (const el of document.querySelectorAll(".name")) {
       let size = 44;
       while (el.scrollWidth > el.clientWidth && size > 20) el.style.fontSize = (--size) + "pt";
+      if (el.scrollWidth > el.clientWidth) el.style.whiteSpace = "normal";
     }
   });
 </script>

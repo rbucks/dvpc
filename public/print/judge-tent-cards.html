@@ -6,8 +6,8 @@
 <!--
   One US Letter landscape page per judge, folded in half along the long
   centre line to stand as an 11 x 4.25in tent. The top half is printed upside
-  down so the name reads upright on both sides. Edit the JUDGES list at the
-  bottom to change names. Print single-sided at actual size, on card stock.
+  down so the name reads upright on both sides. This is a template: fill in the
+  JUDGES list at the bottom, one name per judge. Print single-sided at actual size, on card stock.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -72,7 +72,7 @@
 </template>
 
 <script>
-  const JUDGES = ["Dan Siegel", "Luther Daniel", "Ruide Zhu", "Vasudha Paul", "Ruby Grover Singh"]; // Ruby Grover Singh: possible stand-in for Luther Daniel
+  const JUDGES = ["Judge name", "Judge name", "Judge name", "Judge name", "Judge name"];
   const tpl = document.getElementById("tent");
   for (const name of JUDGES) {
     const page = tpl.content.cloneNode(true);
@@ -85,6 +85,7 @@
       const span = el.firstElementChild;
       let size = 104;
       while (span.offsetWidth > el.clientWidth - 2 * 0.6 * 96 && size > 40) el.style.fontSize = (--size) + "pt";
+      if (span.offsetWidth > el.clientWidth - 2 * 0.6 * 96) { el.style.whiteSpace = "normal"; el.style.textAlign = "center"; }
     }
   });
 </script>
