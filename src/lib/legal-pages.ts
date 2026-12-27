@@ -19,9 +19,10 @@ export async function legalPagesOpen(): Promise<boolean> {
 
   const hdrs = await headers();
   const host = hdrs.get("x-forwarded-host") || hdrs.get("host");
-  const mapped = parseTenantHostMap(process.env.TENANT_HOST_MAP)[
-    host?.split(":")[0].toLowerCase().trim() ?? ""
-  ];
+  const name = host?.split(":")[0].toLowerCase().trim() ?? "";
+  const map = parseTenantHostMap(process.env.TENANT_HOST_MAP);
+  // As in the middleware, an address in the list counts with and without "www.".
+  const mapped = map[name] ?? map[name.replace(/^www\./, "")];
   if (mapped && mapped !== LEGAL_TENANT) return false;
   const all = await db
     .select({ slug: tenants.slug, customDomain: tenants.customDomain })

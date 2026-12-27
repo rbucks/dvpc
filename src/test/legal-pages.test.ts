@@ -150,11 +150,17 @@ describe("other schools", () => {
     for (const tenant of [other, ours]) expect(await home(tenant)).not.toMatch(LINKS);
   });
 
-  it("get none on a host that TENANT_HOST_MAP gives to them", async () => {
-    vi.stubEnv("TENANT_HOST_MAP", "mapped.example=other");
-    from("mapped.example");
-    expect(await both()).toEqual([null, null]);
-  });
+  it.each(["mapped.example", "www.mapped.example"])(
+    "get none on a host that TENANT_HOST_MAP gives to them as %s",
+    async (listed) => {
+      vi.stubEnv("TENANT_HOST_MAP", `${listed}=other`);
+      for (const host of ["mapped.example", "www.mapped.example"]) {
+        from(host);
+        expect(await both()).toEqual([null, null]);
+        expect(await home()).not.toMatch(LINKS);
+      }
+    }
+  );
 
   it("get none on a site whose own homepage is another school's", async () => {
     vi.stubEnv("DEFAULT_TENANT_SLUG", "other");
