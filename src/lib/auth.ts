@@ -19,6 +19,7 @@ import { cleanName, MAX_NAME_LENGTH } from "@/lib/domain/names";
 import { parseOptionalPhone } from "@/lib/domain/phone";
 import { safeNextPath } from "@/lib/domain/safe-next";
 import { SCHOOL_NOT_LISTED } from "@/lib/domain/schools";
+import { keepLostAccess, noteLostAccess, withLostAccess } from "@/lib/lost-access";
 import { clearPhone, deletePhoneCodes, NO_PHONE } from "@/lib/phone-lock";
 import { isListedSchool } from "@/lib/schools";
 import { authSecret, setting } from "@/lib/settings";
@@ -33,6 +34,7 @@ import { trustedOriginsFor } from "@/lib/trusted-origins";
  */
 async function revokeAllAccess(userId: string): Promise<void> {
   await db.transaction(async (tx) => {
+    await noteLostAccess(tx, userId);
     await tx.delete(schema.session).where(eq(schema.session.userId, userId));
     await tx.delete(schema.account).where(eq(schema.account.userId, userId));
     await tx.delete(schema.session).where(eq(schema.session.userId, userId));
@@ -200,7 +202,18 @@ export const auth = betterAuth({
   hooks: { before: checkRequest },
   databaseHooks: {
     session: {
-      create: { before: async (_session, ctx) => mayCreateSession(ctx?.path) },
+      create: {
+        before: async (_session, ctx) => mayCreateSession(ctx?.path),
+        after: async (session) => keepLostAccess(session),
+      },
+    },
+    account: {
+      delete: {
+        // The magic-link plugin removes an unverified account's password by itself.
+        before: async (account, ctx) => {
+          if (ctx?.path === MAGIC_LINK_PATH) await noteLostAccess(db, account.userId);
+        },
+      },
     },
     user: {
       create: {
@@ -378,6 +391,8 @@ export const auth = betterAuth({
 
 const handle = auth.handler;
 auth.handler = (request) =>
-  reportSignUpEmail(request, () => withPasswordProof(() => handle(request)));
+  reportSignUpEmail(request, () =>
+    withPasswordProof(() => withLostAccess(() => handle(request)))
+  );
 
 export type AuthSession = typeof auth.$Infer.Session;

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Anton, Archivo, Archivo_Narrow } from "next/font/google";
+import { LostAccessNotice } from "@/components/LostAccessNotice";
+import { getLostAccess } from "@/lib/session";
 import "./globals.css";
 
 const anton = Anton({
@@ -33,17 +35,21 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const lost = await getLostAccess();
   return (
     <html
       lang="en"
       className={`${anton.variable} ${archivo.variable} ${archivoNarrow.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        {lost && <LostAccessNotice {...lost} />}
+        {children}
+      </body>
     </html>
   );
 }

@@ -20,6 +20,7 @@ import {
   isValidTenantSlug,
   matchTenantSlugByCustomDomain,
 } from "@/lib/domain/tenant";
+import { findLostAccess } from "@/lib/lost-access";
 import { PHONE_CODES_ON } from "@/lib/phone-codes";
 import { grantTenantAdmin, type Tx } from "@/lib/tenant-admins";
 
@@ -76,6 +77,15 @@ export async function getCaller(): Promise<Caller | null> {
   await bindPendingInvitesForUser(row);
 
   return { user: row, sessionId };
+}
+
+/** For the notice above every page: what the link that opened this session removed. */
+export async function getLostAccess() {
+  const session = await getServerSession();
+  if (!session) return null;
+  // A page must open without the notice if this fails.
+  const lost = await findLostAccess(session.session).catch(() => null);
+  return lost && { email: session.user.email, ...lost };
 }
 
 /** Addresses are stored and compared in this form everywhere. */
