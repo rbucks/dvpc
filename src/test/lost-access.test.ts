@@ -12,6 +12,12 @@ vi.mock("next/font/google", () => {
   return { Anton: font, Archivo: font, Archivo_Narrow: font };
 });
 
+const page = vi.hoisted(() => ({ path: "/" }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  usePathname: () => page.path,
+}));
+
 type Visitor = { cookie: string } | null;
 const PHONE = "+19255550142";
 const NEW_PASSWORD = "the-owner-chose-this";
@@ -116,6 +122,14 @@ it("the way to a new password works, and the notice then ends", async () => {
   const back = await signIn(email, NEW_PASSWORD);
   expect(back.status).toBe(200);
   expect(await notice(back)).toBe("");
+});
+
+it("does not offer the link on the page that the link opens", async () => {
+  const { visitor } = await open((await newAccount(PHONE)).link);
+  page.path = "/reset-password";
+  expect(await notice(visitor)).toBe("");
+  page.path = "/";
+  expect(await notice(visitor)).toContain(SIGNED_IN);
 });
 
 it("stops speaking of each thing once it is back", async () => {

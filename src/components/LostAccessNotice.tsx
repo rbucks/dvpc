@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 
 interface LostAccessNoticeProps {
@@ -26,6 +27,9 @@ export function LostAccessNotice({ email, password, phone }: LostAccessNoticePro
     setState("idle");
     setError(res?.error?.message || "Could not send the link. Please try again.");
   }
+
+  // The link leads to this page, where the password is being set.
+  if (usePathname() === "/reset-password") return null;
 
   const what =
     password && phone ? "password and phone number" : password ? "password" : "phone number";
