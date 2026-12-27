@@ -345,6 +345,23 @@ They reload the page and can open the deck and score the team again. **The score
 - **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the 4CD homepage FAQ; re-export static `.jpg`/`.png` renders if you change dates).
 - **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — update team/judge lists in the HTML templates and run `public/print/render.sh` if you need printed handouts for the Diablo Room.
 
+### The privacy and terms pages
+
+`/privacy` and `/terms` are written for 4CD only. On another school's domain they give "not found", and no other school's homepage links to them.
+
+The texts are in `src/content/privacy.ts` and `src/content/terms.ts`. Each still has open questions in square brackets, such as `[Q8: under 18]`, and `[Q1]` where the date goes. **While one bracket is left in either page, or a date is missing, both pages give "not found" and nothing links to them.** There is no other switch.
+
+To finish them:
+
+1. Replace each mark with its sentence, in both files. `[Q8: under 18]` is in both. If a point needs no text, delete the mark. For law and liability, `[Q6: law and liability]`, that leaves the subject out.
+2. Leave the rest of the file as it is, above all the first and last line of the text with their `` ` `` signs. Don't use that sign, a backslash or `${` in a sentence. A link is written `[words](/address)`.
+3. Last, replace `[Q1]` in both files with the day of publication, written like `January 5, 2027`. A date that doesn't exist, or is written another way, keeps the pages closed.
+4. Read both pages on your own computer first: run `pnpm dev` and open `/privacy?draft=1` and `/terms?draft=1`. They also show what is still open. This works only there. On a deployed site, previews included, `?draft=1` does nothing.
+
+When the last mark and both dates are in, the pages open by themselves with the next deployment, and the footer of 4CD's homepage links to both. **On the branch that Vercel publishes, a push is that deployment,** so push the last change only when everything has been read. Then open both pages and the footer links on the live site. To close the pages again, put a mark such as `[closed]` into either text and push.
+
+If the app changes what it collects, who can see it or which companies it uses, change the privacy page with it, and both dates.
+
 ---
 
 ## 6. Onboarding Additional Schools (Multi-Tenant)
