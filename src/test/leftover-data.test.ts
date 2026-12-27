@@ -5,7 +5,8 @@ import { db, eq, makeTenant, s } from "./helpers";
 
 /*
  * The statements of "Leftover data from earlier versions" in RUNBOOK.md, section 7, run as
- * they are written there. The owner runs them on the live database.
+ * they are written there. The owner runs them on the live database, reads the counts, and
+ * only then types COMMIT or ROLLBACK.
  */
 const section = fs
   .readFileSync("RUNBOOK.md", "utf8")
@@ -17,10 +18,11 @@ const [count, cities, texts, codes, marks, numbers] = blocks;
 const run = async (block: string) =>
   [await db.execute(sql.raw(block))].flat() as unknown as { command: string; rows: Record<string, string>[] }[];
 const counts = async () => (await run(count))[0].rows.map((r) => Number(r.how_many));
-/** The numbers a clearing step shows before and after. */
-async function clear(block: string) {
-  const results = await run(block);
-  expect(results.map((r) => r.command)).toEqual(["BEGIN", "SELECT", expect.stringMatching(/UPDATE|DELETE/), "SELECT", "COMMIT"]);
+/** The numbers a clearing step shows before and after, once it is ended with `end`. */
+async function clear(block: string, end: "COMMIT" | "ROLLBACK" = "COMMIT") {
+  // In one go, because the pool may give the next statement another connection.
+  const results = await run(`${block}${end};`);
+  expect(results.map((r) => r.command)).toEqual(["BEGIN", "SELECT", expect.stringMatching(/UPDATE|DELETE/), "SELECT", end]);
   return [results[1], results[3]].map((r) => Object.values(r.rows[0]).map(Number));
 }
 const everything = async () => ({
@@ -62,7 +64,13 @@ async function leftovers() {
   ]);
 }
 
-it("has a count and five clearing steps", () => expect(blocks).toHaveLength(6));
+it("has a count and five clearing steps, none of which saves by itself", () => {
+  expect(blocks).toHaveLength(6);
+  for (const step of blocks.slice(1)) {
+    expect(step).toMatch(/^BEGIN;\n/);
+    expect(step).not.toMatch(/COMMIT|\bEND\b/);
+  }
+});
 
 describe("with leftovers", () => {
   beforeEach(leftovers);
@@ -70,6 +78,14 @@ describe("with leftovers", () => {
   it("counts each and shows nothing personal", async () => {
     expect(await counts()).toEqual([2, 3, 2, 1, 2, 2, 1]);
     expect(JSON.stringify((await run(count))[0].rows)).not.toMatch(/\+1925|Concord|@/);
+  });
+
+  it("shows the same counts but changes nothing when it ends with ROLLBACK", async () => {
+    const before = await everything();
+    for (const [step, shown] of [[cities, [2]], [texts, [2]], [codes, [2]], [marks, [3]], [numbers, [3, 2]]] as const) {
+      expect(await clear(step, "ROLLBACK")).toEqual([shown, shown.map(() => 0)]);
+      expect(await everything()).toEqual(before);
+    }
   });
 
   it("clears each on its own and changes nothing else", async () => {

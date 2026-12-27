@@ -299,7 +299,7 @@ When production gets a new version, merge it into `rehearsal` too. Migrate the p
 
 **If a judge or screener recused from a team by mistake**
 
-The site cannot undo it. Whoever runs the database can, in Neon's SQL Editor for the production database. First list the recusals of the active cycle:
+The site cannot undo it. Whoever runs the database can. Do "Connect to a database" in section 7 for production, and open `psql -P pager=off "${DB:?}"`. First list the recusals of the active cycle:
 
 ```sql
 SELECT 'judge' AS recused_as, r.id, a.business_name, u.name, u.email, r.reason
@@ -318,15 +318,19 @@ ORDER BY 3, 5, 1;
 
 Someone who recused in both roles has two rows for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person, then copy the `id` of the row.
 
-**Recused as a judge:** delete that row. It must say that **one** row was deleted.
+Each block below makes the change but **saves nothing until you type `COMMIT;`**. Paste it, read its last line, and run the list above again: the row must be gone, and all others still there. If so, type `COMMIT;`. It answers `COMMIT`, and the change is saved. If anything is different, or you see `ERROR`, type `ROLLBACK;`. It answers `ROLLBACK`, and nothing was changed. Don't leave it open, because the site can wait for it. Closing the window before `COMMIT;` undoes it.
+
+**Recused as a judge:** delete that row. The last line must be `DELETE 1`.
 
 ```sql
+BEGIN;
 DELETE FROM judge_recusals WHERE id = '<id from the list>';
 ```
 
-**Recused as a screener:** put the assignment back. This ends the recusal for the final too, and removes the note about a final score it had deleted. It must say that **one** row was updated.
+**Recused as a screener:** put the assignment back. This ends the recusal for the final too, and removes the note about a final score it had deleted. The last line must be `UPDATE 1`.
 
 ```sql
+BEGIN;
 WITH chosen AS (SELECT '<id from the list>'::text AS id),
 note AS (DELETE FROM judge_recusals r USING chosen WHERE r.id = 'jr_screening_' || chosen.id)
 UPDATE screening_assignments s SET status = 'assigned', recusal_reason = NULL
@@ -433,7 +437,7 @@ Do this first in every Terminal window you use for a database. The commands are 
 
 After "STOP" the address is forgotten, so go back to 2. The commands in this runbook say `"${DB:?}"` and not `"$DB"`: when there is no address, they stop with `DB: parameter not set`. With an empty address, `db:migrate` would quietly use a database on your own computer and could report success.
 
-To run a query from this runbook, open `psql -P pager=off "${DB:?}"`, paste the query, press Return, and leave with `\q`. Neon's SQL Editor works too.
+To run a query from this runbook, open `psql -P pager=off "${DB:?}"`, paste the query, press Return, and leave with `\q`. Neon's SQL Editor works too, but not for a block that starts with `BEGIN;`: that one waits for your answer in the same window.
 
 ### Make a backup
 
@@ -626,7 +630,12 @@ Write the numbers down. Where it says 0, there is nothing to clear. If all but r
 
 **Then make a backup** ("Make a backup" above). Leave `psql` with `\q` first, and open it again afterwards. Without "dump complete", stop.
 
-**Then clear, one block at a time.** Each block counts, clears, counts again and saves, in one transaction, and changes nothing else. The first count must be the one you wrote down, the second must be 0, and the last line must be `COMMIT`. After `ERROR` or `ROLLBACK`, nothing was changed. If the first count is a surprise, or nothing happens for a minute, stop. Press Ctrl+C and close the window; what was not committed is undone.
+**Then clear, one block at a time,** in that `psql` window and not in Neon's SQL Editor. A block counts, clears and counts again, and changes nothing else. **Nothing is saved until you type `COMMIT;`.** So paste the block and read the two counts first. The first must be the number you wrote down, the second must be 0.
+
+- **Both are right:** type `COMMIT;` and press Return. It answers `COMMIT`, and now it is saved for good. If it answers `ROLLBACK`, there was an error before it and nothing was changed.
+- **Anything is different, or you see `ERROR`:** type `ROLLBACK;` and press Return. It answers `ROLLBACK`, and everything is as it was. Then find out why before you go on.
+
+Don't leave a block open: until you type one of the two, people who save something on the site can have to wait. The prompt shows it with a star, `=*#`. Finish one block before you paste the next. Closing the window before `COMMIT;` undoes the block. If nothing happens for a minute, press Ctrl+C and type `ROLLBACK;`. If the connection breaks before `COMMIT;` has answered, run the first count again to see whether it was saved.
 
 **a. Cities.** Row 1.
 
@@ -635,8 +644,9 @@ BEGIN;
 SELECT count(*) AS cities_before FROM "user" WHERE city IS NOT NULL;
 UPDATE "user" SET city = NULL WHERE city IS NOT NULL;
 SELECT count(*) AS cities_after FROM "user" WHERE city IS NOT NULL;
-COMMIT;
 ```
+
+`cities_before` must be row 1, `cities_after` 0. Then type `COMMIT;`, otherwise `ROLLBACK;`.
 
 After going back to an older version, people see an empty city field and can fill it in again. Nothing else there needs a city.
 
@@ -647,8 +657,9 @@ BEGIN;
 SELECT count(*) AS texts_before FROM communication_logs WHERE channel = 'sms';
 DELETE FROM communication_logs WHERE channel = 'sms';
 SELECT count(*) AS texts_after FROM communication_logs WHERE channel = 'sms';
-COMMIT;
 ```
+
+`texts_before` must be row 6, `texts_after` 0. Then type `COMMIT;`, otherwise `ROLLBACK;`.
 
 An older version only lists them in **Settings & Logs**, so there the list is shorter.
 
@@ -659,8 +670,9 @@ BEGIN;
 SELECT count(*) AS codes_before FROM phone_verifications;
 DELETE FROM phone_verifications;
 SELECT count(*) AS codes_after FROM phone_verifications;
-COMMIT;
 ```
+
+`codes_before` must be row 5, `codes_after` 0. Then type `COMMIT;`, otherwise `ROLLBACK;`.
 
 An older version makes a new record whenever someone asks for a code. It does not miss the old ones.
 
@@ -675,8 +687,9 @@ BEGIN;
 SELECT count(*) AS marks_before FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
 UPDATE "user" SET phone_number_verified = false, phone_verified_at = NULL WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
 SELECT count(*) AS marks_after FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
-COMMIT;
 ```
+
+`marks_before` must be row 2, `marks_after` 0. Then type `COMMIT;`, otherwise `ROLLBACK;`.
 
 **This one matters after going back.** A version from before codes were turned off refuses to create or change an application without the mark. Everybody would need a new code, also those who once had one, and without working `TWILIO_` settings no code arrives. Unticking "Require SMS OTP phone verification before applying" for every school, as "Going back to an older version" says, avoids that. People who signed up since codes were turned off have no mark anyway, so you must untick it either way.
 
@@ -687,8 +700,9 @@ BEGIN;
 SELECT count(*) AS marks_before, count(phone_number) AS numbers_before FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
 UPDATE "user" SET phone_number = NULL, phone_number_verified = false, phone_verified_at = NULL WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
 SELECT count(*) AS marks_after, count(phone_number) AS numbers_after FROM "user" WHERE phone_number_verified OR phone_verified_at IS NOT NULL;
-COMMIT;
 ```
+
+`marks_before` must be row 2 and `numbers_before` row 3, both `after` counts 0. Then type `COMMIT;`, otherwise `ROLLBACK;`.
 
 After going back it has the same effect as step d, and the number has to be typed again too. The older version and this one both show those applicants to organizers without a number.
 

@@ -356,9 +356,12 @@ async function runbook() {
     screener: only("UPDATE screening_assignments"),
   };
 }
-async function undo(role: "judge" | "screener", id: string) {
-  const { rowCount } = await db.execute(sql.raw((await runbook())[role].replace("<id from the list>", id)));
-  expect(rowCount).toBe(1);
+/** Runs a change as it is written there, and then the COMMIT or ROLLBACK that is typed by hand. */
+async function undo(role: "judge" | "screener", id: string, end: "COMMIT" | "ROLLBACK" = "COMMIT") {
+  const block = (await runbook())[role].replace("<id from the list>", id);
+  const results = (await db.execute(sql.raw(`${block}${end};`))) as unknown as { command: string; rowCount: number | null }[];
+  expect(results.map((r) => r.command)).toEqual(["BEGIN", role === "judge" ? "DELETE" : "UPDATE", end]);
+  expect(results[1].rowCount).toBe(1);
 }
 async function listed() {
   const query = (await runbook()).list.replaceAll("'4cd'", `'${p.tenant}'`);
@@ -392,6 +395,9 @@ describe("undoing a mistaken recusal as the runbook says", () => {
     expect(both.map((r) => [r.recused_as, r.reason])).toEqual([["judge", "said as a judge"], ["screener", REASON]]);
     // The reason they gave as a judge comes first while both hold.
     expect((await shown(ann))[0][0]).toMatchObject({ recusalReason: "said as a judge", recusedAsScreener: false });
+    // Until COMMIT is typed, nothing is saved.
+    for (const { recused_as, id } of both) await undo(recused_as, id, "ROLLBACK");
+    expect(await listed()).toEqual(both);
     await undo(first, both.find((r) => r.recused_as === first)!.id);
     expect((await save(ann, alpha)).status).toBe(400);
     expect(await open(ann, "Alpha")).toBe(403);
