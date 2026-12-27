@@ -378,7 +378,7 @@ Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate`
 
 While Vercel publishes a branch, **a push to it goes live at once,** and new code on the old database fails. So the database always comes first. For the preview database, use the same steps with its own direct URL.
 
-**Start every window in the project folder.** A new Terminal window opens somewhere else. Type `cd` and a space, drag the project's folder from the Finder into the window, and press Return:
+**Start every window in the project folder,** except for the owner's commands, which need the folder of the last release ("The owner's commands" below). A new Terminal window opens somewhere else. Type `cd` and a space, drag the project's folder from the Finder into the window, and press Return:
 
 ```bash
 cd <project folder>
@@ -441,9 +441,9 @@ The file holds applicants' personal details and sign-in data, and this repositor
 
 **When:** not during judging or voting, and not just before a deadline. While a command saves, saving on the site can wait up to about 10 seconds.
 
-**Which database is the live one?** The first line of each command shows a name, such as `ep-cool-name`. It is the first part of the database's host name. To compare it, open Settings → Environment Variables in Vercel and look at `DATABASE_URL` for **Production**: the name is what stands after the `@`, up to the first dot, without `-pooler`. Write down only this name, because the rest is secret. If Vercel doesn't show the value, open the production database in Neon and choose **Connect**: its address has the same name. That is the live one only if `DATABASE_URL` in Vercel was set from it last. If you aren't sure, change nothing. After changing `DATABASE_URL`, write down the new name.
+**Which database is the live one?** The first line of each command shows a name in two parts, such as `ep-cool-name/neondb`: the first part of the host, and the database on it. Two databases can share the first part, so **compare both**. To do that, open Settings → Environment Variables in Vercel and look at `DATABASE_URL` for **Production**: the first part stands after the `@`, up to the first dot, without `-pooler`. The second stands after the slash that follows the host, up to the question mark. Write down only these two parts, such as `ep-cool-name/neondb`, because the rest is secret. If Vercel doesn't show the value, open the production database in Neon and choose **Connect**: its address has the same two parts. That is the live one only if `DATABASE_URL` in Vercel was set from it last. If you aren't sure, change nothing. After changing `DATABASE_URL`, write down the new name.
 
-1. **It shows which database it is:** its name, the schools and the number of accounts and entries. Compare the name with the live one. A copy has the same schools and nearly the same numbers.
+1. **It shows which database it is:** its name, the schools and the number of accounts and entries. Compare both parts of the name with the live one. A copy has the same schools and nearly the same numbers.
 2. **It asks who it is about:** `Whose address?` **Wait for this question,** then paste the address and press Return. Never put an address into the command itself or paste it when no question waits: Terminal could run a part of it as a command.
 3. **It shows the address it read.** If it says `LOOK CLOSELY`, the address has a character that is not an ordinary one, and it says which and where. It may only look like the right address. If you didn't expect that, stop with Ctrl+C and ask the developer.
 4. **It shows** what it found and what it would change. Nothing is locked while you read, and you can take your time.
@@ -854,12 +854,12 @@ It asks for the address ("The owner's commands" in section 7) and shows the acco
 3. Go on only when the code for this request comes back. It proves that they can read mail at that address, whichever address they answer from.
 
 - **The account is `NOT CONFIRMED`.** Someone may have mistyped their address at sign-up, and then the account and entry belong to someone else than the mailbox. If there is an entry with a phone number, **call it first** and ask whose it is. If it isn't theirs, stop. Then ask the holder of the address to use **Forgot password?** on the site. That confirms the address and clears the phone number, so it can't come before the call. Look the person up again, and only then go on.
-- **The person can't read that address any more.** Write to it all the same, with the letter "To an address that someone says they lost" below. **The letter with the code is not for this case:** it says that nothing happens without the code. If you have sent that one already, send this one too, and count the week from it. **Wait a week, and send the same letter again the day before you do it.** If someone objects, stop. From then on only in person. If nobody does, one of the first two of these must fit as well:
-  - Call the phone number on the account, not one they send you now, and ask whether the request is theirs. Someone who got into the account could have changed that number, so ask something about their entry too.
-  - They come to the college in person, to someone who knows them.
-  - They can still sign in. **This is not enough alone,** because someone who only has the password can do it too. It can add to one of the two above: send a new code to the address they write from, and ask them to add it to their name on the account page. You see the name when you look them up. Afterwards they take it out again.
-  - Neither of the first two works: change, send and delete nothing. Say so kindly.
-- **Finalists and winners, screeners, judges, organizers and super-admins** who lost their address: only in person, or on a number the college already had. The week and both letters count for them too.
+- **The person can't read that address any more.** This is the same for everyone, applicant or judge. An account's phone number, what someone knows about an entry and being able to sign in prove nothing here, because someone who got into the account has all three.
+  1. Write to the address all the same, with the letter "To an address that someone says they lost" below. **The letter with the code is not for this case:** it says that nothing happens without the code. If you have sent that one already, send this one too, and say in it that it replaces the other. The week starts with this letter, and `<day>` in it is a week later.
+  2. **Send the same letter again the day before `<day>`.**
+  3. If someone objects, stop. From then on only in person.
+  4. If nobody does, make sure who it is: **only in person, with someone at the college who knows them, or on a number the college already had.** Ask there whether the request is theirs, and to which address the answer goes. A new address for the account must be the one in your letters.
+  5. Do what was asked **the day after `<day>` at the earliest.** If step 4 isn't possible, change, send and delete nothing. Say so kindly.
 - **A team member without an account** can ask what the site holds about them, to have it corrected, and to be taken out: their name, email address and college in the team's list, and emails to them in the log. Send the code to the address in that list. They can't get the rest of the entry or have it deleted: that is the applicant's. If the address in the list was wrong, ask the applicant.
 
 **Never ask for an ID document by email,** and never for a password. If someone sends an ID, delete it.
@@ -914,7 +914,7 @@ What the privacy page lists, line by line:
 
 3. Get the PDFs. The current decks open from **Applications → Inspect**; save them into `~/pitch-requests`. Replaced ones are still in the store: "The decks in the store" below lists them, and you download them in Vercel. If the person changed their address earlier, their older emails are under the old one: make a second copy for that one.
 4. **Read the whole file before it goes out,** in TextEdit. `null` means that there is nothing. Nothing in it may be about someone else, apart from the team they entered. People can write names into any text.
-5. **Send it safely.** Put the files on the college's own file share, open to this one address only, so that the person must sign in or enter a code sent there. No link that opens for anyone, and no attachment. Write the day the link ends into the answer.
+5. **Send it safely.** Put the files on the college's own file share, open only to the address you checked, so that the person must sign in or enter a code sent there. No link that opens for anyone, and no attachment. Write the day the link ends into the answer. After a lost address, all of this goes to the address the person named in person or on the call, not to the lost one.
 6. **Delete it** as soon as they have it, and at the latest on that day: the share, and the copy and the PDFs in `~/pitch-requests` and in the browser's downloads. Empty the Trash. Only `requests.txt` stays.
 
 ### Deletion
@@ -994,9 +994,9 @@ read -rs "STORE?Paste the store's token, then press Return: "
 DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks
 ```
 
-`attached` is a current deck, `replaced` an older one. `not in the store` with a link that starts with `http` is a deck from an older version: delete that one in the old public store (section 8). To download a replaced deck, open its folder in the store in Vercel.
+`attached` is a current deck, `replaced` an older one. **Never delete a file marked STILL IN THE DATABASE.** Its entry still exists. `not in the store` with a link that starts with `http` is a deck from an older version. Without the mark, delete that one in the old public store (section 8). To download a replaced deck, open its folder in the store in Vercel.
 
-**Delete,** after step 3 of "Deletion". **Only with the database the site uses now.** A copy, such as a branch in Neon or a loaded backup, has the same entries, and this would delete the live site's decks. Compare the name in the first line with the live one ("The owner's commands" in section 7). It takes only files of entries that are gone from the database, and leaves all others alone. **This can't be undone,** and no backup holds the files:
+**Delete,** after step 3 of "Deletion". **Only with the database the site uses now.** A copy, such as a branch in Neon or a loaded backup, has the same entries, and this would delete the live site's decks. Compare both parts of the name in the first line with the live one ("The owner's commands" in section 7). It takes only files of entries that are gone from the database, and leaves all others alone. **This can't be undone,** and no backup holds the files:
 
 ```bash
 DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks delete
@@ -1004,13 +1004,13 @@ DATABASE_URL="${DB:?}" BLOB_READ_WRITE_TOKEN="${STORE:?}" pnpm db:owner decks de
 
 If it stops halfway, run it again. A deck can still open for about a minute. When it says `Done`, delete the list it names. If it says that no file was deleted because the files are gone already or this is another store, keep the list and check whose token you pasted. Then close the window, and take the token out of the connection again.
 
-**If it says `The list was made with another database`,** compare the name in the first line. If that isn't the live one, stop. If it is, the site has moved to another database since the deletion. Look the person up. If the entry is back, do the deletion again: that makes a new list, and `decks delete` works. If it is gone there too, run `decks` without `delete`, which still lists the files, replaced ones too. Open the folder of each deck in the store in Vercel and delete the file there. Don't change the list by hand.
+**If it says `The list was made with another database`,** compare both parts of the name in the first line. If that isn't the live one, stop. If it is, the site has moved to another database since the deletion. Look the person up. If the entry is back, do the deletion again: that makes a new list, and `decks delete` works. If it is gone there too, run `decks` without `delete`, which still lists the files, replaced ones too. Open the folder of each deck without the mark in the store in Vercel and delete the file there. **Never delete a file marked STILL IN THE DATABASE.** Don't change the list by hand.
 
-If the command can't read the store, open the folder of each deck on the list in `~/pitch-requests` in Vercel and delete the file there. Replaced decks then stay: say so in your answer.
+If the command can't read the store, use the list in `~/pitch-requests`. It has no marks, so look the person up first and leave out every entry that the look still shows: never delete a file of an entry that still exists. For the others, open the folder of each deck in Vercel and delete the file there. Replaced decks then stay: say so in your answer.
 
 ### Model answers
 
-Fill in what is in `< >`. Send each as a new message, the first two to the address on the account, and the results to the address you checked.
+Fill in what is in `< >`. Send each as a new message. The first two go to the address on the account, and the results to the address you checked. After a lost address, the results go to the one the person named in person or on the call.
 
 **We have your request** (within two business days):
 
@@ -1018,11 +1018,13 @@ Fill in what is in `< >`. Send each as a new message, the first two to the addre
 > we have your request to `<change your email address to <the new address> / get a copy of your data / delete your data>` for the 4CD Pitch Competition. To make sure that it is from you, please send us this code within a week: `<code>`. It is only for this request. We do nothing before that. If you didn't ask for this, please tell us.
 > `<your name>`
 
-**To an address that someone says they lost** (at the start of the week, and the same again the day before). `<day>` is the same in both, a week after the first:
+**To an address that someone says they lost** (at the start of the week, and the same again the day before `<day>`). `<day>` is the same in both, a week after the first letter:
 
 > Hello,
-> someone who says they can't read this address any more asked us to `<change the email address of the account to <the new address> / send a copy of the data / delete the data>` for the 4CD Pitch Competition. If that wasn't you, answer this email before `<day>`. Without an answer we may do it after that day.
+> someone who says they can't read this address any more asked us to `<change the email address of the account to <the new address> / send a copy of the data / delete the data>` for the 4CD Pitch Competition. If that wasn't you, answer this email before `<day>`. Without an answer we may do it after that day. `<This replaces our earlier message with the code.>`
 > `<your name>`
+
+The last sentence is only for when the letter with the code went first.
 
 **To someone who writes from another address,** because they can't read the old one, **or whose address has no account.** Both get the same words, so that nobody learns from you who has an account:
 
