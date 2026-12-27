@@ -37,7 +37,7 @@ Check each one before you start. Everything here runs in a terminal.
 | pnpm | 10.16 or a later 10 (tested with 10.25) | `pnpm --version` |
 | `pg_dump` and `psql` | the same major version as the Neon databases, or newer | `pg_dump --version`, `psql --version` |
 
-`pg_dump` refuses to copy a database that is newer than itself, and a computer that has had Postgres for a while often has an old one, such as 14. On a Mac, `brew install libpq` installs the current tools without touching a Postgres you already have. They are not found by themselves, so run this first in every terminal window you use for backups: `export PATH="$(brew --prefix libpq)/bin:$PATH"`.
+A computer that has had Postgres for a while often finds an old `pg_dump` first, such as 14, and that one refuses to copy a newer database. "Connect to a database" in section 7 has the way out.
 
 **Services**
 
@@ -46,16 +46,9 @@ Check each one before you start. Everything here runs in a terminal.
    - **Framework Preset** must be **Next.js** and the Node.js version 22. Vercel chose them by looking at `main`, which holds no app.
 2. **Databases.** Create **two** Neon Postgres databases: one for Production, one for Preview. A preview must never use the production database. Choose the same Postgres version for both. Each has two connection URLs, and you need both:
    - The **pooled** one (its host contains `-pooler`) is for the site: `DATABASE_URL` in Vercel.
-   - The **direct** one (switch **Connection pooling** off in the **Connect** window) is for every command you run on your own computer. Below it is called the direct URL.
+   - The **direct** one (switch **Connection pooling** off in the **Connect** window) is for every command you run on your own computer. Below it is called the direct URL. Never type it into a command: "Connect to a database" in section 7 reads it without showing or storing it.
 
-   Try a backup now, while there is nothing to lose. This must print the server's version and then `ok`:
-
-   ```bash
-   psql "<production direct URL>" -Atc "show server_version"
-   pg_dump --no-owner --no-acl "<production direct URL>" > /dev/null && echo ok
-   ```
-
-   If it says `server version mismatch`, your `pg_dump` is too old: see "Tools" above.
+   Try a backup now, while there is nothing to lose: do "Connect to a database" and "Make a backup" in section 7.
 3. **Email.** In Resend, add the domain you will send from, add the DNS records it shows, and wait until it says the domain is verified. Then create an API key. Leave the records for `www` and the bare domain alone.
 4. **Texts.** Nothing to do. The site sends no texts, and a phone number is optional. Codes by text were turned off in December 2026 because Twilio had too many requirements; `src/lib/phone-codes.ts` says more. Do not add any `TWILIO_` settings.
 5. **Private file store.** Follow "Set up" in section 8. The store must be **Private**.
@@ -82,13 +75,15 @@ Check each one before you start. Everything here runs in a terminal.
 
 **Database, then deployment**
 
-7. **Migrate before you deploy.** On your own computer, in a copy of this repo:
+7. **Migrate before you deploy.** On your own computer, in a copy of this repo, do "Connect to a database" in section 7 for the production database. Then, in the same window:
 
    ```bash
    pnpm install --frozen-lockfile
-   DATABASE_URL="<production direct URL>" pnpm db:migrate
-   DATABASE_URL="<production direct URL>" pnpm db:seed
+   DATABASE_URL="${DB:?}" pnpm db:migrate
+   DATABASE_URL="${DB:?}" pnpm db:seed
    ```
+
+   Step 5 of "Release a version" in section 7 says what success and failure of `db:migrate` look like.
 
    The seed must end with "Competition data is ready". It adds the 4CD school, the past winners and the 2027 cycle, which is **closed**. It gives nobody admin access. Running it again changes nothing that is already there. `db:seed:demo` is only for a developer's own computer and refuses any other database.
 
@@ -96,36 +91,18 @@ Check each one before you start. Everything here runs in a terminal.
 
 **First organizer**
 
-9. Sign up on that address with the organizer's email and open the link in the verification email. Then, on your own computer:
+9. Sign up on that address with the organizer's email and open the link in the verification email. Then, in a copy of this repo and connected to the production database (section 7):
 
    ```bash
-   DATABASE_URL="<production direct URL>" pnpm db:admin <organizer email>
+   DATABASE_URL="${DB:?}" pnpm db:admin <organizer email>
    ```
 
    It must say that the address "is now a super-admin and a 4CD admin". Anything else is an error that says what to do, and no access was given.
-10. Reload the site and open `/platform` and `/4cd/admin`. Then run the queries under "Check who has admin access" in section 7. Only people you expect may appear.
+10. Reload the site and open `/platform` and `/4cd/admin`. Then run the queries under "Who has admin access" in section 7. Only people you expect may appear.
 
 **Checks before the domain moves**
 
-11. **Backup and rollback.** There are two ways to get data back. Practise both once.
-    - **In Neon**, check how far back the database can be restored. Restore to a new branch and look at the data. This is the quickest way.
-    - **Your own copy**, before every migration and before the final. It holds applicants' personal details and sign-in data, and this repository is public, so it goes in a folder outside the project that only you can open:
-
-      ```bash
-      mkdir -p ~/pitch-backups && chmod 700 ~/pitch-backups
-      (umask 077; pg_dump --no-owner --no-acl "<production direct URL>" > ~/pitch-backups/backup.sql) && echo ok
-      ```
-
-      If it does not say `ok`, there is no backup. Use a new file name each time: even a backup that fails replaces a file with the same name. To load it, create a **new, empty** database in Neon, never the live one, and run:
-
-      ```bash
-      psql --single-transaction -v ON_ERROR_STOP=1 "<direct URL of the new database>" -f ~/pitch-backups/backup.sql && echo ok
-      psql "<direct URL of the new database>" -c "SELECT count(*) FROM applications"
-      ```
-
-      If anything goes wrong, nothing is loaded. Use a `psql` of the same version as the `pg_dump` that made the file, or newer. To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Everything saved after the backup is missing there. Delete practice copies.
-
-    If a deployment goes wrong, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Migrations do not need to be undone, but **do not roll back during judging**: section 7 says why.
+11. **Backup and rollback.** Practise both ways to get data back once: the restore in Neon, and your own copy. "Make a backup" and "Get data back" in section 7 have the steps. Then read "Going back to an older version" there. **Do not roll back during judging:** that part says why.
 12. **Email and files,** all on `https://<project>.vercel.app`.
     - Email: with an address at each college (their filters differ) and one Gmail address, sign up, open the verification link, use **Forgot password**, and send yourself a judge invite from the roster. Each must arrive within a few minutes, outside the spam folder. In Resend, check that each shows as delivered. "Email sent" in our console means only that Resend accepted it.
     - Files: do all of "Check that decks are private" in section 8. It needs an open application period; see step 18.
@@ -153,7 +130,7 @@ Do steps 13 and 14 on a quiet day. For a short time some visitors get the old pa
     2. In **Deployments**, find the deployment of `main` whose commit is the merge commit you wrote down. The newest one in the list can still be the old page. If there is none, use **Create Deployment** with `main`. Only then open its menu and choose **Promote to Production**. It is built again with the production settings.
     3. Check the homepage, `/login` and `/4cd/admin`. If something is wrong, or you promoted the wrong deployment, use **Instant Rollback**.
 
-    From now on **every merge or push to `main` goes live**. Keep the app's branch until this has worked. After an Instant Rollback, new pushes do not go live until you promote a deployment again.
+    From now on **every merge or push to `main` goes live**. Keep the app's branch until this has worked. After an Instant Rollback that is not so at first: see "Going back to an older version" in section 7.
 16. **Turn GitHub Pages off**, only after step 14 has passed twice and step 15 is done. In GitHub → Settings → Pages, choose **Deploy from a branch**, set the branch to `None` and save. No DNS record may still point at GitHub then: someone else could publish a page on the domain. After that, the files `CNAME` and `.nojekyll` can be deleted.
 
 **Open**
@@ -190,21 +167,21 @@ c. **Settings.** In Environment Variables, choose **Preview** and the branch `re
    | `DEFAULT_TENANT_SLUG` | `4cd` |
    | `BLOB_STORE_ID` | added by Vercel when a private store is connected for Preview (section 8). Use a separate store |
 
-d. **Database.** On your own computer. Read the URL twice: it must be the preview one.
+d. **Database.** On your own computer. Close every window that is connected to production, open a new one, and do "Connect to a database" in section 7 with the **preview** database's direct URL. Then:
 
    ```bash
-   DATABASE_URL="<preview direct URL>" pnpm db:migrate
-   DATABASE_URL="<preview direct URL>" pnpm db:seed
+   DATABASE_URL="${DB:?}" pnpm db:migrate
+   DATABASE_URL="${DB:?}" pnpm db:seed
    ```
 
    Then redeploy the branch, because settings only reach new deployments.
 
 e. **Let phones in.** Vercel normally asks visitors of a preview to sign in to Vercel, which stops judges, voters and emailed links. In Settings → **Deployment Protection** → **Deployment Protection Exceptions**, add the fixed address. The preview is then open to anyone who knows it. Remove the exception after the rehearsal.
 
-f. **Organizer.** Sign up on the fixed address, open the emailed link (it must open the same address), and run:
+f. **Organizer.** Sign up on the fixed address, open the emailed link (it must open the same address), and run, in a window connected to the preview database:
 
    ```bash
-   DATABASE_URL="<preview direct URL>" pnpm db:admin <organizer email>
+   DATABASE_URL="${DB:?}" pnpm db:admin <organizer email>
    ```
 
    The production admin command does nothing here: each database has its own accounts.
@@ -213,7 +190,7 @@ g. **Check before you invite anyone:** `/4cd/admin` shows none of the real appli
 
 h. **Test data.** In **Overview & Cycle**, set an opening date in the past and a deadline in the future, and set the phase to `open`. Enter at least four teams with made-up names, then invite two judges.
 
-When production gets a new version, merge it into `rehearsal` too, and migrate the preview database first.
+When production gets a new version, merge it into `rehearsal` too. Migrate the preview database first, connected to it as in step d.
 
 ---
 
@@ -294,7 +271,7 @@ When production gets a new version, merge it into `rehearsal` too, and migrate t
 
 **On the day, before doors open**
 
-4. Take a backup (section 1, step 11). Until the results are out, do not deploy, merge into `main`, migrate, change settings, or roll back (section 7 says why).
+4. Take a backup ("Make a backup" in section 7). Until the results are out, do not deploy, merge into `main`, migrate, change settings, or roll back (section 7 says why).
 5. In **Overview & Cycle**, set the phase to `final`. From then on finalists can no longer change their deck, confirm or withdraw.
 6. On the venue's network, have every judge sign in and open the first deck. Keep the decks on a laptop as well, in case the network fails.
 7. Show the vote QR code from **Deliberation & Results** on the big screen and scan it with a phone that uses mobile data.
@@ -389,17 +366,168 @@ Super-admins can open **`/platform`** to create new school tenants with:
 
 ---
 
-## 7. Production Database Migrations
+## 7. Production Database and Releases
 
-Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate` runs only the ones a database has not had yet. For every release that adds one:
+Migrations are in `drizzle/` and run in the order of their numbers. `db:migrate` runs only the ones a database has not had yet, all together: either all of them take effect or none.
 
-1. Take a backup (section 1, step 11).
-2. Run `DATABASE_URL="<production direct URL>" pnpm db:migrate`.
-3. **Then** deploy. New code on the old database fails for everyone.
+While Vercel publishes a branch, **a push to it goes live at once,** and new code on the old database fails. So the database always comes first. For the preview database, use the same steps with its own direct URL.
 
-Do the same for the preview database, with its own direct URL. (Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file.)
+(Developers: after changing `src/db/schema.ts`, `pnpm db:generate` writes the migration file. Before handing over a version, `pnpm test && pnpm typecheck && pnpm lint && pnpm build` must pass. Say in the notes below what a new migration adds, what to check, and what an older version does with it.)
 
-**Rolling back.** The older code runs on the new database, so a migration never has to be undone. That does not make rolling back harmless: the older code does not know the newer rules, and what it saves stays.
+### Connect to a database
+
+Do this first in every Terminal window you use for a database. The commands are for zsh, the shell in a Mac's Terminal. Paste one block at a time. Use a window for one database only, and **close it when you are done**, so that no later command can reach that database.
+
+1. Once on each Mac: `brew install libpq`. It installs current versions of `psql` and `pg_dump` without touching a Postgres you already have.
+2. In Neon, open the right database and choose **Connect**. Switch **Connection pooling** off and copy the address. Then run this and paste the address when it asks. Nothing shows while you paste, and the address does not end up in the shell's history.
+
+   ```bash
+   export PATH="$(brew --prefix libpq)/bin:$PATH"
+   read -rs "DB?Paste the direct URL, then press Return: "
+   ```
+
+3. Check it:
+
+   ```bash
+   case "$DB" in *-pooler*) echo "STOP: pooled address"; DB="";; postgres*@*) echo "right kind of address";; *) echo "STOP: not an address"; DB="";; esac
+   psql "${DB:?}" -Atc "SHOW server_version"; pg_dump --version
+   ```
+
+   You must see "right kind of address", then the server's version, then `pg_dump`'s. The first number of `pg_dump` must be the same or higher. If it is lower, `libpq` is not installed or the `export` line was not run in this window.
+
+After "STOP" the address is forgotten, so go back to 2. The commands in this runbook say `"${DB:?}"` and not `"$DB"`: when there is no address, they stop with `DB: parameter not set`. With an empty address, `db:migrate` would quietly use a database on your own computer and could report success.
+
+To run a query from this runbook, open `psql -P pager=off "${DB:?}"`, paste the query, press Return, and leave with `\q`. Neon's SQL Editor works too.
+
+### Make a backup
+
+In a window connected to the database:
+
+```bash
+mkdir -p ~/pitch-backups && chmod 700 ~/pitch-backups
+F=~/pitch-backups/backup-$(date +%Y%m%d-%H%M%S).sql
+(umask 077; pg_dump --no-owner --no-acl "${DB:?}" > "$F") && tail -5 "$F" | grep "dump complete" && ls -lh "$F"
+```
+
+You must see "PostgreSQL database dump complete" and a file that is not empty. **Without that line there is no backup,** even if there is a file. After `server version mismatch`, go back to "Connect to a database". The date and time in the name keep one backup from replacing another.
+
+The file holds applicants' personal details and sign-in data, and this repository is public. Leave it in that folder, which is outside the project and which only you can open.
+
+### Get data back
+
+A backup is only for lost or damaged data. A bad version of the site does not need one: see "Going back to an older version". Everything saved after the moment you go back to is missing in the restored database.
+
+- **In Neon,** check how far back the database can be restored. Restore to a new branch and look at the data. This is the quickest way.
+- **From your own copy.** Create a **new, empty** database in Neon, never the live one. Open a new window, do "Connect to a database" with the **new** database's direct URL, and load the file:
+
+  ```bash
+  ls ~/pitch-backups
+  F=~/pitch-backups/<name of the file>
+  psql --single-transaction -v ON_ERROR_STOP=1 "${DB:?}" -f "${F:?}" > /dev/null && echo ok
+  psql "${DB:?}" -c "SELECT count(*) FROM applications"
+  ```
+
+  If it does not say `ok`, nothing was loaded. `unrecognized configuration parameter "transaction_timeout"` means that the backup was made with version 17 tools or newer and the new database is older than 17. Create one of version 17 or later and load it there. Use a `psql` at least as new as the `pg_dump` that made the file.
+
+To make the site use the restored database, set `DATABASE_URL` in Vercel to its **pooled** URL and redeploy. Delete practice copies.
+
+### Release a version
+
+Choose a quiet moment, and never the time of judging. `<branch>` is the branch Vercel publishes: the app's branch until section 1, step 15, and `main` after that. `<commit>` is the short name of the version to release, such as `1a2b3c4`; whoever made the version gives it to you.
+
+**1. Get exactly that version.** One that is not pushed yet exists only on the computer where it was made, in any copy of the project there. (If it was made on another computer, have it pushed to a branch that Vercel does not publish, and run `git fetch origin` first.) In that copy, this makes a separate folder with only that version, where nobody else's work can slip in. Fill in the two names:
+
+```bash
+V=<commit>
+B=<branch>
+git worktree add --detach "../release-${V:?}" "$V" && cd "../release-$V" && pnpm install --frozen-lockfile
+```
+
+Then check it. Stay in this window and this folder until the end:
+
+```bash
+git log -1 --format="%h %s"
+test "$(git rev-parse HEAD)" = "$(git rev-parse "${V:?}")" && echo "right version"
+test -z "$(git status --short)" && echo "clean folder"
+```
+
+You must see your commit, "right version" and "clean folder". If one is missing, stop: the later steps would check and migrate something else. `invalid reference` in the first block means that this copy of the project does not have that version. A warning about ignored build scripts is normal.
+
+**2. Work out the number of migrations.**
+
+```bash
+git fetch origin
+git merge-base --is-ancestor "origin/${B:?}" HEAD && echo "contains the live version"
+echo "before: $(git ls-tree --name-only "origin/${B:?}" drizzle/ | grep -c "sql$")"
+echo "after: $(ls drizzle/*.sql | wc -l)"
+git diff --name-status "origin/${B:?}" HEAD -- "drizzle/*.sql"
+```
+
+You must see "contains the live version". **Before** is the number of migrations in the version on the branch, **after** the number in yours. Each file counts as one. The list at the end shows the new files, each with an `A`; read their notes below. If one has another letter, stop: a migration that has already run must never change.
+
+If before and after are the same, there is nothing to migrate: go to step 6.
+
+**3. Connect and check that it is the right database.** Do "Connect to a database" for production, in this window. Then:
+
+```bash
+psql "${DB:?}" -c "SELECT slug, custom_domain FROM tenants" -c 'SELECT count(*) AS accounts FROM "user"' -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
+```
+
+You must see the schools and about the number of accounts the live site has, and the **before** number of migrations. With the **after** number, they have already run: go to the check in step 5. A number in between means that some have run already; go on. With any other number, stop and find out why.
+
+**4. Make a backup,** as above. Without "dump complete", stop.
+
+**5. Migrate and check.**
+
+```bash
+DATABASE_URL="${DB:?}" pnpm db:migrate
+```
+
+- **Success** ends with `migrations applied successfully!`. A long `SECURITY WARNING` about SSL modes is harmless.
+- **Failure** ends with `Command failed with exit code 1`, usually without a reason.
+- **If nothing happens for more than a minute,** press Ctrl+C. Something else is probably holding a table, such as an unfinished change in an SQL window. Meanwhile pages of the live site can wait too.
+
+In every case, and above all after anything unclear, this check tells you where you are:
+
+```bash
+psql "${DB:?}" -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
+```
+
+| It says | Meaning | What to do |
+|---|---|---|
+| the **after** number | the change is made | Do the checks in the notes on the new migrations. |
+| the same number as in step 3 | nothing was changed, and the live site is as it was | Try once more. If it fails again, stop and do not push. |
+| it cannot connect | not known yet | Check the connection and run the check again. |
+
+Then open the live site, which still runs the older version: the homepage and `/signup` must work.
+
+**6. Push that same version.** First make sure that nothing has changed since step 1:
+
+```bash
+git log -1 --format="%h %s"
+test "$(git rev-parse HEAD)" = "$(git rev-parse "${V:?}")" && echo "right version"
+test -z "$(git status --short)" && echo "clean folder"
+```
+
+It must show the same commit, "right version" and "clean folder". Then:
+
+```bash
+git push origin "${V:?}:${B:?}"
+```
+
+This pushes that commit and nothing else, whatever other work there is on the computer. If git answers `rejected`, somebody has pushed in the meantime: stop, and never force it. If you release by merging a pull request instead, everything in it goes live, so its last commit must be the one you checked.
+
+**7. Look at the result.** When Vercel shows the deployment as **Ready**, open the homepage, sign in, and open `/account` and `/4cd/admin`. Do the checks in the notes. Then close the window. The extra folder can go: in the project, run `git worktree remove ../release-<commit>`.
+
+**If you pushed before migrating.** Whatever uses the new tables or columns fails; the notes say which pages. Pages that don't use them, often the homepage, still work, so Vercel's **Ready** does not show it. Do steps 3 to 5 now, in the folder of step 1. The database still has fewer migrations than **after**, and that is what you expect here; if you do step 2 only now, before and after are the same, because the branch already has the new version. The site then works again by itself, without a rollback or a new deployment. This holds for migrations that only add something, as all those below that change tables do; a note must say so if one is different. What people tried to save in between was not saved, so they must do it again.
+
+### Going back to an older version
+
+If a new version is bad, use **Instant Rollback** in Vercel. It needs an earlier working production deployment of this app, so it does not help with the very first one. Leave the database as it is: the older code runs on the new one, so a migration never has to be undone, and no stored data is lost. That does not make going back harmless. The older code does not know the newer rules, and what it saves stays.
+
+- **New pushes do not go live after an Instant Rollback,** until you promote a deployment in Vercel (**Deployments**, the deployment's menu, **Promote to Production**). The fixed version needs that too.
+- **Versions from before phone codes were turned off** (December 2026) ask applicants for a code again and refuse those without a confirmed number. Right after going back to one, untick "Require SMS OTP phone verification before applying" in **Settings & Logs** of **every** school.
+- **Colleges** can be filled in without the applicant seeing it: see the note on `0009` below.
 
 **Do not roll back during judging,** from the first judge's score until the results are out. Depending on how old the version is:
 
@@ -412,19 +540,21 @@ Do the same for the preview database, with its own direct URL. (Developers: afte
 - If another account opened a judge's invite, that judge can still score, and the score is left out without a notice.
 - Judges can change scores after the results are published.
 
-If the site breaks during judging, go on with the paper score sheets and fix the newest version. If judging has started on a version you must leave, take a backup first, and compare every score with the judges afterwards.
+If the site breaks during judging, go on with the paper score sheets and fix the newest version. If judging has started on a version you must leave, take a backup first ("Make a backup" above), and compare every score with the judges afterwards.
 
 At other times a short rollback is fine. Then fix the problem and deploy again, and look at what was saved in between.
 
+### Notes on each change
+
 **Phone codes turned off (December 2026).** No migration and no setting to change: a school's stored "require phone verification" value no longer does anything. Numbers already confirmed keep their mark in the database. Schools created earlier still have the old public text about codes stored. The site shows the new wording wherever that text was never edited, and leaves anything an organizer has changed alone. So after deploying, read the homepage once, and correct by hand any edited text that still mentions a code.
 
-**`0002_decision_email`** adds one empty column that records each decision email. Run it **before** deploying the code that uses it; the older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
+**`0002_decision_email`** adds one empty column that records each decision email. The older code keeps working with it. Existing entries are not changed: they show no email status, even if an email was sent or failed, and that email cannot be sent again from the console. For those, check **Settings & Logs**.
 
-**`0003_deck_uploads`** adds one empty table that holds permission to upload a deck until the upload is finished. Run it **before** deploying the code that uses it: without it, no deck can be uploaded. The older code ignores it. Existing entries and decks are not changed.
+**`0003_deck_uploads`** adds one empty table that holds permission to upload a deck until the upload is finished. Without it, no deck can be uploaded. The older code ignores it. Existing entries and decks are not changed.
 
-**`0004_invite_senders`** adds one empty column that records who sent each invite. Run it **before** deploying the code that uses it; the older code ignores it. No existing row is changed. Admins who have accepted keep their access, and existing judge and screener invites still work. An admin invite that was still pending has no recorded sender, so it **stops working**, both by its link and by signing up at that address. The roster marks it; invite the address again.
+**`0004_invite_senders`** adds one empty column that records who sent each invite. The older code ignores it. No existing row is changed. Admins who have accepted keep their access, and existing judge and screener invites still work. An admin invite that was still pending has no recorded sender, so it **stops working**, both by its link and by signing up at that address. The roster marks it; invite the address again.
 
-**`0005_judge_drafts`** adds one empty column for changes a judge saves after submitting. Run it **before** deploying the code that uses it; the older code ignores it. No existing score is changed. The older code turned a submitted score into a draft whenever the judge saved a draft, and overwrote the submitted numbers, so those cannot be brought back. They stay drafts: ask each judge listed here to submit again.
+**`0005_judge_drafts`** adds one empty column for changes a judge saves after submitting. The older code ignores it. No existing score is changed. The older code turned a submitted score into a draft whenever the judge saved a draft, and overwrote the submitted numbers, so those cannot be brought back. They stay drafts: ask each judge listed here to submit again.
 
 ```sql
 SELECT t.slug, a.business_name, u.email FROM judge_scores s
@@ -433,57 +563,38 @@ JOIN "user" u ON u.id = s.judge_user_id
 WHERE s.is_draft AND s.submitted_at IS NOT NULL;
 ```
 
-**`0006_removed_judges`** adds one column that keeps a removed judge's name with their scores, and fills it in for existing scores. Run it **before** deploying the code that uses it; the older code ignores it. No score is changed. Submitted scores of judges who were removed earlier count again, so look at the averages once more if a final is being judged. The one exception is a judge who is also an organizer and was already deleted from the roster as a judge: those scores stay out until you add them back as a judge, and the console lists them.
+**`0006_removed_judges`** adds one column that keeps a removed judge's name with their scores, and fills it in for existing scores. The older code ignores it. No score is changed. Submitted scores of judges who were removed earlier count again, so look at the averages once more if a final is being judged. The one exception is a judge who is also an organizer and was already deleted from the roster as a judge: those scores stay out until you add them back as a judge, and the console lists them.
 
-**`0007_judge_recusals`** adds one empty table for judges who step back from a team. Run it **before** deploying the code that uses it: without it, the judge page, the deliberation page and deck links fail. The older code ignores it.
+**`0007_judge_recusals`** adds one empty table for judges who step back from a team. Without it, the judge page, the deliberation page and deck links fail. The older code ignores it.
 
-**`0008_recusal_removed_score`** adds one empty column that records whether a judge's recusal deleted a submitted score. Run it **before** deploying the code that uses it: without it, the judge page and the deliberation page fail. The older code ignores it. For a recusal made before this, or by the older code, nobody knows whether it deleted a score; the console lists it and says so.
+**`0008_recusal_removed_score`** adds one empty column that records whether a judge's recusal deleted a submitted score. Without it, the judge page and the deliberation page fail. The older code ignores it. For a recusal made before this, or by the older code, nobody knows whether it deleted a score; the console lists it and says so.
 
-**`0009_school_list`** adds one table with the schools people choose from at sign-up, and puts in "4CD (Contra Costa Community College District)". Run it **before** deploying the code that uses it: without it, `/signup`, `/account` and `/platform` fail. The older code ignores it. No existing row is changed. It runs once, and neither `db:migrate` nor `db:seed` touches the list again, so changes made on `/platform` stay.
+**`0009_school_list`** adds one table with the schools people choose from at sign-up, and puts in "4CD (Contra Costa Community College District)". Without it, `/signup`, `/account` and `/platform` fail. The older code ignores it. No existing row is changed. It runs once, and neither `db:migrate` nor `db:seed` touches the list again, so changes made on `/platform` stay.
 
-**`0010_invite_email`** adds one empty column that records whether an invite's email went out. Run it **before** deploying the code that uses it: without it, **the pages of signed-in people fail**. The older code ignores it. Invites from before it show no email state.
-
-While Vercel publishes the app's branch, **a push to that branch goes live at once.** So do all of this before the push. The steps run `0009` and `0010` together:
-
-1. Get the version with these migrations onto your computer without pushing it, open its folder, and run `pnpm install --frozen-lockfile`. `ls drizzle/0009_school_list.sql drizzle/0010_invite_email.sql` must find both files.
-2. Copy the production **direct** URL from Neon and check that it is the right database:
-
-   ```bash
-   psql "<production direct URL>" -c "SELECT slug, custom_domain FROM tenants" -c 'SELECT count(*) AS accounts FROM "user"' -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
-   ```
-
-   You must see the schools and about the number of accounts the live site has, and **9** migrations, or 10 if `0009` has already run. With 11, both have run: go to step 5. With any other number, stop and find out why.
-3. Take a backup. It must say `ok`; without that there is no backup:
-
-   ```bash
-   mkdir -p ~/pitch-backups && chmod 700 ~/pitch-backups
-   (umask 077; pg_dump --no-owner --no-acl "<production direct URL>" > ~/pitch-backups/before-0010.sql) && echo ok
-   ```
-
-   The file holds personal details and sign-in data. Leave it in that folder, which is outside the project and which only you can open.
-4. Run the migrations, with the same URL:
-
-   ```bash
-   DATABASE_URL="<production direct URL>" pnpm db:migrate
-   ```
-
-5. Check it:
-
-   ```bash
-   psql "<production direct URL>" -c "SELECT name, sort_order, is_active FROM school_options" -c "SELECT count(*) AS migrations FROM drizzle.__drizzle_migrations"
-   ```
-
-   You must see the one 4CD entry, in use (`t`), and **11** migrations. Open the live site, still on the older version, and check that `/signup` and the homepage work.
-6. Push. When the deployment is **Ready**, open `/signup`: the school must be a dropdown with 4CD chosen. Then open `/account` and `/platform`, and the roster in the console.
-
-**To go back:** if step 4 fails, nothing was changed; do not push. After the push, use **Instant Rollback** in Vercel and leave the table and the column where they are. The backup is only for lost data (section 1, step 11). The older version fills in the application form's college from the account's school without showing it, so a new entry may get the 4CD name as its college. After a rollback, look for those and ask the teams to choose their college in the form:
+Check after migrating. You must see the one 4CD entry, in use (`t`):
 
 ```sql
-SELECT a.business_name, a.status, u.email FROM applications a JOIN "user" u ON u.id = a.lead_user_id
-WHERE a.college IN (SELECT name FROM school_options);
+SELECT name, sort_order, is_active FROM school_options;
 ```
 
-**Check who has admin access** after migration `0004`, before launch, and whenever an organizer leaves:
+Check after the push: `/signup` has a dropdown with 4CD chosen, and `/platform` opens for a super-admin.
+
+Versions before this one fill in the application form's college from the account's school without showing it, so an entry can have a college that the competition does not offer. Run this once after the release, and again after going back to such a version. It lists the entries whose college is not one of their competition's own. Ask those teams to choose their college in the form:
+
+```sql
+SELECT t.slug, a.business_name, a.status, a.college, u.email FROM applications a
+JOIN "user" u ON u.id = a.lead_user_id JOIN tenants t ON t.id = a.tenant_id
+WHERE a.college <> '' AND NOT t.colleges @> jsonb_build_array(jsonb_build_object('name', a.college))
+ORDER BY 1, 2;
+```
+
+An entry is also listed if the competition's own list of colleges has changed since.
+
+**`0010_invite_email`** adds one empty column that records whether an invite's email went out. Without it, **the pages of signed-in people fail**. The older code ignores it. Invites from before it show no email state. Check after the push: the roster in `/4cd/admin` opens.
+
+### Who has admin access
+
+Check this after migration `0004`, before launch, and whenever an organizer leaves:
 
 ```sql
 -- Everyone who is an admin of a school. Remove anyone you do not recognise.
@@ -503,8 +614,6 @@ WHERE r.user_id IS NULL ORDER BY 1, 2, 3;
 ```
 
 Super-admin is taken away in the database, not on the roster, so that does not cancel the invites the person sent. Remove those by hand from the last list.
-
-*(Verify `pnpm test && pnpm typecheck && pnpm lint && pnpm build` pass before deploying.)*
 
 ---
 
