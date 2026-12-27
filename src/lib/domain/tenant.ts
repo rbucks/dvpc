@@ -1,4 +1,4 @@
-import { PHONE_FAQ } from "@/lib/domain/retired-text";
+import { ENTRIES_ANSWER, OWNERSHIP_ANSWER, PHONE_FAQ } from "@/lib/domain/retired-text";
 
 export const RESERVED_TENANT_SLUGS = new Set([
   "api",
@@ -16,6 +16,8 @@ export const RESERVED_TENANT_SLUGS = new Set([
   "verify-phone",
   "invite",
   "platform",
+  "privacy",
+  "terms",
   "assets",
   "slides",
   "flyers",
@@ -444,8 +446,7 @@ export const DEFAULT_4CD_MARKETING_CONTENT: TenantMarketingContent = {
     },
     {
       question: "Can I submit more than one application?",
-      answer:
-        "Yes, you can submit multiple applications. You can pitch only once at the final, on your own or with a team. If more than one of your entries makes the top 10, choose one to present in your dashboard.",
+      answer: ENTRIES_ANSWER,
     },
     {
       question: "I entered a previous year. Can I compete again?",
@@ -464,8 +465,7 @@ export const DEFAULT_4CD_MARKETING_CONTENT: TenantMarketingContent = {
     },
     {
       question: "Do I keep ownership of my idea?",
-      answer:
-        "Yes. You retain 100% ownership of your venture, IP, and equity. The competition takes no equity, no fees, and no rights to your work. You grant us the right to use your name, logo, and pitch summary for promotional purposes only.",
+      answer: OWNERSHIP_ANSWER,
     },
     {
       question: "Is the final event open to the public?",

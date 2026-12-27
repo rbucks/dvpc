@@ -342,7 +342,7 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
             </div>
             <div className="date-cell">
               <div className="step">Screening</div>
-              <h3>{activeCycle.maxFinalists} teams advance</h3>
+              <h3>{activeCycle.maxFinalists} finalists</h3>
               <div className="when">
                 {activeCycle.finalistsAnnouncedAt
                   ? `Announced ${new Intl.DateTimeFormat("en-US", {
@@ -355,8 +355,9 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                   : "TBA"}
               </div>
               <p>
-                Two screeners score every application blindly on a 50-point
-                rubric. Top {activeCycle.maxFinalists} teams get two weeks of
+                Two screeners score every application on a 50-point rubric,
+                without seeing each other&apos;s scores. The organizers choose the
+                finalists with those scores in view. Finalists get two weeks of
                 mentoring.
               </p>
             </div>
@@ -627,13 +628,21 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                 <li>
                   <div className="who">Screening</div>
                   <div className="what">
-                    Blind review; two reviewers per entry
+                    Two screeners per entry. They don&apos;t see each other&apos;s
+                    scores
                   </div>
                 </li>
                 <li>
                   <div className="who">The final</div>
                   <div className="what">
-                    Top {activeCycle?.maxFinalists ?? 10} finalists, scored live
+                    {activeCycle?.maxFinalists ?? 10} finalists, scored live
+                  </div>
+                </li>
+                <li>
+                  <div className="who">Finalists and winners</div>
+                  <div className="what">
+                    The organizers choose the finalists with the screeners&apos;
+                    scores in view, and make the final decision on all winners
                   </div>
                 </li>
                 <li>
@@ -671,7 +680,8 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                 All {activeCycle.maxFinalists} finalists start the final at
                 zero.
               </strong>{" "}
-              Screening scores decide who advances and do not carry over.
+              The organizers choose the finalists with the screening scores in view.
+              Those scores do not carry over.
             </p>
 
             <div className="rules-strip">
@@ -717,8 +727,9 @@ export async function MarketingSite({ tenant }: { tenant: TenantRow }) {
                 </div>
               </div>
               <div className="rubric-who">
-                <strong>All applicants</strong> Blind review of description and
-                PDF deck (up to {activeCycle.maxSlides} slides).
+                <strong>All applicants</strong> Review of description and PDF deck
+                (up to {activeCycle.maxSlides} slides). Screeners don&apos;t see each
+                other&apos;s scores.
               </div>
               <table>
                 <thead>

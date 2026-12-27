@@ -286,7 +286,7 @@ const TIMELINE_2027: CycleTimelineItem[] = [
     subLabel: "Finalists named",
     title: "Finalists announced",
     description:
-      "Two screeners review each application. The 10 teams with the highest scores advance and submit a final deck. They can also submit an optional one-minute public YouTube video.",
+      "Two screeners review each application. The organizers choose the 10 finalists with those scores in view. Finalists submit a final deck. They can also submit an optional one-minute public YouTube video.",
   },
   {
     dateLabel: "Nov 5 → 19",

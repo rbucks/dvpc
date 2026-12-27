@@ -1,6 +1,6 @@
 # The 4CD Pitch Competition — Multi-Tenant Web App
 
-A unified, multi-tenant **Next.js 15 (App Router)** web application that combines the public marketing site for [www.4cdpitch.com](https://www.4cdpitch.com) with the complete pitch competition workflow: persistent student accounts, applications with **automatic 15-slide PDF validation**, **2-screener blind screening**, **isolated live-final judge scoring**, **People's Choice audience voting**, and **organizer / platform administration**.
+A unified, multi-tenant **Next.js 15 (App Router)** web application that combines the public marketing site for [www.4cdpitch.com](https://www.4cdpitch.com) with the complete pitch competition workflow: persistent student accounts, applications with **automatic 15-slide PDF validation**, **screening by two people who don't see each other's scores**, **isolated live-final judge scoring**, **People's Choice audience voting**, and **organizer / platform administration**.
 
 ---
 
@@ -23,7 +23,7 @@ Every school/organization gets an isolated handle (`/[tenant]`):
 - `/4cd` — The 4CD Pitch Competition (also served directly at `/` on `www.4cdpitch.com`, `4cdpitch.com`, and `localhost:3000` via `DEFAULT_TENANT_SLUG=4cd`)
 - `/4cd/dashboard` — Persistent applicant dashboard & finalist action center (shorthand `/dashboard` redirects here)
 - `/4cd/apply` — Application form (PDF slide check; shorthand `/apply` redirects here)
-- `/4cd/screen` — Round 1 blind screening queue with inline PDF viewer (50-pt rubric)
+- `/4cd/screen` — Round 1 screening queue with inline PDF viewer (50-pt rubric)
 - `/4cd/judge` — Round 2 live final judging scorecard (strictly isolated from Round 1)
 - `/4cd/vote` — Public mobile People's Choice ballot (anti-duplicate signed cookie)
 - `/4cd/admin` — Organizer console (cycle controls, applications + phone numbers + CSV export, screening roster/auto-assign/leaderboard, deliberation + live People's Choice tally + QR code, publish results to homepage, settings & message logs)
@@ -62,8 +62,8 @@ The command prints one new password for all demo accounts, once, each time it ru
 | Role | Email | Notes |
 |---|---|---|
 | Super-Admin & Organizer | `admin@example.com` | Access to `/4cd/admin` and `/platform` |
-| Screener 1 | `screener1@example.com` | Blind Round 1 screening queue |
-| Screener 2 | `screener2@example.com` | Blind Round 1 screening queue |
+| Screener 1 | `screener1@example.com` | Round 1 screening queue |
+| Screener 2 | `screener2@example.com` | Round 1 screening queue |
 | Judge 1 | `judge1@example.com` | Isolated Round 2 live final scorecard |
 | Judge 2 | `judge2@example.com` | Isolated Round 2 live final scorecard |
 | Student | `student@example.com` | Has 3 sample 2027 applications |

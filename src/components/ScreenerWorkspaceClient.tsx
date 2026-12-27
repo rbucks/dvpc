@@ -157,7 +157,7 @@ export function ScreenerWorkspaceClient({
             No applications assigned yet
           </h1>
           <p style={{ color: "var(--ink-2)" }}>
-            Once the organizer runs screening assignments, your blind review queue will appear here.
+            Once the organizer runs screening assignments, your review queue will appear here.
           </p>
         </div>
       </main>
@@ -168,7 +168,7 @@ export function ScreenerWorkspaceClient({
     <main style={{ maxWidth: 1400, margin: "24px auto 60px", padding: "0 20px", display: "grid", gap: 18 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
         <div>
-          <div className="mono-tag">Round 1 · Blind Screening</div>
+          <div className="mono-tag">Round 1 · Screening</div>
           <h1 className="font-display" style={{ fontSize: 40, lineHeight: 0.95, color: "var(--navy)", margin: "4px 0" }}>
             Screener Queue
           </h1>
@@ -306,7 +306,7 @@ export function ScreenerWorkspaceClient({
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <div className="mono-tag">Elevator Pitch Rubric</div>
-                <div style={{ fontSize: 13, color: "var(--ink-3)" }}>Blind — other screeners&apos; scores are hidden</div>
+                <div style={{ fontSize: 13, color: "var(--ink-3)" }}>Other screeners&apos; scores are hidden</div>
               </div>
               <div style={{ textAlign: "right" }}>
                 <div className="font-display" style={{ fontSize: 42, lineHeight: 0.9, color: "var(--navy)" }}>

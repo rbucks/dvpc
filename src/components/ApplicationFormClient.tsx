@@ -1091,8 +1091,9 @@ export function ApplicationFormClient({
               />
               <span>
                 I understand I keep 100% ownership of my venture, IP, and
-                equity, and grant promotional rights for my team name and
-                summary. *
+                equity, and grant promotional rights for my team or business
+                name, logo, summary, founders&apos; names, college, and video
+                link. *
               </span>
             </label>
             {fieldErrors.ipAgreementConfirmed && (

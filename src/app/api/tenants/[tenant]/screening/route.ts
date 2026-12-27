@@ -39,7 +39,7 @@ export async function GET(
     );
   }
 
-  // BLIND REVIEW: return ONLY this screener's assignments and own score.
+  // Screeners don't see each other's scores: return ONLY this screener's assignments and own score.
   // Never expose other screeners' scores or applicant phone numbers.
   const rows = await db
     .select({

@@ -254,6 +254,7 @@ When production gets a new version, merge it into `rehearsal` too. Migrate the p
 - **Averages and ties:** averages have two decimals, and ranks use the same two decimals. Teams that show the same average have the same rank, and in the final a **Tie** mark. With fewer than 13 judges, that means their averages really are equal. The console does not break ties: the organizer chooses.
 - **A judge with a conflict of interest** opens the team on their scoring card and clicks **Recuse myself**. As with screeners, any score they gave that team is deleted, and it is not counted as missing. It cannot be undone in the site, not even by removing and inviting them again; section 4 has the way to undo a real mistake in the database, also for a screener. If the deleted score had been submitted, **Deliberation & Results** and the publish confirmation name the judge and the team, because the averages have changed.
 - **Judging closes when results are published.** Judges can still look at their scores, but the site refuses new scores, drafts and recusals. **Save Draft Awards** takes the results down again and judging can go on; judges reload the page first.
+- **Screeners open only the decks of entries assigned to them,** even if someone sends them a link to another one. If a screener needs to look at another entry, assign it to them. Someone who is also a judge can open the finalists' decks as a judge.
 - **Decks after a recusal:** a screener or judge who recuses can no longer open that team's decks, in either role, even with a link they had saved. A copy they downloaded, or a link the team gave to its own slides elsewhere, cannot be taken back. An organizer who recuses as a judge can still open decks as an organizer.
 - **One account with two judge entries** (for example, invited at two addresses and both links opened in one account) counts as one judge. The roster marks both entries, and **Deliberation & Results** names them. The entry that counts is the ordinary one rather than a stand-in one, then the one accepted first; only its name is shown. The person stays a judge until every entry of theirs is removed or deactivated. An invite nobody has accepted belongs to no account yet, so it is listed as missing even if it was meant for the same person: remove it. If the two entries are really two people, one of them opened the other's link: **Remove** the entry of the person who is missing and invite their address again.
 - Only people on the roster as a judge can save scores. An organizer who also judges needs a judge entry of their own.
@@ -363,6 +364,7 @@ Super-admins can open **`/platform`** to create new school tenants with:
 - **Take Out of Use** removes a school from the choices. Accounts that have it keep it, and you can put it back. Entries are never deleted.
 - With one school in use it is chosen already. With several, people choose one, and can sign up without choosing. With none, people sign up without a school.
 - Someone with another text from before the list keeps it until they choose a school.
+- Each entry shows how many accounts have it. Below the list are the number of accounts without a school and the number with a school that isn't on the list. No names are shown.
 
 ---
 
@@ -545,6 +547,26 @@ If the site breaks during judging, go on with the paper score sheets and fix the
 At other times a short rollback is fine. Then fix the problem and deploy again, and look at what was saved in between.
 
 ### Notes on each change
+
+**Public wording, screeners' decks and the city (December 2026).** No migration and no setting to change.
+
+- The homepage says that the organizers choose the finalists and the winners, and no longer calls the screening blind. The FAQ and the application form name everything that may be used for promotion. Old texts that are still stored are shown in the new wording wherever nobody has edited them, as with the phone codes below. So read the homepage once after deploying, and correct an edited text by hand.
+- Screeners can no longer open the decks of entries that aren't assigned to them. An older version lets them again.
+- Accounts are no longer asked for a city, and none is saved or shown. A city saved earlier stays in the database, where people can't see or change it themselves. The first query counts them. The second one removes them for good and is only for when you want that, after a backup:
+
+  ```sql
+  SELECT count(*) FROM "user" WHERE city <> '';
+  ```
+
+  ```sql
+  UPDATE "user" SET city = NULL WHERE city IS NOT NULL;
+  ```
+
+- No new school can take the handles `privacy` and `terms`. This must show no rows. If it shows one, that school needs another handle before the next release, because its homepage would stop opening:
+
+  ```sql
+  SELECT slug, name FROM tenants WHERE slug IN ('privacy', 'terms');
+  ```
 
 **Phone codes turned off (December 2026).** No migration and no setting to change: a school's stored "require phone verification" value no longer does anything. Numbers already confirmed keep their mark in the database. Schools created earlier still have the old public text about codes stored. The site shows the new wording wherever that text was never edited, and leaves anything an organizer has changed alone. So after deploying, read the homepage once, and correct by hand any edited text that still mentions a code.
 
