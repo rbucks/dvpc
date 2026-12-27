@@ -205,6 +205,7 @@ When production gets a new version, merge it into `rehearsal` too. Migrate the p
    - Use **Create New Competition Cycle** to create the new year (e.g., `2028`) with its venue, milestone dates (`opensAt`, `deadlineAt`, `finalistsAnnouncedAt`, `finalEventAt`), and optional **Activate immediately** toggle.
    - To switch to an existing cycle later, click **Activate Cycle** in the **All Cycles** list (atomically deactivates the prior active cycle).
    - Click **Edit Dates, Venue, Prizes & Agenda** to update milestone dates, venue, hero labels, slide/team/finalist limits, keynote speaker, prizes, timeline milestones, and event-day agenda.
+     **The slides and flyers do not follow.** They keep the old dates, venue and prizes until someone makes them again: see "When a date, the venue or a prize changes" in section 5.
 3. **Timing constraints to keep consistent:**
    - **Application deadline:** Monday at 11:59pm PT (screening begins the next morning).
    - **Finalists announced:** Friday, **exactly two weeks before the live final** so teams receive a full two weeks of mentoring.
@@ -213,7 +214,7 @@ When production gets a new version, merge it into `rehearsal` too. Migrate the p
    - `upcoming` → before applications open (`/[tenant]/apply` shows a closed notice with open/close dates)
    - `open` → applicants can sign up, upload a validated PDF deck (≤ 15 slides), and submit; `opensAt` and `deadlineAt` are enforced automatically
    - `screening` → application form locks automatically (organizers can grant per-applicant extensions via **Applications → Inspect → Per-Applicant Deadline Override**); invite screeners & run **Auto-Assign 2 Screeners**
-   - `mentoring` → promote Top 10 + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws (a team that has withdrawn can only be brought back with **Restore**, and an application that was never submitted cannot be given any of these statuses; see section 2); anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
+   - `mentoring` → promote the finalists the organizers have chosen + ordered Alternates in **Screening & Roster** (sends decision emails for finalist, alternate, promoted alternate, and not selected), arrange **Finalist Pitch Order**, and use **Promote Alternate** if a finalist withdraws (a team that has withdrawn can only be brought back with **Restore**, and an application that was never submitted cannot be given any of these statuses; see section 2); anonymized screener coaching feedback becomes visible on applicant dashboards and the **Current Finalists** showcase appears on the homepage
    - `final` → Finalist Action Center locks read-only; judges score live at `/4cd/judge` (strictly isolated from Round 1 scores); toggle **Open Live Voting** to activate `/4cd/vote` and project the stage QR code (the ballot lists finalists only in `mentoring`, in `final`, or after results are published; voting stays closed in any other phase even if the toggle is on)
    - `completed` → assign 1st / 2nd / 3rd / People's Choice winners in **Deliberation & Results** and click **Publish Results to Homepage**. You pick the People's Choice winner yourself; the vote count is a guide and never fills it in. The confirmation lists all four winners and the current vote counts, and says when your choice replaces a saved one or a team you chose is no longer a finalist. Read it before you confirm. A team can win one place, plus People's Choice. If the active cycle changed while your screen was open, nothing is saved: reload the page and choose again. If a draft was saved before this rule, check that its People's Choice winner is the one you want. Founder names and prize badges populate automatically from `application_members` and `cycles.prizes`.
 
@@ -321,9 +322,34 @@ They reload the page and can open the deck and score the team again. **The score
 
 4CD's static print/display assets are preserved under `public/` and gated strictly to the `4cd` tenant on the homepage FAQ:
 
-- **Slide deck:** `/slides` (`public/slides/index.html`) — 11-slide 16:9 deck (arrow keys to advance, `F` fullscreen).
-- **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the 4CD homepage FAQ; re-export static `.jpg`/`.png` renders if you change dates).
-- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — update team/judge lists in the HTML templates and run `public/print/render.sh` if you need printed handouts for the Diablo Room.
+- **Slide deck:** `/slides` (`public/slides/index.html`) — 11-slide 16:9 deck (arrow keys or a tap to advance, `F` fullscreen). On a phone the slides are one page to scroll, with **Prev** and **Next** at the bottom.
+- **Printable flyers:** `public/flyers/flyer-full.html`, `public/flyers/flyer-quarter.html`, and `public/flyers/screen-slide.html` (linked from the 4CD homepage FAQ). The `.jpg` and `.png` files there are pictures of these three pages.
+- **Event-day print PDFs (program, certificates, judge name tents):** `public/print/` — update team/judge lists in the HTML templates and run `public/print/render.sh` if you need printed handouts for the Diablo Room. **The templates still name the 2026 finalists and judges, under the 2027 date:** replace every name first. The PDFs in the folder are the ones from the 2026 final.
+
+### When a date, the venue or a prize changes
+
+The console changes the homepage only. The slides and flyers are separate files, so somebody has to change them on a Mac with this project, Google Chrome and ImageMagick (`magick -version` shows whether it is there), and with an internet connection:
+
+1. Open these four files in a text editor and correct every place. A date is in several places in each file, and the quarter-page flyer has the same card four times:
+   - `public/slides/index.html`
+   - `public/flyers/flyer-full.html`
+   - `public/flyers/flyer-quarter.html`
+   - `public/flyers/screen-slide.html`
+2. In Terminal, in the project folder, look for what you missed. Here it is Nov 19: put the old date there. No answer means nothing is left. The slides also have the two weeks of mentoring, written `Nov 5 → 19`, and the weekdays:
+
+   ```bash
+   grep -n -E "Nov(&nbsp;| )19|→ 19" public/slides/index.html public/flyers/*.html
+   ```
+
+3. Make the three pictures again. It takes less than a minute and replaces them under the same names:
+
+   ```bash
+   public/flyers/render.sh
+   ```
+
+4. Open the three pictures in `public/flyers` and read them next to the homepage: dates, weekday, venue, prizes. Check that no line has become too long. Scan the code on the screen slide with a phone: it must open 4cdpitch.com.
+5. Commit the changed files and publish them like any other change (section 7). Then open `/slides` and the flyer links in the FAQ on the live site.
+6. Paper copies, and files people have downloaded, stay as they were: replace them.
 
 ### The privacy and terms pages
 
