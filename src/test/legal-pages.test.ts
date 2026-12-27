@@ -22,7 +22,7 @@ const real = {
 /** The real text as it will be once every question is answered. */
 const finished = (text: string) =>
   text
-    .replace(/^Last updated: .*$/m, "Last updated: January 5, 2027")
+    .replace(/^Last updated: .*$/m, "Last updated: December 26, 2026")
     .replace(/\[[^\]]*\](?!\()/g, "Answered.");
 const finish = () => Object.assign(texts, { PRIVACY: finished(real.PRIVACY), TERMS: finished(real.TERMS) });
 
@@ -78,10 +78,15 @@ describe("an unfinished page cannot appear", () => {
     await closed();
   });
 
+  it.each(["[Q8](/x)", "{Q8}", "Prizes: TBD", "## Prizes"])("%j at the end keeps both closed", async (open) => {
+    texts.TERMS += `\n${open}\n`;
+    await closed();
+  });
+
   it.each(["PRIVACY", "TERMS"] as const)("an open date in %s keeps both closed", async (which) => {
-    for (const date of ["[Q1]", ""]) {
+    for (const date of ["[Q1]", "", "January 5, 2999"]) {
       finish();
-      texts[which] = texts[which].replace("January 5, 2027", date);
+      texts[which] = texts[which].replace("December 26, 2026", date);
       await closed();
     }
   });
@@ -92,7 +97,7 @@ describe("an unfinished page cannot appear", () => {
     expect(privacy).toContain('href="/terms"');
     expect(terms).toContain('href="/privacy"');
     for (const html of [privacy, terms]) {
-      expect(html).toContain("Last updated: January 5, 2027");
+      expect(html).toContain("Last updated: December 26, 2026");
       expect(html).toContain("the Contra Costa Community College District");
       expect(html).toContain('href="mailto:rbuckley@dvc.edu"');
       expect(html).not.toMatch(/<mark|legal-draft|draft=1/);
