@@ -118,9 +118,14 @@ it("no other file has a default for a secret, or reads one directly", () => {
   const files = (fs.readdirSync("src", { recursive: true }) as string[]).filter(
     (f) => /\.tsx?$/.test(f) && !/test/.test(f) && f !== path.join("lib", "settings.ts")
   );
+  // The owner's commands take the database only from the command line. The settings would fall back to a local one.
+  const ownerCli = path.join("db", "owner-cli.ts");
+  const allowed = "  databaseUrl: process.env.DATABASE_URL,\n";
+  const text = (f: string) => fs.readFileSync(path.join("src", f), "utf8");
+  expect(text(ownerCli)).toContain(allowed);
   const hits = files.filter((f) =>
     /process\.env\.(DATABASE_URL|BETTER_AUTH_SECRET|BETTER_AUTH_URL|OTP_SECRET)|dev-insecure/.test(
-      fs.readFileSync(path.join("src", f), "utf8")
+      f === ownerCli ? text(f).replace(allowed, "") : text(f)
     )
   );
   expect(hits).toEqual([]);
