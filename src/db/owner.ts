@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import fs from "fs";
 import path from "path";
 import { Client, escapeLiteral as lit } from "pg";
+import { openMarks } from "../lib/domain/legal-text";
 
 /*
  * What the owner does by hand on the live database (RUNBOOK.md, sections 4, 7 and 10):
@@ -19,7 +20,7 @@ export interface Io {
   databaseUrl: string | undefined;
   /** The folder for copies and lists of decks. */
   folder: string;
-  /** The text of the privacy page: its open question [Q11] forbids deletions. */
+  /** The text of the privacy page. It must say how long records are kept before anything is deleted. */
   privacy: string;
   print(line: string): void;
   /** Null when there is no answer. */
@@ -32,7 +33,7 @@ const JOBS = [
 ];
 
 /** Every table a job can touch, with the words for its rows. They are locked in this order. */
-const TABLES = {
+export const TABLES = {
   tenants: "schools",
   cycles: "years",
   user: "account",
@@ -132,7 +133,8 @@ async function askAddress(io: Io, question: string) {
 async function choose(io: Io, rows: Row[], line: (r: Row) => string, none: string) {
   if (rows.length === 0) throw new Stop(`${none} ${NOTHING}`);
   rows.forEach((r, i) => io.print(`${String(i + 1).padStart(3)}${line(r)}`));
-  const row = rows[Number(await askLine(io, "Which one? Type the number at the start of its line")) - 1];
+  const typed = await askLine(io, "Which one? Type the number at the start of its line");
+  const row = /^[1-9]\d*$/.test(typed) ? rows[Number(typed) - 1] : undefined;
   if (!row) throw new Stop(`That is not one of the numbers. ${NOTHING}`);
   return String(row.id);
 }
@@ -251,12 +253,17 @@ const reading = <T>(io: Io, work: (q: Query) => Promise<T>) =>
     return result;
   });
 
+/** The first part of the host, such as ep-cool-name. The pooled address has the same one with "-pooler". */
+function databaseName(io: Io) {
+  const { host } = new Client({ connectionString: connection(io).text });
+  return /^(localhost|127\.0\.0\.1|\[?::1\]?|\/.*)?$/.test(host) ? "on THIS COMPUTER" : `${clean(host.split(".")[0].replace(/-pooler$/, ""))} on the internet`;
+}
+
 async function whichDatabase(io: Io, q: Query) {
   const [d] = await q(`SELECT (SELECT string_agg(short_name, ', ' ORDER BY slug) FROM tenants) AS schools,
     (SELECT string_agg(DISTINCT year::text, ', ') FROM cycles WHERE is_active) AS years, (SELECT count(*) FROM "user") AS accounts,
     (SELECT count(*) FROM applications) AS entries, (SELECT to_char(max(created_at), 'YYYY-MM-DD') FROM "user") AS newest`);
-  const where = /^(localhost|127\.0\.0\.1|\[::1\])?$/.test(connection(io).url.hostname) ? "on THIS COMPUTER" : "on the internet";
-  io.print(`Database ${where}: ${clean(d.schools)}. Active year ${clean(d.years) || "none"}. ${d.accounts} accounts, the newest from ${clean(d.newest)}. ${d.entries} entries.\n`);
+  io.print(`Database ${databaseName(io)}: ${clean(d.schools)}. Active year ${clean(d.years) || "none"}. ${d.accounts} accounts, the newest from ${clean(d.newest)}. ${d.entries} entries.\n`);
 }
 
 // ---------- Changing ----------
@@ -630,8 +637,9 @@ async function decks(io: Io, remove: boolean) {
   for (const f of files) io.print(list([links.includes(`/api/uploads/${f}`) ? "attached" : "replaced", f]));
   for (const l of links) if (!files.includes(l.replace("/api/uploads/", ""))) io.print(list(["not in the store", l]));
   io.print(`${files.length} files.`);
-  if (!remove || files.length === 0) return;
-  const answer = await io.ask("\nThis can't be undone. To delete these files, type the person's address: ");
+  if (!remove) return;
+  if (files.length === 0) return io.print("No file was deleted. The files are gone already, or this is another store. Keep the list.");
+  const answer = await io.ask(`\nThis can't be undone. Only go on if the site uses this database now: ${databaseName(io)}. A copy has the same entries, and this would delete the live site's decks.\nTo delete these files, type the person's address: `);
   if (plain(answer) !== address) return io.print("That is not the answer. No file was deleted.");
   if (JSON.stringify((await read()).gone) !== JSON.stringify(gone)) throw new Stop("Something changed since it was shown to you. No file was deleted. Run the command again.");
   try {
@@ -745,6 +753,13 @@ const undoRecusal = (chosen: string) => async (q: Query): Promise<Plan> => {
 
 // ---------- The command ----------
 
+/** Whether the privacy page says how long records are kept, with nothing open in that part. */
+function periodDecided(privacy: string) {
+  const parts = privacy.split(/^(?=## )/m).filter((part) => /^## How long we keep it\s*$/m.test(part));
+  // The date stands elsewhere on the page.
+  return parts.length === 1 && openMarks(parts[0]).every((mark) => mark === "date");
+}
+
 /** Gives the exit code. */
 export async function owner(args: string[], io: Io): Promise<number> {
   const job = args.join(" ");
@@ -754,8 +769,8 @@ export async function owner(args: string[], io: Io): Promise<number> {
     if (!JOBS.includes(job)) {
       throw new Stop(`This is not one of the commands. ${NOTHING} An address doesn't go into the command: the command asks for it. These are the commands:\n${JOBS.map((j) => `pnpm db:owner ${j}`).join("\n")}`);
     }
-    if ((kind === "delete" || job === "decks delete") && io.privacy.includes("Q11")) {
-      throw new Stop(`How long records must be kept is not decided: [Q11] is still open on the privacy page. Until then nothing is deleted for a person. ${NOTHING}`);
+    if ((kind === "delete" || job === "decks delete") && !periodDecided(io.privacy)) {
+      throw new Stop(`The privacy page doesn't say yet how long records are kept: its part "How long we keep it" has an open mark or is missing. Until then nothing is deleted for a person. ${NOTHING}`);
     }
     // Everything that can fail comes before the first question.
     await reading(io, (q) => whichDatabase(io, q));

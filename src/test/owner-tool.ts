@@ -11,7 +11,7 @@ import { db } from "./helpers";
 
 export const folder = fs.mkdtempSync(path.join(os.tmpdir(), "dvpc-owner-"));
 /** The privacy page once the college has said how long records are kept. */
-const DECIDED = "We keep it for a decided time.";
+export const DECIDED = "# Privacy\n\nLast updated: [Q1]\n\n## How long we keep it\n\nWe keep it for a decided time.\n\n## Contact\n\n[Q8]";
 
 export interface Options {
   /** What is typed at the first questions, in order: addresses, or a number of the list shown so far. */

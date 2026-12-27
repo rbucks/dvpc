@@ -1,15 +1,16 @@
 import fs from "fs";
+import net from "net";
 import path from "path";
 import { PassThrough } from "stream";
 import { sql } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { keyboard, unusual } from "@/db/owner";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { keyboard, TABLES, unusual } from "@/db/owner";
 import { getCurrentUser, getTenantUserRoles } from "@/lib/session";
 import { deployed, files, linkTo, resetFakeBlob, settings, setStore, startFakeBlob, stopFakeBlob } from "./fake-blob";
 import {
   actAs, authRequest, cookieFrom, db, eq, makeApp, makeCycle, makeRole, makeTenant, ownerPaths, s, signIn, testState, verifiedUser,
 } from "./helpers";
-import { everything, folder, line, numberOf, run as command, type Options, type Row } from "./owner-tool";
+import { DECIDED, everything, folder, line, numberOf, run as command, type Options, type Row } from "./owner-tool";
 
 /*
  * The owner's commands for requests about personal data (RUNBOOK.md, section 10): what each
@@ -193,15 +194,30 @@ it.each(["", "   ", "nobody@college.example", "%", "ann", "x' OR 'a'='a", "no ac
   expect(await everything()).toEqual(before);
 });
 
-it("nothing is deleted for a person while [Q11] is open", async () => {
+const SECTION = /## How long we keep it\n[^]*?(?=\n## )/;
+it.each([
+  ["the page as it is, or with its mark back", async () => (await import("@/content/privacy")).PRIVACY.replace(SECTION, (part) => (part.includes("[") ? part : `${part}\n[Q11: x]\n`))],
+  ["another mark", () => DECIDED.replace("a decided time", "TBD")],
+  ["a mark in other words", () => DECIDED.replace("a decided time", "<period>")],
+  ["no text", () => DECIDED.replace("We keep it for a decided time.\n\n", "")],
+  ["no such part", () => DECIDED.replace("## How long we keep it\n\n", "")],
+  ["another heading", () => DECIDED.replace("How long we keep it", "Periods")],
+  ["the part twice", () => `${DECIDED}\n\n## How long we keep it\n\nTwo years.`],
+  ["no page", () => ""],
+])("nothing is deleted for a person while the privacy page has no period: %s", async (_, page) => {
   const before = await everything();
-  const { PRIVACY } = await import("@/content/privacy");
+  const privacy = await page();
   for (const args of [["delete", ANN, "account"], ["delete", ANN, "keep-scores"], ["delete", ANN, "teams"], ["delete", ANN, final.id], ["decks", ANN, "delete"]]) {
-    const { code, out, asked } = await run(args, { answer: ANN, privacy: PRIVACY.includes("[Q11") ? PRIVACY : "[Q11: x]" });
+    const { code, out, asked } = await run(args, { answer: ANN, privacy });
     expect([code, asked]).toEqual([1, []]);
-    expect(out).toContain("[Q11] is still open");
+    expect(out).toContain('its part "How long we keep it" has an open mark or is missing');
   }
   expect(await everything()).toEqual(before);
+});
+it("a deletion needs only that part of the privacy page, not the rest", async () => {
+  const { PRIVACY } = await import("@/content/privacy");
+  const privacy = PRIVACY.replace(SECTION, "## How long we keep it\n\nTwo years.\n");
+  expect((await run(["delete", ANN, "account"], { answer: ANN, privacy })).out).toContain("Done and saved.");
 });
 
 describe("a new address", () => {
@@ -396,7 +412,7 @@ describe("deletion", () => {
 
   it("removes only the entry that is named, and only if it is theirs", async () => {
     await refused(["delete", ANN, others.id], "not one of the numbers", ANN);
-    for (const wrong of [final.id, "0", "3", "-1", "1.5", "1\n2", "", null]) {
+    for (const wrong of [final.id, "0", "3", "-1", "1.5", "01", "1.0", "1e0", "0x1", "+1", "1\n2", "", null]) {
       const { out, asked } = await command(["delete", "entry"], { about: [ANN, wrong], answer: ANN });
       expect(out).toMatch(/Nothing was changed\./);
       expect(asked).toEqual([]);
@@ -591,6 +607,45 @@ describe("the database", () => {
     expect((await run(["look", ANN], { url: String(wrong) })).out).not.toMatch(secret);
   });
 
+  it("is shown by the first part of its host name, the same for both addresses, and by nothing else of it", async () => {
+    const reach = net.Socket.prototype.connect;
+    const hosts: unknown[] = [];
+    // The name leads to the test database instead.
+    const spy = vi.spyOn(net.Socket.prototype, "connect").mockImplementation(function (this: net.Socket, ...args: unknown[]) {
+      hosts.push(args[1]);
+      return Reflect.apply(reach, this, [args[0], "127.0.0.1", ...args.slice(2)]);
+    } as typeof reach);
+    try {
+      for (const name of ["ep-cool-name-a1b2", "ep-cool-name-a1b2-pooler"]) {
+        const url = new URL(process.env.DATABASE_URL!);
+        url.password = "s3cret";
+        url.hostname = `${name}.c-2.us-west-2.aws.neon.tech`;
+        url.searchParams.set("sslmode", "disable");
+        const { out } = await run(["look", ANN], { url: String(url) });
+        expect(hosts.pop()).toBe(url.hostname);
+        expect(out).toMatch(new RegExp(`^Database ep-cool-name-a1b2 on the internet: req${n}\\. Active year 2027\\.`));
+        expect(out).not.toMatch(/pooler|aws|neon|s3cret|5432/);
+        expect(out).not.toContain(url.port);
+        // Where it really connects counts, not what the address says first.
+        url.hostname = "localhost";
+        url.searchParams.set("host", `${name}.example`);
+        expect((await run(["look", ANN], { url: String(url) })).out).toMatch(/^Database ep-cool-name-a1b2 on the internet:/);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("has no table that the tool does not know, so that a deletion can't take rows nobody was shown", async () => {
+    const all = await db.execute<{ name: string }>(sql`SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`);
+    // Has no rows of a person, and no key from or to another table.
+    const apart = ["school_options"];
+    // A new table belongs in TABLES in src/db/owner.ts, and in what "look", "copy" and "delete" read.
+    expect(all.rows.map((r) => r.name).sort()).toEqual([...Object.keys(TABLES), ...apart].sort());
+    const keys = await db.execute(sql`SELECT conname FROM pg_constraint WHERE contype = 'f' AND 'school_options'::regclass IN (conrelid, confrelid)`);
+    expect(keys.rows).toEqual([]);
+  });
+
   it("is not reachable for the site: nothing but the command loads the tool", () => {
     const sources = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((f) =>
       f.isDirectory() ? sources(path.join(dir, f.name)) : [path.join(dir, f.name)]);
@@ -762,10 +817,12 @@ describe("the decks in the store", () => {
     const done = await run(["decks", ANN, "delete"], { answer: ANN });
     expect(done.out).toContain(shown);
     expect(done.out).toContain(`Left alone, because the database still has them: ${draft.id}`);
+    expect(done.asked[0]).toContain("Only go on if the site uses this database now: on THIS COMPUTER. A copy has the same entries, and this would delete the live site's decks.");
     expect(done.out).toMatch(/Done\. The list can go now/);
     expect([...files.keys()].sort()).toEqual(rest.map((f) => linkTo(f)).sort());
     const again = await run(["decks", ANN, "delete"], { answer: ANN });
-    expect(again.out).toMatch(/not in the store · .*\n.*\n0 files\.$/);
+    expect(again.out).toMatch(/not in the store · .*\n.*\n0 files\.\nNo file was deleted\. The files are gone already, or this is another store\. Keep the list\.$/);
+    expect(fs.existsSync(list)).toBe(true);
     expect(again.asked).toEqual([]);
   });
 
