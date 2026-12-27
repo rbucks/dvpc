@@ -48,11 +48,11 @@ The information slides at /slides, the web versions of our flyers and our printa
 
 **Organizers.** They can see everything in the applications, including drafts you haven't submitted: names, email addresses, the applicant's phone number, decks, scores, notes and reasons for stepping back. They can download a list of applications. They can also see the log of emails about entries and invites, and the number of votes for each finalist, but not who voted. The people who manage the website as a whole can see all of this too.
 
-**Screeners.** They see the entries assigned to them: the application, the first deck, any link to slides, and the names and colleges of the team. The site doesn't show them your email address, your phone number or other screeners' scores. They can't open the decks of other entries.
+**Screeners.** They see the entries assigned to them: the application, any link to slides, and the names and colleges of the team. They can open the first deck and, if they have its link, the final deck. The site doesn't show them your email address, your phone number or other screeners' scores. They can't open the decks of other entries.
 
 **Judges.** They see the finalists: business name, summary, college, deck, links, and the names and colleges of the team. The site doesn't show them your email address, your phone number, the screening scores or other judges' scores.
 
-**The public.** Once finalists are shown on the site, anyone can see each finalist's business name, summary, college, team members' names, place in the pitch order and video link. After the results are published, winners and finalists stay on the site with their prizes. The site doesn't show uploaded decks to the public.
+**The public.** Once finalists are shown on the site, anyone can see each finalist's business name, summary, college, team members' names, place in the pitch order and video link. After the results are published, the winners and finalists stay on the site with their business name, summary, college, team members' names and any prize. The site then no longer shows the video link. The site doesn't show uploaded decks to the public.
 
 Everyone who can open your slides, summary or video can see what you wrote in them, so leave out anything you want to keep private.
 
@@ -67,13 +67,13 @@ The site also links to other services, such as YouTube, Google Slides, Zoom and 
 
 ## How long we keep it
 
-[Q11: how long we keep entries]
+[Q11: the period for accounts, entries, decks, votes and the email log]
 
 You can delete a draft application yourself. You can withdraw an entry you have submitted until the final begins, but withdrawing doesn't delete it. When you delete a draft or replace a deck, the uploaded file stays in our storage. Backup copies of the database can still hold data that has since been deleted.
 
 ## Copies, corrections and deletion
 
-You can change your name, school, type of enrollment and phone number on your account page. To ask for a copy of your data, or to have it deleted, write to the contact below. We send a first reply within two business days.
+You can change your name, school, type of enrollment and phone number on your account page. You can't change your email address there. To change it, to ask for a copy of your data, or to have your data deleted, write to the contact below. We send a first reply within two business days.
 
 [Q8: under 18]
 

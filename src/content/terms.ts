@@ -27,7 +27,7 @@ These terms are for people who enter 4CD Pitch Competition or use this website. 
 - If you entered in an earlier year, your new entry must be a different business idea.
 - You can submit more than one entry, but you can pitch only once at the final.
 
-That year's organizers, screeners and judges can't enter.
+If you are an organizer, screener or judge this year, you can't enter.
 
 [Q8: under 18]
 
