@@ -6,7 +6,7 @@ import { whileEditingSchools } from "@/lib/access";
 import { cleanSchoolName, MAX_SCHOOL_LENGTH } from "@/lib/domain/schools";
 import { newId } from "@/lib/id";
 import { readJson } from "@/lib/request-body";
-import { listSchoolEntries } from "@/lib/schools";
+import { countOtherAccounts, listSchoolEntries } from "@/lib/schools";
 import { getCaller } from "@/lib/session";
 import type { Tx } from "@/lib/tenant-admins";
 
@@ -40,6 +40,11 @@ const taken = (row: { isActive: boolean }) =>
     409
   );
 
+const wholeList = async (tx: Tx) => ({
+  schools: await listSchoolEntries(tx),
+  otherAccounts: await countOtherAccounts(tx),
+});
+
 async function superAdmin() {
   const caller = await getCaller();
   return caller?.user.isSuperAdmin ? caller : null;
@@ -59,7 +64,7 @@ export async function POST(req: NextRequest) {
     await tx
       .insert(schoolOptions)
       .values({ id: newId("school"), name, sortOrder: (last.order ?? 0) + 1 });
-    return NextResponse.json({ schools: await listSchoolEntries(tx) }, { status: 201 });
+    return NextResponse.json(await wholeList(tx), { status: 201 });
   });
 }
 
@@ -106,6 +111,6 @@ export async function PATCH(req: NextRequest) {
         .set({ defaultCollege: name })
         .where(eq(user.defaultCollege, entry.name));
     }
-    return NextResponse.json({ schools: await listSchoolEntries(tx) });
+    return NextResponse.json(await wholeList(tx));
   });
 }

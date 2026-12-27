@@ -14,6 +14,7 @@ import { PATCH as saveApp } from "@/app/api/tenants/[tenant]/applications/[id]/r
 import { POST as createApp } from "@/app/api/tenants/[tenant]/applications/route";
 import { AccountClient } from "@/components/AccountClient";
 import { ApplicationFormClient } from "@/components/ApplicationFormClient";
+import { PlatformAdminClient } from "@/components/PlatformAdminClient";
 import { SignupClient } from "@/components/SignupClient";
 import { DEFAULT_4CD_COLLEGES } from "@/lib/domain/tenant";
 import {
@@ -217,6 +218,7 @@ describe("changing the list", () => {
     actAs(boss);
     const props = findProps(await PlatformPage(), "PlatformAdminClient");
     expect(props?.initialSchools).toEqual(res.json.schools);
+    expect(props?.initialOtherAccounts).toEqual(res.json.otherAccounts);
   });
 
   it.each(["", "   ", "x".repeat(161), 5, null])("refuses the name %j", async (name) => {
@@ -317,6 +319,31 @@ describe("changing the list", () => {
     ).rejects.toThrow();
     const { rows } = await db.execute(sql`SELECT count(*)::int AS n FROM school_options`);
     expect(rows[0].n).toBe(1);
+  });
+});
+
+describe("the counts", () => {
+  it("cover every account once, and show no names", async () => {
+    const all = (await db.select().from(s.user)).length;
+    const at: [string, string | null][] = [
+      ["here", FIRST], ["old", "Old Text"], ["case", FIRST.toLowerCase()], ["blank", ""], ["none", null],
+    ];
+    for (const [name, school] of at) await setSchool(await signUp(`${name}${n}@school.edu`), school);
+    actAs(boss);
+    const props = findProps(await PlatformPage(), "PlatformAdminClient")!;
+    expect(props.initialSchools).toMatchObject([{ name: FIRST, accounts: 1 }]);
+    expect(props.initialOtherAccounts).toEqual({ none: all + 2, unlisted: 2 });
+    const html = renderToStaticMarkup(createElement(PlatformAdminClient, props as never));
+    expect(html).toContain(`No school chosen: ${all + 2} account(s)`);
+    expect(html).toContain("isn&#x27;t on this list: 2 account(s)");
+    for (const [name] of at) expect(html).not.toContain(`${name}${n}@`);
+
+    // Out of use still counts as on the list, and a new entry takes over an old text.
+    const out = await patch({ action: "use", id: "school_4cd", isActive: false });
+    expect(out.json.otherAccounts).toEqual(props.initialOtherAccounts);
+    const added = await post({ name: "Old Text" });
+    expect(added.json.otherAccounts).toEqual({ none: all + 2, unlisted: 1 });
+    expect(added.json.schools).toMatchObject([{ accounts: 1 }, { name: "Old Text", accounts: 1 }]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { schoolOptions, user } from "@/db/schema";
 import type { Tx } from "@/lib/tenant-admins";
@@ -53,4 +53,25 @@ export async function listSchoolEntries(on: typeof db | Tx = db): Promise<School
     .leftJoin(user, eq(user.defaultCollege, schoolOptions.name))
     .groupBy(schoolOptions.id)
     .orderBy(...inOrder);
+}
+
+export interface OtherAccounts {
+  /** No school chosen. */
+  none: number;
+  /** A text that is not an entry, from before there was a list. */
+  unlisted: number;
+}
+
+/** The accounts that no entry counts. */
+export async function countOtherAccounts(on: typeof db | Tx = db): Promise<OtherAccounts> {
+  const empty = sql`coalesce(${user.defaultCollege}, '') = ''`;
+  const [row] = await on
+    .select({
+      none: sql<number>`(count(*) filter (where ${empty}))::int`,
+      unlisted: sql<number>`(count(*) filter (where not ${empty}))::int`,
+    })
+    .from(user)
+    .leftJoin(schoolOptions, eq(user.defaultCollege, schoolOptions.name))
+    .where(isNull(schoolOptions.id));
+  return row;
 }

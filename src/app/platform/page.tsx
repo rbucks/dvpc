@@ -3,7 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { applications, cycles, tenants } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
-import { listSchoolEntries } from "@/lib/schools";
+import { countOtherAccounts, listSchoolEntries } from "@/lib/schools";
 import { PortalNav } from "@/components/PortalNav";
 import { PlatformAdminClient } from "@/components/PlatformAdminClient";
 
@@ -55,7 +55,11 @@ export default async function PlatformPage() {
         }}
         roles={{ isAdmin: true, isScreener: false, isJudge: false, isSuperAdmin: true }}
       />
-      <PlatformAdminClient initialTenants={summaries} initialSchools={await listSchoolEntries()} />
+      <PlatformAdminClient
+        initialTenants={summaries}
+        initialSchools={await listSchoolEntries()}
+        initialOtherAccounts={await countOtherAccounts()}
+      />
     </div>
   );
 }

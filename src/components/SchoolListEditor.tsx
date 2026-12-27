@@ -2,11 +2,18 @@
 
 import { useState } from "react";
 import { MAX_SCHOOL_LENGTH } from "@/lib/domain/schools";
-import type { SchoolEntry } from "@/lib/schools";
+import type { OtherAccounts, SchoolEntry } from "@/lib/schools";
 
 /** The choices for "School / campus" at sign-up and on the account page. */
-export function SchoolListEditor({ initialSchools }: { initialSchools: SchoolEntry[] }) {
+export function SchoolListEditor({
+  initialSchools,
+  initialOtherAccounts,
+}: {
+  initialSchools: SchoolEntry[];
+  initialOtherAccounts: OtherAccounts;
+}) {
   const [schools, setSchools] = useState(initialSchools);
+  const [otherAccounts, setOtherAccounts] = useState(initialOtherAccounts);
   const [newName, setNewName] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; from: string; name: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -27,6 +34,7 @@ export function SchoolListEditor({ initialSchools }: { initialSchools: SchoolEnt
       return false;
     }
     setSchools(data.schools);
+    setOtherAccounts(data.otherAccounts);
     return true;
   }
 
@@ -148,6 +156,10 @@ export function SchoolListEditor({ initialSchools }: { initialSchools: SchoolEnt
           </li>
         ))}
       </ul>
+      <p style={{ fontSize: 14, color: "var(--ink-2)", margin: "14px 0 0" }}>
+        No school chosen: {otherAccounts.none} account(s). A school that isn&apos;t on this list:{" "}
+        {otherAccounts.unlisted} account(s).
+      </p>
       <form onSubmit={add} style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
         <input
           className="portal-input"

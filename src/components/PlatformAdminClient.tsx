@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SchoolListEditor } from "@/components/SchoolListEditor";
-import type { SchoolEntry } from "@/lib/schools";
+import type { OtherAccounts, SchoolEntry } from "@/lib/schools";
 
 interface TenantSummary {
   id: string;
@@ -20,9 +20,11 @@ interface TenantSummary {
 export function PlatformAdminClient({
   initialTenants,
   initialSchools,
+  initialOtherAccounts,
 }: {
   initialTenants: TenantSummary[];
   initialSchools: SchoolEntry[];
+  initialOtherAccounts: OtherAccounts;
 }) {
   const router = useRouter();
   const [tenants, setTenants] = useState(initialTenants);
@@ -217,7 +219,7 @@ export function PlatformAdminClient({
         </div>
       </div>
 
-      <SchoolListEditor initialSchools={initialSchools} />
+      <SchoolListEditor initialSchools={initialSchools} initialOtherAccounts={initialOtherAccounts} />
     </main>
   );
 }
