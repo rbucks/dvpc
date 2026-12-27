@@ -18,7 +18,7 @@ import { PlatformAdminClient } from "@/components/PlatformAdminClient";
 import { SignupClient } from "@/components/SignupClient";
 import { DEFAULT_4CD_COLLEGES } from "@/lib/domain/tenant";
 import {
-  actAs, authRequest, call, cookieFrom, db, eq, findProps, lastLink, makeApp, makeCycle, makeTenant,
+  actAs, authRequest, call, cookieFrom, db, eq, findProps, lastLink, makeApp, makeCycle, makeRole, makeTenant,
   PASSWORD, s, signUp, verifiedUser,
 } from "./helpers";
 
@@ -83,6 +83,24 @@ async function accountDropdown(u: User) {
   const props = findProps(await AccountPage({ searchParams: Promise.resolve({}) }), "AccountClient");
   return dropdown(renderToStaticMarkup(createElement(AccountClient, props as never)), "school");
 }
+
+describe("/platform", () => {
+  it("opens for a super-admin and for nobody else, organizers of a school included", async () => {
+    const t = await makeTenant(`platform${n}`);
+    const cycle = await makeCycle(t.id);
+    const admin = await verifiedUser(`school-admin${n}@school.edu`);
+    await db.insert(s.tenantMemberships).values({ id: `tm_p${n}`, tenantId: t.id, userId: admin.id, role: "tenant_admin" });
+    const organizer = await verifiedUser(`organizer${n}@school.edu`);
+    await makeRole(cycle, organizer.email, "admin", { userId: organizer.id, acceptedAt: new Date() });
+    const plain = await verifiedUser(`plain${n}@school.edu`);
+    for (const [who, to] of [[admin, "/account"], [organizer, "/account"], [plain, "/account"], [null, "/login"]] as const) {
+      actAs(who);
+      await expect(PlatformPage()).rejects.toMatchObject({ digest: expect.stringContaining(`;${to}`) });
+    }
+    actAs(boss);
+    expect(findProps(await PlatformPage(), "PlatformAdminClient")).toBeTruthy();
+  });
+});
 
 describe("the migration", () => {
   it("puts in the 4CD entry and only adds", () => {
