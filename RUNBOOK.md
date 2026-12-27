@@ -318,6 +318,8 @@ ORDER BY 3, 5, 1;
 
 Someone who recused in both roles has two rows for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person, then copy the `id` of the row.
 
+> **DO NOT USE the blocks that start with `BEGIN;` here.** After a lost connection `psql` connects again by itself and saves such a block at once, and `ROLLBACK;` then undoes nothing. Commands will replace them.
+
 Each block below makes the change but **saves nothing until you type `COMMIT;`**. Paste it, read its last line, and run the list above again: the row must be gone, and all others still there. If so, type `COMMIT;`. It answers `COMMIT`, and the change is saved. If anything is different, or you see `ERROR`, type `ROLLBACK;`. It answers `ROLLBACK`, and nothing was changed. Don't leave it open, because the site can wait for it. Closing the window before `COMMIT;` undoes it.
 
 **Recused as a judge:** delete that row. The last line must be `DELETE 1`.
@@ -615,6 +617,8 @@ At other times a short rollback is fine. Then fix the problem and deploy again, 
 
 Earlier versions asked for a city, and until December 2026 they confirmed phone numbers with codes sent by text. The site no longer uses any of that, but the live database can still hold it. This finds it and clears it. Only the owner runs these steps.
 
+> **DO NOT USE the blocks that start with `BEGIN;` here.** After a lost connection `psql` connects again by itself and saves such a block at once, and `ROLLBACK;` then undoes nothing. Commands will replace them.
+
 **When:** after 680d108 or a newer version is live, and before `/privacy` opens. An older version saves cities and codes again. Do it at a quiet moment.
 
 **First count.** Open a window in the project folder, do "Connect to a database" for production, and open `psql -P pager=off "${DB:?}"`. This only counts. It shows no names or numbers:
@@ -860,6 +864,8 @@ If a test fails, do not upgrade. If it passes, run the full test suite as well.
 ## 10. Requests About Personal Data
 
 The privacy page tells people to write to the contact address if they want to **change their email address**, get **a copy of their data** or have it **deleted**. This is how the owner does each of them. Only the owner runs these steps.
+
+> **DO NOT USE the blocks that start with `BEGIN;` here.** After a lost connection `psql` connects again by itself and saves such a block at once, and `ROLLBACK;` then undoes nothing. Commands will replace them.
 
 **Answer within two business days** that the request has arrived ("Model answers" below). The page promises that. Then find out who is asking, and only then open the database.
 
