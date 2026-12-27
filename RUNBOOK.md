@@ -305,7 +305,7 @@ The site cannot undo it. Whoever runs the database can. In a window in the proje
 DATABASE_URL="${DB:?}" pnpm db:owner recusals
 ```
 
-Someone who recused in both roles has two lines for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person. Then put the id at the start of the line into this command:
+Someone who recused in both roles has two lines for the team. Each keeps them from judging it, so undo both if both were mistakes. Check the team and the person with a second person. Then put the id at the start of the line, and nothing else from it, into this command:
 
 ```bash
 DATABASE_URL="${DB:?}" pnpm db:owner recusals <id>
@@ -447,7 +447,9 @@ The file holds applicants' personal details and sign-in data, and this repositor
 | `Nothing was changed.` | That is true, whatever the reason. Read the reason and run it again, for example if someone was saving or something changed. |
 | `RESULT UNKNOWN` | The connection broke while it was saving. **Don't guess.** Run the command it names, which shows whether it was saved. Do the same if you closed the window after your answer. |
 
-Running a command twice does no harm. Put an address in double quotes, for example `"ann.o'neil+pitch@example.com"`. Capital letters don't matter. When a command didn't do its work, `pnpm` adds the line `ELIFECYCLE`, which you can ignore.
+Running a command twice does no harm. Put an address in double quotes, for example `"ann.o'neil+pitch@example.com"`. Capital letters don't matter. **Look at an address before you paste it.** If it has anything other than letters, digits and `. _ - + ' @`, don't put it into a command and ask the developer: some signs, such as `$`, can make this computer run what a stranger wrote.
+
+When a command didn't do its work, `pnpm` adds the line `ELIFECYCLE`, which you can ignore.
 
 ### Get data back
 
@@ -828,7 +830,9 @@ The privacy page tells people to write to the contact address if they want to **
 
 ### Look the person up
 
-In a window in the project folder, do "Connect to a database" (section 7) for production, and then:
+In a window in the project folder, do "Connect to a database" (section 7) for production.
+
+**Look at an address before you paste it.** If it has anything other than letters, digits and `. _ - + ' @`, don't put it into a command and ask the developer: some signs, such as `$`, can make this computer run what a stranger wrote.
 
 ```bash
 DATABASE_URL="${DB:?}" pnpm db:owner look "<address>"
@@ -859,7 +863,7 @@ It shows the account, their entries with the ids, their roles and open invites, 
 
 There is no safe way in the site yet, so this is done in the database. It gives nobody access by itself: the account counts as unconfirmed until the person opens a link sent to the new address, and until then it has no judge, screener or organizer access.
 
-1. Check who is asking. Then send **another code to the new address,** also as a new message. Go on when it comes back too. A new address with a typing mistake would hand the account to a stranger.
+1. Check who is asking. Then send **another code to the new address,** also as a new message. Look at this address first as well ("Look the person up"): the person chose it freely. Go on when it comes back too. A new address with a typing mistake would hand the account to a stranger.
 2. Make a backup ("Make a backup" in section 7, in the same window).
 3. Change it:
 
@@ -915,7 +919,7 @@ What the privacy page lists, line by line:
 **1. Look the person up, check who is asking, and decide.** Read what the look shows before you go on:
 
 - **They gave scores.** Deleting the account deletes these scores too, and the averages and ranks of those teams change, also in past years. Published places stay as they were chosen, but no longer match the numbers. The look shows how many, for which year, and whether results are out. **Offer to keep the scores without their name:** b below. If they are screening or judging right now, wait until it is over, or **Remove** them on the roster first and re-run **Auto-Assign 2 Screeners**.
-- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them. The command refuses to remove the last super-admin. Run `pnpm db:admin <email>` for someone else first, see section 1.
+- **They are an organizer or super-admin.** First **Remove** them on the roster. That cancels the invites they sent, and it names them. The command refuses to remove the last super-admin. Run `pnpm db:admin "<email>"` for someone else first, see section 1. The rule for addresses counts there too.
 - **They have a finalist or winner.** The team disappears from the public page and the prize has no winner there. Its scores and votes are gone, and the ranks of the others change. Never do it between the first vote or judge's score and the results. Talk to the college first about what must stay public. Winners from before this site are in a fixed list, not in an account: ask the developer.
 - **There are other people in the team.** The entry goes for all of them, and it can't be handed to a teammate. If it was submitted, write to the teammates before you delete it and give them time to answer. While applications are open, one of them can enter the idea anew. Offer the person to delete the account later, or tell them why you wait. For a draft you need not ask.
 
@@ -939,7 +943,7 @@ DATABASE_URL="${DB:?}" pnpm db:owner delete "<address>" keep-scores
 
 It ends with the address under which the rest can be looked up, `removed-...@removed.invalid`. Write it on your list. Notes and feedback can hold names: if you know of one, ask the developer.
 
-**c. Only one entry,** with its id from the look. Emails about it stay in the log, because the log doesn't say which entry they are about:
+**c. Only one entry,** with its id from the look. Copy the id alone, because the applicant wrote the rest of the line. Emails about it stay in the log, because the log doesn't say which entry they are about:
 
 ```bash
 DATABASE_URL="${DB:?}" pnpm db:owner delete "<address>" <id of the entry>

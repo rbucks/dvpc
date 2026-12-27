@@ -553,6 +553,16 @@ describe("the runbook", () => {
     }
   });
 
+  it("has the owner look at an address before it goes into the shell, and keeps it in double quotes", () => {
+    const rule = "If it has anything other than letters, digits and `. _ - + ' @`, don't put it into a command";
+    for (const title of ["The owner's commands", "Look the person up"]) {
+      const part = text.split(`\n### ${title}\n`)[1].split("\n### ")[0];
+      expect(part).toContain(rule);
+      if (part.includes("```bash")) expect(part.indexOf(rule)).toBeLessThan(part.indexOf("```bash"));
+    }
+    for (const [command] of text.matchAll(/pnpm db:owner .*address>.*/g)) expect(command.replace(/"<[^<>]*address>"/g, "")).not.toContain("address>");
+  });
+
   it("has nobody change data by hand, and is linked from sections 5 and 7", () => {
     for (const [, block] of text.matchAll(/```sql\n([\s\S]*?)```/g)) expect(block).not.toMatch(/\b(BEGIN|UPDATE|DELETE|INSERT)\b/);
     for (const title of ["5", "7"]) {
